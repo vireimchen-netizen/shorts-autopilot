@@ -79,7 +79,7 @@ def run_inputs(cfg, db):
                 print(f"✗ {inf.get('title')}: {ex}")
 
 
-def upload(cfg, db, only=None):
+def upload(cfg, db, only=None, clip_ids=None):
     from . import upload as up
     u, wd = cfg["upload"], C.work_dir(cfg)
     total = 0
@@ -89,7 +89,10 @@ def upload(cfg, db, only=None):
         key = f"{o['type']}:{o['name']}"
         tags = o.get("hashtags") or u["hashtags"]
         try:
-            pending = db.pending_clips(key)[: u["max_uploads_per_run"]]
+            pending = db.pending_clips(key, u.get("require_approval", True))
+            if clip_ids:
+                pending = [c for c in pending if c["id"] in clip_ids]
+            pending = pending[: u["max_uploads_per_run"]]
             if not pending:
                 continue
             yt = up.youtube_client(wd, o["name"], interactive=False) if o["type"] == "youtube" else None
@@ -104,6 +107,10 @@ def upload(cfg, db, only=None):
                 total += 1
         except Exception as ex:  # noqa: BLE001
             print(f"✗ Ausgang {o['name']}: {ex}")
+    if not total and u.get("require_approval", True):
+        n = db.q("SELECT COUNT(*) n FROM clips WHERE status='suggested'")[0]["n"]
+        if n:
+            print(f"ℹ {n} Vorschläge warten auf deine Freigabe (Reiter „Vorschläge“).")
     print(f"{total} Uploads.")
 
 

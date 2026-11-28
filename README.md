@@ -31,7 +31,7 @@ python app.py          # → http://localhost:8080 im Browser öffnen
 | **Eingänge** | Woher die Videos kommen: **Suchbegriffe** (beliebte Creative-Commons-Videos), **Kanäle** (beliebteste Videos eines Kanals) und **einzelne Videos** (Link oder eigene Datei hochladen). Jeweils als „nur Creative Commons“ oder „eigen/lizenziert“ markieren. |
 | **Ausgänge** | Wohin hochgeladen wird: beliebig viele **YouTube-Kanäle** (Login per Klick) und **Instagram-Konten** (User-ID + Token). Jeder Ausgang kann eigene Hashtags und Sichtbarkeit haben, lässt sich testen, pausieren oder löschen. |
 | **Start** | Läufe starten (Eingänge → Clips, Hochladen, Statistiken, Komplettlauf) mit Live-Protokoll. |
-| **Clips** | Vorschau aller Clips; schlechte vor dem Upload löschen. |
+| **Vorschläge** | Jeder neue Clip landet hier als Vorschlag: ansehen, Titel anpassen, dann **✓ Freigeben** (wird beim nächsten Lauf gepostet), **🚀 Jetzt posten** oder **✗ Ablehnen**. Gepostet wird nur, was du freigibst. In den Einstellungen abschaltbar, dann postet die App alles automatisch. |
 | **Auswertung** | Top/Flop, beste Länge, beste Uhrzeit, beste Quellen, gelernte Gewichtung. |
 | **Einstellungen** | Clip-Länge, Anzahl, Untertitel-Stil, Whisper-Modell, Standard-Hashtags … |
 
@@ -64,7 +64,10 @@ python main.py auto            # alles in einem Rutsch
 
 ## Vollautomatisch
 - **Eigener PC/Server:** `crontab -e` → `17 8,18 * * * cd /pfad/shorts-autopilot && python main.py auto`
-- **Kostenlos in der Cloud (GitHub Actions):** `.github/workflows/autopilot.yml`.
+- **Mit Freigabe:** Lass die App auf deinem PC laufen (`python app.py`) und per Cron regelmäßig
+  `python main.py inputs` (neue Vorschläge) und `python main.py upload` (Freigegebenes posten).
+- **Kostenlos in der Cloud (GitHub Actions)** – nur sinnvoll ohne Freigabe (Einstellung abschalten),
+  da die Vorschläge dort nicht in deiner Oberfläche erscheinen: `.github/workflows/autopilot.yml`.
   Erst lokal in der App alles einrichten, dann `python main.py export-secrets` ausführen und die
   drei Werte als Repository-Secrets `CONFIG_YAML`, `CLIENT_SECRET_JSON`, `YT_TOKENS_JSON` anlegen.
 

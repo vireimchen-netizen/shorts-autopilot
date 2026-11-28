@@ -14,7 +14,7 @@ DEFAULTS = {
     "discovery": {"max_videos_per_run": 2, "min_views": 50000, "max_duration_min": 90},
     "clips": {"per_video": 3, "min_sec": 20, "max_sec": 55, "whisper_model": "small",
               "subtitle_style": "bold", "use_ollama": False, "ollama_model": "llama3.1"},
-    "upload": {"privacy": "public", "hashtags": ["#shorts"], "max_uploads_per_run": 3},
+    "upload": {"require_approval": True, "privacy": "public", "hashtags": ["#shorts"], "max_uploads_per_run": 3},
     "outputs": [],                     # {type: youtube|instagram, name, enabled, ...}
 }
 

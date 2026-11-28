@@ -31,6 +31,10 @@ class DB:
         self.con = sqlite3.connect(path)
         self.con.row_factory = sqlite3.Row
         self.con.executescript(SCHEMA)
+        cols = [r[1] for r in self.con.execute("PRAGMA table_info(clips)")]
+        if "status" not in cols:  # Freigabe-Status: suggested | approved | rejected
+            self.con.execute("ALTER TABLE clips ADD COLUMN status TEXT DEFAULT 'suggested'")
+            self.con.commit()
 
     def q(self, sql, args=()):
         return self.con.execute(sql, args).fetchall()
@@ -55,12 +59,19 @@ class DB:
             (source_id, str(path), c["start"], c["end"], c["title"], c["text"],
              c["score"], json.dumps(c["features"]), time.time()))
 
-    def pending_clips(self, platform):
+    def pending_clips(self, platform, require_approval=True):
+        cond = "c.status='approved'" if require_approval else "c.status!='rejected'"
         return self.q(
             "SELECT c.*, s.title AS src_title, s.channel AS src_channel, s.url AS src_url,"
             " s.license AS src_license FROM clips c JOIN sources s ON s.video_id=c.source_id"
-            " WHERE c.id NOT IN (SELECT clip_id FROM uploads WHERE platform=?)"
+            f" WHERE {cond} AND c.id NOT IN (SELECT clip_id FROM uploads WHERE platform=?)"
             " ORDER BY c.score DESC", (platform,))
+
+    def set_status(self, clip_id, status):
+        self.exec("UPDATE clips SET status=? WHERE id=?", (status, clip_id))
+
+    def set_title(self, clip_id, title):
+        self.exec("UPDATE clips SET title=? WHERE id=?", (title, clip_id))
 
     def add_upload(self, clip_id, platform, remote_id):
         return self.exec("INSERT INTO uploads (clip_id,platform,remote_id,uploaded_at)"

@@ -233,6 +233,7 @@ def settings():
     cl["use_ollama"] = "use_ollama" in f
     d["min_views"] = int(f["min_views"]); d["max_videos_per_run"] = int(f["max_videos_per_run"])
     u["max_uploads_per_run"] = int(f["max_uploads_per_run"]); u["privacy"] = f["privacy"]
+    u["require_approval"] = "require_approval" in f
     u["hashtags"] = [h if h.startswith("#") else "#" + h for h in f.get("hashtags", "").split()]
     C.save(c)
     return redirect(url_for("index", tab="settings", msg="Gespeichert."))
@@ -245,6 +246,33 @@ def clip_file(cid):
     if not row or not Path(row[0]["path"]).exists():
         abort(404)
     return send_file(Path(row[0]["path"]).resolve(), mimetype="video/mp4")
+
+
+@app.post("/clip/<int:cid>/review")
+def clip_review(cid):
+    c = cfg()
+    d, f = db(c), request.form
+    action = f.get("action")
+    if f.get("title", "").strip():
+        d.set_title(cid, f["title"].strip()[:95])
+    if action in ("approve", "post"):
+        d.set_status(cid, "approved")
+    elif action == "reject":
+        d.set_status(cid, "rejected")
+    elif action == "undo":
+        d.set_status(cid, "suggested")
+    if action == "post":
+        ok = start_job("Posten", lambda c2, d2: pipeline.upload(c2, d2, clip_ids={cid}))
+        return redirect(url_for("index", tab="start" if ok else "clips",
+                                msg=None if ok else "Es läuft gerade ein anderer Job – Clip ist freigegeben."))
+    return redirect(url_for("index", tab="clips") + f"#c{cid}")
+
+
+@app.post("/clips/approve_all")
+def clips_approve_all():
+    c = cfg()
+    db(c).exec("UPDATE clips SET status='approved' WHERE status='suggested'")
+    return redirect(url_for("index", tab="clips", msg="Alle Vorschläge freigegeben."))
 
 
 @app.post("/clip/<int:cid>/delete")
@@ -269,14 +297,19 @@ def index():
     clips = d.q("""SELECT c.*, s.title AS src_title,
                    (SELECT GROUP_CONCAT(platform, ', ') FROM uploads WHERE clip_id=c.id) AS posted
                    FROM clips c LEFT JOIN sources s ON s.video_id=c.source_id
-                   ORDER BY c.created_at DESC LIMIT 60""")
+                   ORDER BY c.score DESC, c.created_at DESC LIMIT 200""")
+    groups = {"suggested": [], "approved": [], "posted": [], "rejected": []}
+    for k in clips:
+        st = "posted" if k["posted"] else (k["status"] or "suggested")
+        groups.setdefault(st, []).append(k)
     counts = {"clips": d.q("SELECT COUNT(*) n FROM clips")[0]["n"],
               "uploads": d.q("SELECT COUNT(*) n FROM uploads")[0]["n"],
+              "open": len(groups["suggested"]),
               "views": d.q("""SELECT COALESCE(SUM(views),0) n FROM stats s WHERE fetched_at=
                    (SELECT MAX(fetched_at) FROM stats WHERE upload_id=s.upload_id)""")[0]["n"]}
     return render_template_string(
         PAGE, c=c, tab=request.args.get("tab", "start"), msg=request.args.get("msg"),
-        clips=clips, counts=counts, report=learn.report(d), job=JOB["name"], port=PORT,
+        groups=groups, counts=counts, report=learn.report(d), job=JOB["name"], port=PORT,
         has_secret=up.client_secret_path(wd).exists())
 
 
@@ -306,17 +339,23 @@ pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:
 .msg{padding:10px 14px;border-radius:8px;background:var(--card);border-left:4px solid var(--acc);margin-bottom:16px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
 .grid video{width:100%;aspect-ratio:9/16;background:#000;border-radius:8px}
-.inline{display:inline}details summary{cursor:pointer;color:var(--mut);font-size:13px}
+.inline{display:inline}.badge{background:var(--acc);color:#fff;border-radius:99px;padding:0 7px;font-size:12px}
+nav a.on .badge{background:#fff;color:var(--acc)}
+.sugg{display:grid;grid-template-columns:220px 1fr;gap:16px;padding:14px 0;border-top:1px solid var(--line)}
+.sugg video{width:220px;aspect-ratio:9/16;background:#000;border-radius:10px}
+.sugg textarea{width:100%;min-height:70px;font-size:13px;color:var(--mut);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;resize:vertical}
+.sugg input[name=title]{width:100%;font-weight:600}.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+button.okb{background:var(--ok)}@media(max-width:600px){.sugg{grid-template-columns:1fr}.sugg video{width:100%}}details summary{cursor:pointer;color:var(--mut);font-size:13px}
 </style></head><body>
 <header><b>🎬 Shorts Autopilot</b><nav>
-{% for k,l in [('start','Start'),('inputs','Eingänge'),('outputs','Ausgänge'),('clips','Clips'),('stats','Auswertung'),('settings','Einstellungen')] %}
-<a href="/?tab={{k}}" class="{{'on' if tab==k}}">{{l}}</a>{% endfor %}</nav></header><main>
+{% for k,l in [('start','Start'),('inputs','Eingänge'),('outputs','Ausgänge'),('clips','Vorschläge'),('stats','Auswertung'),('settings','Einstellungen')] %}
+<a href="/?tab={{k}}" class="{{'on' if tab==k}}">{{l}}{% if k=='clips' and counts.open %} <span class="badge">{{counts.open}}</span>{% endif %}</a>{% endfor %}</nav></header><main>
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 
 {% if tab=='start' %}
 <div class="stats"><div><span class="mut">Eingänge</span><b>{{c.inputs.search_queries|length + c.inputs.channels|length + c.inputs.videos|length}}</b></div>
 <div><span class="mut">Ausgänge aktiv</span><b>{{c.outputs|selectattr('enabled')|list|length}}</b></div>
-<div><span class="mut">Clips</span><b>{{counts.clips}}</b></div><div><span class="mut">Uploads</span><b>{{counts.uploads}}</b></div>
+<div><a href="/?tab=clips" style="color:inherit;text-decoration:none"><span class="mut">Vorschläge offen</span><b>{{counts.open}}</b></a></div><div><span class="mut">Uploads</span><b>{{counts.uploads}}</b></div>
 <div><span class="mut">Views gesamt</span><b>{{"{:,}".format(counts.views).replace(",",".")}}</b></div></div><br>
 <div class="card"><h2>Läufe starten</h2><p class="mut">Für Vollautomatik: Komplettlauf per Cron oder GitHub Actions (<code>python main.py auto</code>).</p>
 <form class="row" method="post">{% for k,l in [('inputs','① Eingänge → Clips'),('upload','② Hochladen'),('track','③ Statistiken'),('auto','▶ Komplettlauf')] %}
@@ -380,11 +419,29 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 <input type="password" name="access_token" placeholder="Access-Token" required><input type="text" name="hashtags" placeholder="#reels #motivation"><button>Hinzufügen</button></form></div>
 
 {% elif tab=='clips' %}
-<div class="card"><h2>Clips</h2><p class="mut">Vorschau vor dem Upload. Gelöschte Clips werden nicht hochgeladen.</p><div class="grid">
-{% for k in clips %}<div><video src="/clip/{{k.id}}#t=1" controls preload="metadata"></video><b style="font-size:14px">{{k.title}}</b>
-<div class="mut">Score {{'%.1f'|format(k.score)}} · {{'%.0f'|format(k.end-k.start)}} s · {{k.src_title}}<br>{{('✓ '+k.posted) if k.posted else 'noch nicht hochgeladen'}}</div>
-<form method="post" action="/clip/{{k.id}}/delete"><button class="mini sec">Löschen</button></form></div>
-{% else %}<p class="mut">Noch keine Clips – unter „Start“ die Eingänge verarbeiten.</p>{% endfor %}</div></div>
+<div class="card"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:start">
+<div><h2>📥 Vorschläge – warten auf deine Freigabe ({{groups.suggested|length}})</h2>
+<p class="mut">{% if c.upload.require_approval %}Nur freigegebene Clips werden gepostet – beim nächsten Lauf oder sofort mit „Jetzt posten“.{% else %}Freigabe ist ausgeschaltet (Einstellungen): alle Clips außer abgelehnten werden automatisch gepostet.{% endif %}</p></div>
+{% if groups.suggested %}<form method="post" action="/clips/approve_all" onsubmit="return confirm('Alle {{groups.suggested|length}} Vorschläge freigeben?')"><button class="sec">Alle freigeben</button></form>{% endif %}</div>
+{% for k in groups.suggested %}<form class="sugg" id="c{{k.id}}" method="post" action="/clip/{{k.id}}/review">
+<video src="/clip/{{k.id}}#t=1" controls preload="metadata"></video>
+<div><label class="mut">Titel</label><input type="text" name="title" value="{{k.title}}" maxlength="95" onkeydown="if(event.key==='Enter')event.preventDefault()">
+<p class="mut" style="margin:8px 0 4px">⭐ Score {{'%.1f'|format(k.score)}} · {{'%.0f'|format(k.end-k.start)}} s · aus „{{k.src_title}}“ ({{'%d:%02d'|format(k.start//60, k.start%60)}})</p>
+<textarea readonly>{{k.text}}</textarea>
+<div class="btns"><button name="action" value="approve" class="okb">✓ Freigeben</button>
+<button name="action" value="post" class="okb" title="An alle aktiven Ausgänge">🚀 Freigeben & jetzt posten</button>
+<button name="action" value="save" class="sec">Titel speichern</button>
+<button name="action" value="reject" class="sec">✗ Ablehnen</button></div></div></form>
+{% else %}<p class="mut">Keine offenen Vorschläge. Neue entstehen bei jedem Lauf (Start → ① Eingänge → Clips).</p>{% endfor %}</div>
+
+{% for key,label,undo in [('approved','✅ Freigegeben – wird beim nächsten Lauf gepostet',true),('posted','📤 Gepostet',false),('rejected','🗑 Abgelehnt',true)] %}
+{% if groups[key] %}<div class="card"><details {{'open' if key=='approved'}}><summary><b style="font-size:16px;color:var(--fg)">{{label}} ({{groups[key]|length}})</b></summary><div class="grid" style="margin-top:12px">
+{% for k in groups[key] %}<div><video src="/clip/{{k.id}}#t=1" controls preload="metadata"></video><b style="font-size:14px">{{k.title}}</b>
+<div class="mut">Score {{'%.1f'|format(k.score)}} · {{'%.0f'|format(k.end-k.start)}} s{% if k.posted %}<br>✓ {{k.posted}}{% endif %}</div>
+<div class="btns">{% if undo %}<form method="post" action="/clip/{{k.id}}/review"><button name="action" value="undo" class="mini sec">↩ Zurück zu Vorschlägen</button></form>{% endif %}
+{% if key=='approved' %}<form method="post" action="/clip/{{k.id}}/review"><button name="action" value="post" class="mini okb">🚀 Jetzt posten</button></form>{% endif %}
+{% if key=='rejected' %}<form method="post" action="/clip/{{k.id}}/delete"><button class="mini sec">Datei löschen</button></form>{% endif %}</div></div>{% endfor %}
+</div></details></div>{% endif %}{% endfor %}
 
 {% elif tab=='stats' %}
 <div class="card"><h2>Was läuft gut?</h2><p class="mut">Aktualisieren: Start → ③ Statistiken.</p><pre>{{report}}</pre></div>
@@ -400,6 +457,7 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 <label>Suche: min. Aufrufe<br><input type="number" name="min_views" value="{{c.discovery.min_views}}"></label>
 <label>Suche: Videos pro Lauf<br><input type="number" name="max_videos_per_run" value="{{c.discovery.max_videos_per_run}}"></label>
 <label>Uploads pro Lauf & Ausgang<br><input type="number" name="max_uploads_per_run" value="{{c.upload.max_uploads_per_run}}"></label>
+<label><br><input type="checkbox" name="require_approval" {{'checked' if c.upload.require_approval}}> Clips erst nach meiner Freigabe posten</label>
 <label>Standard-Sichtbarkeit<br><select name="privacy">{% for p in ['public','unlisted','private'] %}<option {{'selected' if c.upload.privacy==p}}>{{p}}</option>{% endfor %}</select></label>
 <label>Standard-Hashtags<br><input type="text" name="hashtags" value="{{c.upload.hashtags|join(' ')}}"></label>
 <div><br><button>Speichern</button></div></form></div>
