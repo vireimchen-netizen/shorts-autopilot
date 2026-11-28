@@ -8,7 +8,10 @@ from . import config as C
 from . import learn
 
 
-def process(cfg, db, src, license_, topic=None):
+NO_LICENSE = -1  # Rückgabewert: Video hat keine CC-Lizenz
+
+
+def process(cfg, db, src, license_, topic=None, quiet_skip=False):
     from . import highlights, render, sources
     wd = C.work_dir(cfg)
     if Path(src).exists():
@@ -19,9 +22,12 @@ def process(cfg, db, src, license_, topic=None):
         if license_ != "own":  # Lizenz vor dem Download prüfen
             pre = sources.info(src)
             if not sources.is_reusable(pre):
-                print(f"✗ {pre.get('title')}: keine Creative-Commons-Lizenz – übersprungen "
-                      "(„eigen/lizenziert“ nur für Videos, an denen du die Rechte hast).")
-                return 0
+                if quiet_skip:
+                    print(f"  · ohne CC: {pre.get('title', '')[:70]}")
+                else:
+                    print(f"✗ {pre.get('title')}: keine Creative-Commons-Lizenz – übersprungen "
+                          "(„eigen/lizenziert“ nur für Videos, an denen du die Rechte hast).")
+                return NO_LICENSE
             license_ = "CC BY (YouTube Creative Commons)"
         inf, video = sources.download(src, wd / "sources")
     if db.source_done(inf["id"], topic):
@@ -118,13 +124,23 @@ def _run_topic(cfg, db, t):
                 _push_err(cfg, f"Video „{v['url'][-60:]}“ konnte nicht verarbeitet werden: {str(ex)[:150]}")
     for ch in inp["channels"]:
         print(f"📺 Kanal {ch['url']}")
-        made = 0
+        made, no_cc = 0, 0
         try:
             for url in sources.channel_videos(ch["url"], ch.get("max_videos", 2)):
                 vid = url.rsplit("=", 1)[-1]
                 if db.source_done(vid, name):
                     continue
-                made += 1 if process(cfg, db, url, ch.get("license", "cc"), name) else 0
+                r = process(cfg, db, url, ch.get("license", "cc"), name, quiet_skip=True)
+                if r == NO_LICENSE:
+                    no_cc += 1
+                    if no_cc >= 5 and not made:
+                        print("✗ Dieser Kanal veröffentlicht offenbar keine Creative-Commons-Videos – "
+                              "übersprungen. Tipp: Kanal entfernen oder nur mit Erlaubnis auf "
+                              "„eigen/lizenziert“ stellen.")
+                        break
+                    continue
+                no_cc = 0
+                made += 1 if r and r > 0 else 0
                 if made >= ch.get("max_videos", 2):
                     break
         except Exception as ex:  # noqa: BLE001

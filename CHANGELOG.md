@@ -1,5 +1,8 @@
 # Neuerungen
 
+## 1.7.2
+- Kanäle ohne Creative-Commons-Videos werden nach 5 Videos erkannt und übersprungen (kürzeres Protokoll, schneller)
+
 ## 1.7.1
 - YouTube-Downloads repariert: yt-dlp mit Zusatzpaket und Deno (wird automatisch eingerichtet)
 - yt-dlp wird jede Nacht automatisch aktualisiert
