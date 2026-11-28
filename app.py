@@ -11,7 +11,12 @@ import threading
 import time
 from pathlib import Path
 
-from flask import Flask, abort, redirect, render_template_string, request, send_file, url_for
+import secrets
+import socket
+import sys
+
+from flask import (Flask, abort, redirect, render_template_string, request, send_file, session,
+                   url_for)
 
 from shorts import config as C
 from shorts import learn, pipeline
@@ -21,10 +26,64 @@ from shorts.db import DB
 os.environ.setdefault("OAUTHLIB_INSECURE_TRANSPORT", "1")  # nur localhost
 os.environ.setdefault("OAUTHLIB_RELAX_TOKEN_SCOPE", "1")
 PORT = int(os.environ.get("PORT", 8080))
+LAN = "--lan" in sys.argv or os.environ.get("SHORTS_LAN") == "1"   # Zugriff vom Handy im WLAN
 CFG_PATH = os.environ.get("SHORTS_CONFIG", "config.yaml")
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 ** 3
+app.config["PERMANENT_SESSION_LIFETIME"] = 3600 * 24 * 90
+
+
+def _secret_key():
+    p = C.work_dir(C.load(CFG_PATH)) / "tokens" / "web_secret"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    if not p.exists():
+        p.write_text(secrets.token_hex(32))
+    return p.read_text()
+
+
+app.secret_key = _secret_key()
+
+
+def _is_local():
+    return request.remote_addr in ("127.0.0.1", "::1")
+
+
+@app.before_request
+def require_login():
+    """Vom PC selbst: kein Login. Vom Handy/anderen Geräten: Passwort."""
+    if _is_local() or request.endpoint in ("login", "manifest", "icon") or session.get("ok"):
+        return None
+    return redirect(url_for("login", next=request.full_path))
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    err = ""
+    if request.method == "POST":
+        if secrets.compare_digest(request.form.get("pw", ""), C.load(CFG_PATH)["web"]["password"] or secrets.token_hex()):
+            session.permanent = True
+            session["ok"] = True
+            nxt = request.args.get("next") or "/"
+            return redirect(nxt if nxt.startswith("/") else "/")
+        time.sleep(1)
+        err = "Falsches Passwort."
+    return render_template_string(LOGIN, err=err)
+
+
+@app.get("/manifest.webmanifest")
+def manifest():
+    return {"name": "Shorts Autopilot", "short_name": "Shorts", "start_url": "/?tab=clips",
+            "display": "standalone", "background_color": "#0f1115", "theme_color": "#e11d48",
+            "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}]}
+
+
+@app.get("/icon.svg")
+def icon():
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" '
+           'rx="112" fill="#e11d48"/><rect x="176" y="96" width="160" height="320" rx="28" fill="none" '
+           'stroke="#fff" stroke-width="28"/><path d="M228 206v100l84-50z" fill="#fff"/></svg>')
+    return app.response_class(svg, mimetype="image/svg+xml")
 JOB = {"name": None, "log": io.StringIO(), "started": 0}
 LOCK = threading.Lock()
 FLOWS = {}
@@ -247,6 +306,9 @@ def client_secret():
 def oauth_start(name):
     from google_auth_oauthlib.flow import Flow
     c = cfg()
+    if not _is_local():
+        return redirect(url_for("index", tab="outputs", msg="YouTube-Konten bitte einmalig am PC verbinden "
+                                "(http://localhost:%d) – danach geht alles vom Handy." % PORT))
     secret = up.client_secret_path(C.work_dir(c))
     if not secret.exists():
         return redirect(url_for("index", tab="outputs", msg="Bitte zuerst client_secret.json hochladen."))
@@ -305,6 +367,8 @@ def settings():
     d["min_views"] = int(f["min_views"]); d["max_videos_per_run"] = int(f["max_videos_per_run"])
     u["max_uploads_per_run"] = int(f["max_uploads_per_run"]); u["privacy"] = f["privacy"]
     u["require_approval"] = "require_approval" in f
+    c["notify"]["ntfy_topic"] = re.sub(r"[^A-Za-z0-9_-]", "", f.get("ntfy_topic", ""))[:64]
+    c["notify"]["app_url"] = f.get("app_url", "").strip()
     u["hashtags"] = [h if h.startswith("#") else "#" + h for h in f.get("hashtags", "").split()]
     C.save(c)
     return redirect(url_for("index", tab="settings", msg="Gespeichert."))
@@ -413,6 +477,8 @@ def index():
 
 PAGE = r"""<!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Shorts Autopilot</title>
+<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg"><link rel="apple-touch-icon" href="/icon.svg">
+<meta name="theme-color" content="#e11d48"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <style>
 :root{--bg:#f6f7f9;--card:#fff;--fg:#1b1d21;--mut:#6b7280;--line:#e5e7eb;--acc:#e11d48;--ok:#16a34a;--warn:#d97706}
 @media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--fg:#e8eaed;--mut:#9aa0a6;--line:#2a2e36}}
@@ -447,7 +513,14 @@ nav a.on .badge{background:#fff;color:var(--acc)}
 .sugg video{width:220px;aspect-ratio:9/16;background:#000;border-radius:10px}
 .sugg textarea{width:100%;min-height:70px;font-size:13px;color:var(--mut);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;resize:vertical}
 .sugg input[name=title]{width:100%;font-weight:600}.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
-button.okb{background:var(--ok)}@media(max-width:600px){.sugg{grid-template-columns:1fr}.sugg video{width:100%}}details summary{cursor:pointer;color:var(--mut);font-size:13px}
+button.okb{background:var(--ok)}
+@media(max-width:600px){.sugg{grid-template-columns:1fr}.sugg video{width:100%;max-height:70vh}
+ header{position:sticky;top:0;z-index:5;padding:10px 12px;gap:8px}header b{font-size:16px}
+ nav{flex-wrap:nowrap;overflow-x:auto;width:100%;-webkit-overflow-scrolling:touch;scrollbar-width:none}nav a{white-space:nowrap}
+ main{padding:14px 12px}.card{padding:14px}.btns button{flex:1;padding:12px 10px}
+ input,select{font-size:16px}input[type=text],input[type=password]{min-width:0;width:100%}form.row>*{flex:1 1 100%}
+ td{display:block;border:0;padding:4px 0}tr{display:block;border-top:1px solid var(--line);padding:8px 0}
+ .grid{grid-template-columns:repeat(2,1fr)}.stats{grid-template-columns:repeat(2,1fr)}.stats b{font-size:22px}}details summary{cursor:pointer;color:var(--mut);font-size:13px}
 </style></head><body>
 <header><b>🎬 Shorts Autopilot</b><nav>
 {% for k,l in [('start','Start'),('topics','Themen'),('inputs','Eingänge'),('outputs','Ausgänge'),('clips','Vorschläge'),('stats','Auswertung'),('settings','Einstellungen')] %}
@@ -593,10 +666,55 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 <label><br><input type="checkbox" name="require_approval" {{'checked' if c.upload.require_approval}}> Clips erst nach meiner Freigabe posten</label>
 <label>Standard-Sichtbarkeit<br><select name="privacy">{% for p in ['public','unlisted','private'] %}<option {{'selected' if c.upload.privacy==p}}>{{p}}</option>{% endfor %}</select></label>
 <label>Standard-Hashtags<br><input type="text" name="hashtags" value="{{c.upload.hashtags|join(' ')}}"></label>
+<div style="grid-column:1/-1"><h2 style="margin-top:8px">📱 Handy</h2>
+<p class="mut">Push bei neuen Vorschlägen: kostenlose App <b>ntfy</b> (Android/iOS) installieren, unten einen geheimen Kanalnamen wählen und in ntfy denselben Namen abonnieren.</p></div>
+<label>ntfy-Kanal (geheim halten)<br><input type="text" name="ntfy_topic" value="{{c.notify.ntfy_topic}}" placeholder="z. B. shorts-{{range(100000,999999)|random}}"></label>
+<label>Adresse der App fürs Handy<br><input type="text" name="app_url" value="{{c.notify.app_url}}" placeholder="http://192.168.x.x:{{port}}"></label>
 <div><br><button>Speichern</button></div></form></div>
 {% endif %}
-</main></body></html>"""
+</main><script>var on=document.querySelector('nav a.on');if(on)on.scrollIntoView({inline:'center',block:'nearest'});</script></body></html>"""
+
+LOGIN = r"""<!doctype html><html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Shorts Autopilot</title>
+<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon.svg"><meta name="theme-color" content="#e11d48">
+<style>:root{--bg:#f6f7f9;--card:#fff;--fg:#1b1d21;--line:#e5e7eb}@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--fg:#e8eaed;--line:#2a2e36}}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);font:16px system-ui,sans-serif}
+form{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:28px;width:min(340px,90vw);display:grid;gap:12px}
+input{padding:12px;border:1px solid var(--line);border-radius:10px;font:inherit;background:var(--bg);color:var(--fg)}
+button{padding:12px;border:0;border-radius:10px;background:#e11d48;color:#fff;font:inherit}</style></head><body>
+<form method="post"><b style="font-size:20px">🎬 Shorts Autopilot</b><input type="password" name="pw" placeholder="Passwort" autofocus required>
+{% if err %}<span style="color:#e11d48">{{err}}</span>{% endif %}<button>Anmelden</button></form></body></html>"""
+
+
+def lan_ip():
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("10.255.255.255", 1))
+        return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        s.close()
+
 
 if __name__ == "__main__":
-    print(f"\n  Shorts Autopilot läuft:  http://localhost:{PORT}\n")
-    app.run(host="127.0.0.1", port=PORT, debug=False)
+    host = "127.0.0.1"
+    print(f"\n  Shorts Autopilot läuft:  http://localhost:{PORT}")
+    if LAN:
+        c = cfg()
+        if not c["web"]["password"]:
+            c["web"]["password"] = secrets.token_urlsafe(6)
+            C.save(c)
+        host = "0.0.0.0"
+        url = f"http://{lan_ip()}:{PORT}"
+        print(f"  📱 Vom Handy (gleiches WLAN): {url}")
+        print(f"     Passwort: {c['web']['password']}   (ändern in config.yaml → web.password)")
+        try:
+            import qrcode
+            q = qrcode.QRCode(border=1)
+            q.add_data(url)
+            q.print_ascii(invert=True)
+        except ImportError:
+            pass
+    print()
+    app.run(host=host, port=PORT, debug=False, threaded=True)

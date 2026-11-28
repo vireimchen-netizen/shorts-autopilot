@@ -55,6 +55,21 @@ Instagram **Business- oder Creator-Konto** mit Facebook-Seite → App auf develo
 → „Instagram Graph API“ mit `instagram_content_publish` + `instagram_manage_insights` →
 Long-lived Token und IG-User-ID in der App unter **Ausgänge** eintragen → **Testen**.
 
+## 📱 Vom Smartphone bedienen
+Die App läuft auf deinem PC, du bedienst sie vom Handy:
+```bash
+python app.py --lan
+```
+Im Terminal erscheinen Adresse, Passwort und ein QR-Code → mit dem Handy scannen (gleiches WLAN),
+Passwort eingeben, im Browser **„Zum Startbildschirm hinzufügen“** – fertig, sieht aus wie eine App.
+- YouTube-Konten einmalig **am PC** verbinden (Google erlaubt den Login nur über localhost).
+- **Push bei neuen Vorschlägen:** kostenlose App **ntfy** installieren, unter *Einstellungen → Handy*
+  einen geheimen Kanalnamen eintragen und in ntfy denselben Namen abonnieren.
+- **Unterwegs (außerhalb des WLANs):** kostenlos mit **Tailscale** auf PC und Handy – dann die
+  Tailscale-Adresse des PCs öffnen. Die App nicht direkt ins Internet freigeben.
+- Der PC muss laufen. Für 24/7 ohne eigenen PC: ein kostenloser Cloud-Server (z. B. „Always Free“-Tarif
+  von Oracle Cloud) + Tailscale.
+
 ## Kommandozeile (optional)
 ```bash
 python main.py inputs          # Eingänge → Clips

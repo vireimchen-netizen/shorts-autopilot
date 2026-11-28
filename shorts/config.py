@@ -11,6 +11,8 @@ DEFAULTS = {
     "clips": {"per_video": 3, "min_sec": 20, "max_sec": 55, "whisper_model": "small",
               "subtitle_style": "bold", "use_ollama": False, "ollama_model": "llama3.1"},
     "upload": {"require_approval": True, "privacy": "public", "hashtags": ["#shorts"], "max_uploads_per_run": 3},
+    "notify": {"ntfy_topic": "", "app_url": ""},   # Push aufs Handy via ntfy.sh (kostenlos)
+    "web": {"password": ""},           # Passwort für Zugriff vom Handy (WLAN-Modus)
     "outputs": [],                     # {type: youtube|instagram, name, topic, enabled, ...}
 }
 

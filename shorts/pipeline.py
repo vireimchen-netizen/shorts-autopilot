@@ -48,11 +48,19 @@ def process(cfg, db, src, license_, topic=None):
 
 def run_inputs(cfg, db, only_topic=None):
     """Alle Eingänge aller Themen abarbeiten: Einzelvideos, Kanäle, Suchbegriffe."""
+    from .notify import push
+    before = db.q("SELECT COUNT(*) n FROM clips")[0]["n"]
     for t in cfg["topics"]:
         if only_topic and t["name"] != only_topic:
             continue
         print(f"\n━━ Thema: {t['name']} ━━")
         _run_topic(cfg, db, t)
+    new = db.q("SELECT topic, COUNT(*) n FROM clips WHERE rowid > ? GROUP BY topic", (before,))
+    if new:
+        total = sum(r["n"] for r in new)
+        detail = ", ".join(f"{r['topic']}: {r['n']}" for r in new)
+        need = cfg["upload"].get("require_approval", True)
+        push(cfg, f"{total} neue Shorts" + (" warten auf Freigabe" if need else " erstellt"), detail)
 
 
 def _run_topic(cfg, db, t):
@@ -121,6 +129,9 @@ def upload(cfg, db, only=None, clip_ids=None):
         if n:
             print(f"ℹ {n} Vorschläge warten auf deine Freigabe (Reiter „Vorschläge“).")
     print(f"{total} Uploads.")
+    if total:
+        from .notify import push
+        push(cfg, f"{total} Shorts gepostet", "Details in der App unter „Vorschläge → Gepostet“.", "rocket")
 
 
 def track(cfg, db):

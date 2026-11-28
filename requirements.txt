@@ -7,3 +7,4 @@ requests>=2.31
 google-api-python-client>=2.120
 google-auth-oauthlib>=1.2
 flask>=3.0
+qrcode>=7.4
