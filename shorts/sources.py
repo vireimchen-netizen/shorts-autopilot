@@ -32,10 +32,23 @@ def is_reusable(inf):
     return any(m in lic for m in CC_MARKERS)
 
 
+def channel_videos(url, n):
+    """Beliebteste Videos eines Kanals (Eingang „Kanal“)."""
+    url = url.rstrip("/")
+    if not url.endswith("/videos"):
+        url += "/videos"
+    opts = {"quiet": True, "extract_flat": True, "skip_download": True, "playlistend": 60}
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        res = ydl.extract_info(url, download=False)
+    ents = [e for e in (res.get("entries") or []) if e.get("id")]
+    ents.sort(key=lambda e: -(e.get("view_count") or 0))
+    return [f"https://www.youtube.com/watch?v={e['id']}" for e in ents[: n * 3]]
+
+
 def discover(cfg, db):
     d = cfg["discovery"]
     found = []
-    for q in d["queries"]:
+    for q in cfg["inputs"]["search_queries"]:
         for e in _search(q, d["max_videos_per_run"]):
             if db.source_done(e["id"]) or any(f["id"] == e["id"] for f in found):
                 continue

@@ -10,25 +10,44 @@ GRAPH = "https://graph.facebook.com/v21.0"
 
 
 # ---------------- YouTube ----------------
-def youtube_client(work_dir: Path, channel="default"):
-    """Ein Token pro Kanal: --channel name erlaubt beliebig viele Kanäle."""
+def token_path(work_dir: Path, name):
+    return Path(work_dir) / "tokens" / f"youtube_{name}.json"
+
+
+def client_secret_path(work_dir: Path):
+    p = Path(work_dir) / "tokens" / "client_secret.json"
+    return p if p.exists() else Path("client_secret.json")
+
+
+def youtube_client(work_dir: Path, name="default", interactive=True):
+    """Ein Token pro Ausgang (Kanal) – beliebig viele Kanäle möglich."""
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
     from google_auth_oauthlib.flow import InstalledAppFlow
     from googleapiclient.discovery import build
 
-    tok = work_dir / f"yt_token_{channel}.json"
+    tok = token_path(work_dir, name)
+    tok.parent.mkdir(parents=True, exist_ok=True)
     creds = Credentials.from_authorized_user_file(tok, YT_SCOPES) if tok.exists() else None
     if creds and creds.expired and creds.refresh_token:
         creds.refresh(Request())
     if not creds or not creds.valid:
-        flow = InstalledAppFlow.from_client_secrets_file("client_secret.json", YT_SCOPES)
+        if not interactive:
+            raise RuntimeError(f"YouTube-Ausgang „{name}“ ist nicht verbunden.")
+        flow = InstalledAppFlow.from_client_secrets_file(client_secret_path(work_dir), YT_SCOPES)
         creds = flow.run_local_server(port=0, open_browser=False)
     tok.write_text(creds.to_json())
     return build("youtube", "v3", credentials=creds)
 
 
+def youtube_channel_title(yt):
+    r = yt.channels().list(part="snippet", mine=True).execute()
+    items = r.get("items") or []
+    return items[0]["snippet"]["title"] if items else "?"
+
+
 def describe(clip, hashtags):
+    hashtags = hashtags or []
     credit = (f"\n\nQuelle: „{clip['src_title']}“ von {clip['src_channel']}\n{clip['src_url']}\n"
               f"Lizenz: {clip['src_license']}") if clip["src_license"] != "own" else ""
     return f"{clip['title']}\n\n{' '.join(hashtags)}{credit}"
@@ -96,3 +115,11 @@ def instagram_stats(ig, media_id):
     return {"views": vals.get("views", 0), "likes": vals.get("likes", 0),
             "comments": vals.get("comments", 0), "shares": vals.get("shares", 0),
             "saves": vals.get("saved", 0)}
+
+
+def instagram_check(ig):
+    r = requests.get(f"{GRAPH}/{ig['user_id']}", timeout=30,
+                     params={"fields": "username", "access_token": ig["access_token"]}).json()
+    if "error" in r:
+        raise RuntimeError(r["error"].get("message"))
+    return r.get("username")

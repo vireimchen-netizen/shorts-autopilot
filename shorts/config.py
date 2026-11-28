@@ -1,0 +1,48 @@
+"""Lädt/speichert config.yaml inkl. Eingängen (Quellen) und Ausgängen (Konten)."""
+import copy
+from pathlib import Path
+
+import yaml
+
+DEFAULTS = {
+    "work_dir": "./data",
+    "inputs": {
+        "search_queries": [],          # Suche nach beliebten Creative-Commons-Videos
+        "channels": [],                # {url, license: own|cc, max_videos}
+        "videos": [],                  # Einzelvideos/Dateien {url, license, done}
+    },
+    "discovery": {"max_videos_per_run": 2, "min_views": 50000, "max_duration_min": 90},
+    "clips": {"per_video": 3, "min_sec": 20, "max_sec": 55, "whisper_model": "small",
+              "subtitle_style": "bold", "use_ollama": False, "ollama_model": "llama3.1"},
+    "upload": {"privacy": "public", "hashtags": ["#shorts"], "max_uploads_per_run": 3},
+    "outputs": [],                     # {type: youtube|instagram, name, enabled, ...}
+}
+
+
+def _merge(base, over):
+    out = copy.deepcopy(base)
+    for k, v in (over or {}).items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def load(path="config.yaml"):
+    p = Path(path)
+    raw = yaml.safe_load(p.read_text()) if p.exists() else {}
+    cfg = _merge(DEFAULTS, raw)
+    cfg["_path"] = str(p)
+    return cfg
+
+
+def save(cfg):
+    data = {k: v for k, v in cfg.items() if not k.startswith("_")}
+    data["work_dir"] = str(data["work_dir"])
+    Path(cfg["_path"]).write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False))
+
+
+def work_dir(cfg):
+    return Path(cfg["work_dir"])
+
+
+def output(cfg, name):
+    return next((o for o in cfg["outputs"] if o["name"] == name), None)

@@ -1,5 +1,6 @@
 # Kostenlose Vollautomatik über GitHub Actions (öffentliche Repos: unbegrenzt, privat: 2000 Min/Monat)
-# Secrets anlegen: CONFIG_YAML, CLIENT_SECRET_JSON, YT_TOKEN_DEFAULT (Inhalt von data/yt_token_default.json)
+# Secrets anlegen (Werte zeigt dir: python main.py export-secrets):
+#   CONFIG_YAML, CLIENT_SECRET_JSON, YT_TOKENS_JSON
 name: shorts-autopilot
 on:
   schedule: [{cron: "17 7,16 * * *"}]   # 2x täglich
@@ -17,9 +18,13 @@ jobs:
       - uses: actions/cache@v4      # Datenbank (Tracking-Verlauf) zwischen Läufen behalten
         with: {path: data, key: "data-${{ github.run_id }}", restore-keys: "data-"}
       - run: |
-          mkdir -p data
-          echo '${{ secrets.CONFIG_YAML }}' > config.yaml
-          echo '${{ secrets.CLIENT_SECRET_JSON }}' > client_secret.json
-          echo '${{ secrets.YT_TOKEN_DEFAULT }}' > data/yt_token_default.json
+          mkdir -p data/tokens
+          printf '%s' "$CONFIG_YAML" > config.yaml
+          printf '%s' "$CLIENT_SECRET_JSON" > data/tokens/client_secret.json
+          python -c "import json,os,pathlib;[pathlib.Path(f'data/tokens/youtube_{k}.json').write_text(json.dumps(v)) for k,v in json.loads(os.environ.get('YT_TOKENS_JSON') or '{}').items()]"
           rm -rf data/sources        # Rohvideos nicht cachen
+        env:
+          CONFIG_YAML: ${{ secrets.CONFIG_YAML }}
+          CLIENT_SECRET_JSON: ${{ secrets.CLIENT_SECRET_JSON }}
+          YT_TOKENS_JSON: ${{ secrets.YT_TOKENS_JSON }}
       - run: python main.py auto
