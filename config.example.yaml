@@ -1,0 +1,31 @@
+# Kopiere nach config.yaml und passe an.
+work_dir: ./data
+
+# Quellen-Suche: nur Creative-Commons-Videos (Wiederverwendung erlaubt)
+discovery:
+  queries: ["podcast motivation", "science explained", "business tips"]
+  max_videos_per_run: 2
+  min_views: 50000
+  max_duration_min: 90
+  language: de            # bevorzugte Sprache der Suche (relevanceLanguage)
+
+clips:
+  per_video: 3
+  min_sec: 20
+  max_sec: 55
+  whisper_model: small     # tiny/base/small/medium – größer = genauer, langsamer
+  subtitle_style: bold     # bold | minimal
+  use_ollama: false        # true = lokales LLM (kostenlos, via ollama) bewertet Hooks
+  ollama_model: llama3.1
+
+upload:
+  youtube: true
+  instagram: false
+  privacy: public          # public | unlisted | private
+  hashtags: ["#shorts"]
+  max_uploads_per_run: 3
+
+# Instagram: Business/Creator-Konto + Meta-App nötig (siehe README)
+instagram:
+  user_id: ""              # IG Business Account ID
+  access_token: ""         # Long-lived Token

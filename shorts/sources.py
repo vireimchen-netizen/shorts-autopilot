@@ -1,0 +1,70 @@
+"""Findet beliebte, wiederverwendbare (Creative Commons) Videos und lädt sie herunter.
+
+Rechtlicher Rahmen: Es werden nur Videos verarbeitet, die
+  a) unter CC-BY stehen (YouTube-Filter videoLicense=creativeCommon) oder
+  b) explizit als eigene/lizenzierte Inhalte markiert werden (--own).
+Fremde, urheberrechtlich geschützte Videos ohne Erlaubnis erneut hochzuladen
+führt zu Copyright-Strikes und Kanalsperren.
+"""
+from pathlib import Path
+
+import yt_dlp
+
+CC_MARKERS = ("creative commons",)
+
+
+def _search(query, n):
+    opts = {"quiet": True, "extract_flat": True, "skip_download": True}
+    # "sp=EgIwAQ%3D%3D" = YouTube-Suchfilter "Creative Commons"; zusätzlich nach Aufrufen sortiert
+    url = f"https://www.youtube.com/results?search_query={query}&sp=CAMSAjAB"
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        res = ydl.extract_info(url, download=False)
+    return [e for e in (res.get("entries") or [])[: n * 5] if e.get("id")]
+
+
+def info(url):
+    with yt_dlp.YoutubeDL({"quiet": True, "skip_download": True}) as ydl:
+        return ydl.extract_info(url, download=False)
+
+
+def is_reusable(inf):
+    lic = (inf.get("license") or "").lower()
+    return any(m in lic for m in CC_MARKERS)
+
+
+def discover(cfg, db):
+    d = cfg["discovery"]
+    found = []
+    for q in d["queries"]:
+        for e in _search(q, d["max_videos_per_run"]):
+            if db.source_done(e["id"]) or any(f["id"] == e["id"] for f in found):
+                continue
+            try:
+                inf = info(f"https://www.youtube.com/watch?v={e['id']}")
+            except Exception as ex:  # noqa: BLE001
+                print(f"  übersprungen {e['id']}: {ex}")
+                continue
+            if not is_reusable(inf):
+                continue
+            if (inf.get("view_count") or 0) < d["min_views"]:
+                continue
+            if (inf.get("duration") or 0) > d["max_duration_min"] * 60:
+                continue
+            found.append(inf)
+            print(f"  ✓ {inf['title']} ({inf.get('view_count'):,} Aufrufe, CC-BY)")
+            if len(found) >= d["max_videos_per_run"]:
+                return found
+    return found
+
+
+def download(url, out_dir: Path):
+    out_dir.mkdir(parents=True, exist_ok=True)
+    opts = {
+        "quiet": True,
+        "format": "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080]/b",
+        "merge_output_format": "mp4",
+        "outtmpl": str(out_dir / "%(id)s.%(ext)s"),
+    }
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        inf = ydl.extract_info(url, download=True)
+    return inf, out_dir / f"{inf['id']}.mp4"

@@ -1,0 +1,72 @@
+"""SQLite-Speicher für Quellen, Clips, Uploads und Statistik-Snapshots."""
+import json
+import sqlite3
+import time
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS sources (
+  video_id TEXT PRIMARY KEY, title TEXT, channel TEXT, license TEXT,
+  url TEXT, views INTEGER, processed_at REAL
+);
+CREATE TABLE IF NOT EXISTS clips (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, source_id TEXT, path TEXT,
+  start REAL, end REAL, title TEXT, text TEXT, score REAL,
+  features TEXT, created_at REAL
+);
+CREATE TABLE IF NOT EXISTS uploads (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, clip_id INTEGER, platform TEXT,
+  remote_id TEXT, uploaded_at REAL
+);
+CREATE TABLE IF NOT EXISTS stats (
+  upload_id INTEGER, fetched_at REAL, views INTEGER, likes INTEGER,
+  comments INTEGER, shares INTEGER, saves INTEGER
+);
+"""
+
+
+class DB:
+    def __init__(self, path: Path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.con = sqlite3.connect(path)
+        self.con.row_factory = sqlite3.Row
+        self.con.executescript(SCHEMA)
+
+    def q(self, sql, args=()):
+        return self.con.execute(sql, args).fetchall()
+
+    def exec(self, sql, args=()):
+        cur = self.con.execute(sql, args)
+        self.con.commit()
+        return cur.lastrowid
+
+    def source_done(self, vid):
+        return bool(self.q("SELECT 1 FROM sources WHERE video_id=?", (vid,)))
+
+    def add_source(self, info, license_):
+        self.exec("INSERT OR REPLACE INTO sources VALUES (?,?,?,?,?,?,?)", (
+            info["id"], info.get("title"), info.get("channel") or info.get("uploader"),
+            license_, info.get("webpage_url"), info.get("view_count"), time.time()))
+
+    def add_clip(self, source_id, path, c):
+        return self.exec(
+            "INSERT INTO clips (source_id,path,start,end,title,text,score,features,created_at)"
+            " VALUES (?,?,?,?,?,?,?,?,?)",
+            (source_id, str(path), c["start"], c["end"], c["title"], c["text"],
+             c["score"], json.dumps(c["features"]), time.time()))
+
+    def pending_clips(self, platform):
+        return self.q(
+            "SELECT c.*, s.title AS src_title, s.channel AS src_channel, s.url AS src_url,"
+            " s.license AS src_license FROM clips c JOIN sources s ON s.video_id=c.source_id"
+            " WHERE c.id NOT IN (SELECT clip_id FROM uploads WHERE platform=?)"
+            " ORDER BY c.score DESC", (platform,))
+
+    def add_upload(self, clip_id, platform, remote_id):
+        return self.exec("INSERT INTO uploads (clip_id,platform,remote_id,uploaded_at)"
+                         " VALUES (?,?,?,?)", (clip_id, platform, remote_id, time.time()))
+
+    def add_stats(self, upload_id, s):
+        self.exec("INSERT INTO stats VALUES (?,?,?,?,?,?,?)", (
+            upload_id, time.time(), s.get("views", 0), s.get("likes", 0),
+            s.get("comments", 0), s.get("shares", 0), s.get("saves", 0)))

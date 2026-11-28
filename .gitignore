@@ -1,0 +1,4 @@
+data/
+config.yaml
+client_secret.json
+__pycache__/

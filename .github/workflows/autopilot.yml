@@ -1,0 +1,25 @@
+# Kostenlose Vollautomatik über GitHub Actions (öffentliche Repos: unbegrenzt, privat: 2000 Min/Monat)
+# Secrets anlegen: CONFIG_YAML, CLIENT_SECRET_JSON, YT_TOKEN_DEFAULT (Inhalt von data/yt_token_default.json)
+name: shorts-autopilot
+on:
+  schedule: [{cron: "17 7,16 * * *"}]   # 2x täglich
+  workflow_dispatch:
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: pip install -r requirements.txt
+      - uses: actions/cache@v4      # Datenbank (Tracking-Verlauf) zwischen Läufen behalten
+        with: {path: data, key: "data-${{ github.run_id }}", restore-keys: "data-"}
+      - run: |
+          mkdir -p data
+          echo '${{ secrets.CONFIG_YAML }}' > config.yaml
+          echo '${{ secrets.CLIENT_SECRET_JSON }}' > client_secret.json
+          echo '${{ secrets.YT_TOKEN_DEFAULT }}' > data/yt_token_default.json
+          rm -rf data/sources        # Rohvideos nicht cachen
+      - run: python main.py auto

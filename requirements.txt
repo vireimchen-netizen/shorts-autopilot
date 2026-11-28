@@ -1,0 +1,8 @@
+yt-dlp>=2025.1.1
+faster-whisper>=1.0.0
+opencv-python-headless>=4.9,<5
+numpy>=1.26
+pyyaml>=6.0
+requests>=2.31
+google-api-python-client>=2.120
+google-auth-oauthlib>=1.2
