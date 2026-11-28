@@ -15,6 +15,7 @@ def process(cfg, db, src, license_, topic=None, quiet_skip=False):
     from . import highlights, render, sources
     wd = C.work_dir(cfg)
     sources.COOKIES_PATH = str(wd / "tokens" / "youtube_cookies.txt")
+    sources.STATE_FILE = str(wd / "tokens" / "yt_client.txt")
     sources.DEBUG = bool(cfg.get("debug"))
     if Path(src).exists():
         video = Path(src)

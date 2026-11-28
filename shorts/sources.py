@@ -100,26 +100,85 @@ def discover(cfg, db, queries, topic=None):
     return found
 
 
-def download(url, out_dir: Path):
-    out_dir.mkdir(parents=True, exist_ok=True)
-    opts = _opts(**{
-        "format": "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080]/b",
-        "merge_output_format": "mp4",
-        "outtmpl": str(out_dir / "%(id)s.%(ext)s"),
-    })
+# YouTube sperrt Videodateien je nach „Client“ unterschiedlich (v. a. bei Cloud-Servern).
+# Reihenfolge der Versuche; der zuletzt erfolgreiche wird gemerkt und zuerst probiert.
+CLIENTS = ["default", "tv_simply", "tv", "mweb", "web_safari", "android_vr", "ios"]
+STATE_FILE = None  # <work_dir>/tokens/yt_client.txt (von der Pipeline gesetzt)
+
+
+def _client_opts(client, **kw):
+    o = _opts(**kw)
+    if client != "default":
+        o["extractor_args"] = {"youtube": {"player_client": [client]}}
+    return o
+
+
+def _good_client():
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            inf = ydl.extract_info(url, download=True)
-    except Exception as ex:  # noqa: BLE001
-        msg = str(ex)
-        if "empty" in msg or "Sign in to confirm" in msg or "not a bot" in msg or "Requested format" in msg:
-            raise RuntimeError(
-                "YouTube blockiert den Download vom Server. Lösung: Einstellungen → „Update installieren“ "
-                "(aktualisiert yt-dlp/Deno). Hilft das nicht: Cookies-Datei anlegen (siehe CLOUD.md)."
-                + (f"\n    Details: {msg[:600]}" if DEBUG else "")
-            ) from None
-        raise
-    path = out_dir / f"{inf['id']}.mp4"
-    if not path.exists() or path.stat().st_size < 10_000:
-        raise RuntimeError("Download unvollständig – YouTube hat vermutlich blockiert (siehe CLOUD.md, Cookies).")
-    return inf, path
+        c = Path(STATE_FILE).read_text().strip() if STATE_FILE else ""
+        return c if c in CLIENTS else None
+    except OSError:
+        return None
+
+
+def _remember(client):
+    if STATE_FILE:
+        try:
+            Path(STATE_FILE).parent.mkdir(parents=True, exist_ok=True)
+            Path(STATE_FILE).write_text(client)
+        except OSError:
+            pass
+
+
+def _blocked(msg):
+    return any(k in msg for k in ("403", "Forbidden", "empty", "Sign in to confirm", "not a bot",
+                                  "Requested format", "unavailable", "PO Token", "po_token"))
+
+
+def _cleanup_partial(out_dir, vid):
+    for f in Path(out_dir).glob(f"{vid}*"):
+        if f.suffix in (".part", ".ytdl") or ".part" in f.name or f.name.endswith((".f137.mp4", ".f140.m4a")):
+            f.unlink(missing_ok=True)
+
+
+def download(url, out_dir: Path, clients=None, fmt=None):
+    """Lädt ein Video; probiert bei Sperren automatisch andere YouTube-Clients durch."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    order = list(clients or CLIENTS)
+    good = _good_client()
+    if good and not clients:
+        order.remove(good)
+        order.insert(0, good)
+    errors = []
+    for client in order:
+        opts = _client_opts(client, **{
+            "format": fmt or "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/b",
+            "merge_output_format": "mp4",
+            "outtmpl": str(out_dir / "%(id)s.%(ext)s"),
+        })
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                inf = ydl.extract_info(url, download=True)
+            path = out_dir / f"{inf['id']}.mp4"
+            if not path.exists():  # z. B. .webm/.mkv bei manchen Clients
+                cand = [f for f in out_dir.glob(f"{inf['id']}.*") if f.suffix in (".mp4", ".mkv", ".webm")]
+                path = cand[0] if cand else path
+            if path.exists() and path.stat().st_size > 10_000:
+                if client != good and not clients:
+                    print(f"    (Download klappt mit YouTube-Client „{client}“ – wird gemerkt)")
+                    _remember(client)
+                return inf, path
+            errors.append(f"{client}: Datei leer")
+        except Exception as ex:  # noqa: BLE001
+            msg = str(ex)
+            errors.append(f"{client}: {msg[:160]}")
+            if not _blocked(msg):
+                raise
+        vid = url.rsplit("=", 1)[-1][:11]
+        _cleanup_partial(out_dir, vid)
+        if DEBUG:
+            print(f"    · Client „{client}“ gesperrt: {errors[-1][len(client) + 2:][:120]}")
+    raise RuntimeError(
+        "YouTube blockiert den Download vom Server (alle Varianten probiert). Lösung: Cookies eines "
+        "Zweit-Google-Kontos hochladen (Einstellungen → 🍪 YouTube-Downloads)."
+        + ("\n    Details:\n    " + "\n    ".join(errors) if DEBUG else ""))

@@ -1,5 +1,9 @@
 # Neuerungen
 
+## 1.8.1
+- YouTube-Download probiert bei „403 Forbidden“ automatisch andere YouTube-Clients (TV, Handy-Browser …) und merkt sich, was klappt
+- Diagnose macht jetzt einen echten Mini-Download je Variante und stellt die App auf die funktionierende ein
+
 ## 1.8.0
 - 🩺 Diagnose in der App: prüft Server, Werkzeuge, YouTube-Zugriff, Konten und Einstellungen (Einstellungen → Diagnose)
 - Häkchen „Ausführliches Protokoll“ zeigt bei Fehlern alle Details

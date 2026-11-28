@@ -89,6 +89,31 @@ def run(cfg, db):
         if "not a bot" in msg or "Sign in" in msg:
             p("                 → YouTube sperrt die Server-Adresse. Lösung: Cookies hochladen (Einstellungen).")
 
+    p("\n── Echter Download-Test (kleines Testvideo, je YouTube-Client) ──")
+    import tempfile
+    sources.STATE_FILE = str(wd / "tokens" / "yt_client.txt")
+    good = sources._good_client()
+    p(f"Gemerkter Client: {good or '– noch keiner'}")
+    working = []
+    for client in sources.CLIENTS:
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                sources.download(test, Path(tmp), clients=[client], fmt="w/wv*+wa")
+                working.append(client)
+                p(f"  {client:11} ✓ Download klappt")
+            except Exception as ex:  # noqa: BLE001
+                m = str(ex)
+                reason = "403 gesperrt" if "403" in m or "blockiert" in m else m.replace("\n", " ")[:90]
+                p(f"  {client:11} ❌ {reason}")
+    if working:
+        if good not in working:
+            sources._remember(working[0])
+            p(f"→ Die App nutzt ab jetzt „{working[0]}“.")
+        else:
+            p(f"→ Alles gut, die App nutzt „{good}“.")
+    else:
+        p("→ Alle Varianten gesperrt. Lösung: Cookies eines Zweit-Google-Kontos hochladen (Einstellungen).")
+
     p("\n── Letzte fehlgeschlagene Downloads ──")
     rows = db.q("SELECT video_id, failed_at, reason FROM failed ORDER BY failed_at DESC LIMIT 5")
     for r in rows:
