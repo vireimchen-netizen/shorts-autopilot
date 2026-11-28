@@ -406,23 +406,50 @@ def _git(*args, timeout=60):
     return r.stdout.strip()
 
 
-def version_info():
-    if not (APP_DIR / ".git").exists():
-        return None
+def read_version():
     try:
-        return {"rev": _git("rev-parse", "--short", "HEAD"),
-                "date": _git("log", "-1", "--format=%cd", "--date=format:%d.%m.%Y %H:%M"),
-                "subject": _git("log", "-1", "--format=%s")}
-    except Exception:  # noqa: BLE001
-        return None
+        return (APP_DIR / "VERSION").read_text().strip()
+    except OSError:
+        return "?"
+
+
+def changelog_since(text, current):
+    """Abschnitte aus CHANGELOG.md, die neuer als `current` sind."""
+    def key(v):
+        return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
+    out, take = [], False
+    for line in text.splitlines():
+        m = re.match(r"##\s+(\S+)", line)
+        if m:
+            take = key(m.group(1)) > key(current)
+            if take:
+                out.append(f"Version {m.group(1)}:")
+        elif take and line.strip():
+            out.append("  " + line.strip())
+    return "\n".join(out)
+
+
+def version_info():
+    info = {"version": read_version(), "git": (APP_DIR / ".git").exists(), "date": ""}
+    if info["git"]:
+        try:
+            info["date"] = _git("log", "-1", "--format=%cd", "--date=format:%d.%m.%Y")
+        except Exception:  # noqa: BLE001
+            pass
+    return info
 
 
 @app.post("/update/check")
 def update_check():
     try:
         _git("fetch", "--quiet", "origin")
-        new = _git("log", "--format=• %s", "HEAD..@{u}")
-        msg = ("🆕 Neue Version verfügbar:\n" + new) if new else "✓ Du hast die neueste Version."
+        remote_v = _git("show", "@{u}:VERSION").strip()
+        cur = read_version()
+        if _git("rev-list", "--count", "HEAD..@{u}") == "0":
+            msg = f"✓ Du hast die neueste Version ({cur})."
+        else:
+            notes = changelog_since(_git("show", "@{u}:CHANGELOG.md"), cur)
+            msg = f"🆕 Version {remote_v} ist verfügbar (installiert: {cur}).\n\n{notes}".rstrip()
     except Exception as ex:  # noqa: BLE001
         msg = f"Update-Prüfung fehlgeschlagen: {ex}"
     return redirect(url_for("index", tab="settings", msg=msg) + "#version")
@@ -444,7 +471,7 @@ def _do_update(c, d):
 
 @app.post("/update/install")
 def update_install():
-    if not version_info():
+    if not version_info()["git"]:
         return redirect(url_for("index", tab="settings", msg="Updates per Knopf gehen nur bei Installation über GitHub."))
     ok = start_job("Update", _do_update)
     return go("start" if ok else "settings", msg=None if ok else "Es läuft gerade ein anderer Job.")
@@ -565,7 +592,7 @@ def index():
         PAGE, c=c, tab=tab, msg=request.args.get("msg"), tn=tn, topic=C.topic(c, tn),
         groups=groups, counts=counts, report=learn.report(d, None if tn in (None, "*") else tn),
         job=JOB["name"], port=PORT, now=time.strftime("%H:%M"),
-        version=version_info() if tab == "settings" else None, has_secret=up.client_secret_path(wd).exists(),
+        version=version_info() if tab == "settings" else None, app_version=read_version(), has_secret=up.client_secret_path(wd).exists(),
         orphans=[o for o in c["outputs"] if not o.get("topic")]))
     if request.args.get("t"):
         resp.set_cookie("topic", request.args["t"], max_age=3600 * 24 * 365)
@@ -619,7 +646,7 @@ button.okb{background:var(--ok)}
  td{display:block;border:0;padding:4px 0}tr{display:block;border-top:1px solid var(--line);padding:8px 0}
  .grid{grid-template-columns:repeat(2,1fr)}.stats{grid-template-columns:repeat(2,1fr)}.stats b{font-size:22px}}details summary{cursor:pointer;color:var(--mut);font-size:13px}
 </style></head><body>
-<header><b>🎬 Shorts Autopilot</b><nav>
+<header><b>🎬 Shorts Autopilot <span class="mut" style="font-weight:400;font-size:12px">v{{app_version}}</span></b><nav>
 {% for k,l in [('start','Start'),('topics','Themen'),('inputs','Eingänge'),('outputs','Ausgänge'),('clips','Vorschläge'),('stats','Auswertung'),('settings','Einstellungen')] %}
 <a href="/?tab={{k}}" class="{{'on' if tab==k}}">{{l}}{% if k=='clips' and counts.open %} <span class="badge">{{counts.open}}</span>{% endif %}</a>{% endfor %}</nav></header><main>
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
@@ -773,7 +800,8 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 <label>Adresse der App fürs Handy<br><input type="text" name="app_url" value="{{c.notify.app_url}}" placeholder="http://192.168.x.x:{{port}}"></label>
 <div><br><button>Speichern</button></div></form></div>
 <div class="card" id="version"><h2>🔄 Version & Updates</h2>
-{% if version %}<p class="mut">Installiert: <b>{{version.rev}}</b> vom {{version.date}} – „{{version.subject}}“</p>
+<p style="margin:4px 0 12px">Installiert: <b>Version {{version.version}}</b>{% if version.date %} <span class="mut">({{version.date}})</span>{% endif %}</p>
+{% if version.git %}
 <form class="row" method="post"><button formaction="/update/check" class="sec">Nach Updates suchen</button>
 <button formaction="/update/install" onclick="return confirm('Update installieren? Die App startet dabei kurz neu.')" {{'disabled' if job}}>Update installieren</button></form>
 {% else %}<p class="mut">Diese Installation stammt aus einer ZIP-Datei. Für Updates per Knopf einmalig auf GitHub umstellen (siehe CLOUD.md).</p>{% endif %}</div>
