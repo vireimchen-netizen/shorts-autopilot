@@ -66,7 +66,10 @@ Lauf gepostet (oder sofort mit „🚀 Jetzt posten“).
 ---
 
 ## Gut zu wissen
-- **Updates:** `cd shorts-autopilot && bash deploy/update.sh`
+- **Updates:** In der App unter *Einstellungen → Version & Updates* auf **„Update installieren“** tippen
+  (bei Installation über GitHub). Alternativ auf dem Server: `cd shorts-autopilot && bash deploy/update.sh`
+- **Von ZIP- auf GitHub-Installation umstellen** (einmalig, Einstellungen bleiben erhalten):
+  `cd ~/shorts-autopilot && git init -q && git remote add origin https://github.com/DEIN-NAME/shorts-autopilot.git && git fetch -q origin && git checkout -f -B main origin/main && git branch -u origin/main && bash deploy/update.sh`
 - **Protokoll ansehen:** `journalctl -u shorts-autopilot -f`
 - **Geschwindigkeit:** 4 ARM-Kerne transkribieren mit Modell `small` etwa 1 Stunde Video in 20–40 Minuten.
 - **Sicherheit:** Die App ist nur über Tailscale erreichbar; Oracle blockiert den Port öffentlich.
