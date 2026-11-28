@@ -1,5 +1,10 @@
 # Neuerungen
 
+## 1.7.3
+- Cookies-Datei für YouTube-Downloads direkt in der App hochladen (Einstellungen → YouTube-Downloads)
+- Videos, deren Download scheitert, werden 7 Tage übersprungen – die Suche findet dann andere
+- Suche wahlweise „passendste zuerst“ (neu, Standard) oder „meiste Aufrufe zuerst“
+
 ## 1.7.2
 - Kanäle ohne Creative-Commons-Videos werden nach 5 Videos erkannt und übersprungen (kürzeres Protokoll, schneller)
 

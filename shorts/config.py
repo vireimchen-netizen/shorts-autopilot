@@ -7,7 +7,8 @@ import yaml
 DEFAULTS = {
     "work_dir": "./data",
     "topics": [],                      # [{name, inputs: {...}}] – je Thema eigene Quellen
-    "discovery": {"max_videos_per_run": 2, "min_views": 50000, "max_duration_min": 90},
+    "discovery": {"max_videos_per_run": 2, "min_views": 50000, "max_duration_min": 90,
+                  "sort": "relevance"},          # relevance = passendste zuerst | views = meiste Aufrufe
     "clips": {"per_video": 3, "min_sec": 20, "max_sec": 55, "whisper_model": "small",
               "subtitle_style": "bold", "use_ollama": False, "ollama_model": "llama3.1",
               "hook_overlay": True, "hook_seconds": 3},

@@ -12,23 +12,33 @@ import os
 
 import yt_dlp
 
-# Optional: Cookies-Datei, falls YouTube den Server als „Bot“ blockiert (siehe CLOUD.md)
-COOKIES = os.environ.get("YTDLP_COOKIES") or ("data/youtube_cookies.txt" if os.path.exists("data/youtube_cookies.txt") else None)
+# Optional: Cookies-Datei, falls YouTube den Server als „Bot“ blockiert (in der App hochladbar)
+COOKIES_PATH = None  # wird von der Pipeline auf <work_dir>/tokens/youtube_cookies.txt gesetzt
+
+
+def cookies_file():
+    for p in (os.environ.get("YTDLP_COOKIES"), COOKIES_PATH, "data/youtube_cookies.txt"):
+        if p and os.path.exists(p):
+            return str(p)
+    return None
 
 
 def _opts(**kw):
-    o = {"quiet": True, **kw}
-    if COOKIES:
-        o["cookiefile"] = COOKIES
+    o = {"quiet": True, "no_warnings": True, **kw}
+    ck = cookies_file()
+    if ck:
+        o["cookiefile"] = ck
     return o
 
 CC_MARKERS = ("creative commons",)
 
 
-def _search(query, n):
+def _search(query, n, sort="relevance"):
+    from urllib.parse import quote_plus
     opts = _opts(extract_flat=True, skip_download=True)
-    # "sp=EgIwAQ%3D%3D" = YouTube-Suchfilter "Creative Commons"; zusätzlich nach Aufrufen sortiert
-    url = f"https://www.youtube.com/results?search_query={query}&sp=CAMSAjAB"
+    # YouTube-Suchfilter „Creative Commons“: EgIwAQ== (passendste zuerst) bzw. CAMSAjAB (meiste Aufrufe)
+    sp = "CAMSAjAB" if sort == "views" else "EgIwAQ%3D%3D"
+    url = f"https://www.youtube.com/results?search_query={quote_plus(query)}&sp={sp}"
     with yt_dlp.YoutubeDL(opts) as ydl:
         res = ydl.extract_info(url, download=False)
     return [e for e in (res.get("entries") or [])[: n * 5] if e.get("id")]
@@ -62,12 +72,14 @@ def discover(cfg, db, queries, topic=None):
     found = []
     for q in queries:
         try:
-            results = _search(q, d["max_videos_per_run"])
+            results = _search(q, d["max_videos_per_run"], d.get("sort", "relevance"))
         except Exception as ex:  # noqa: BLE001
             print(f"  ✗ Suche „{q}“ fehlgeschlagen: {str(ex)[:150]}")
             continue
         for e in results:
             if db.source_done(e["id"], topic) or any(f["id"] == e["id"] for f in found):
+                continue
+            if db.recently_failed(e["id"]):  # Download kürzlich gescheitert → eine Woche Pause
                 continue
             try:
                 inf = info(f"https://www.youtube.com/watch?v={e['id']}")

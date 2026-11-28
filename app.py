@@ -533,6 +533,36 @@ def update_install():
     return go("start" if ok else "settings", msg=None if ok else "Es läuft gerade ein anderer Job.")
 
 
+@app.post("/cookies")
+def cookies_upload():
+    c, file = cfg(), request.files.get("file")
+    if not file or not file.filename:
+        return redirect(url_for("index", tab="settings", msg="Keine Datei gewählt.") + "#cookies")
+    data = file.read()
+    if b"youtube.com" not in data or (b"# Netscape" not in data[:200] and b"\t" not in data):
+        return redirect(url_for("index", tab="settings", msg="Das sieht nicht nach einer cookies.txt "
+                                "(Netscape-Format) mit YouTube-Cookies aus.") + "#cookies")
+    dst = C.work_dir(c) / "tokens" / "youtube_cookies.txt"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_bytes(data)
+    os.chmod(dst, 0o600)
+    return redirect(url_for("index", tab="settings", msg="Cookies gespeichert – werden ab dem nächsten Lauf "
+                            "für YouTube-Downloads genutzt.") + "#cookies")
+
+
+@app.post("/cookies/delete")
+def cookies_delete():
+    c = cfg()
+    (C.work_dir(c) / "tokens" / "youtube_cookies.txt").unlink(missing_ok=True)
+    return redirect(url_for("index", tab="settings", msg="Cookies gelöscht.") + "#cookies")
+
+
+@app.post("/failed/clear")
+def failed_clear():
+    db(cfg()).exec("DELETE FROM failed")
+    return redirect(url_for("index", tab="settings", msg="Gesperrte Videos freigegeben.") + "#cookies")
+
+
 @app.post("/settings")
 def settings():
     c, f = cfg(), request.form
@@ -541,6 +571,7 @@ def settings():
     cl["whisper_model"] = f["whisper_model"]; cl["subtitle_style"] = f["subtitle_style"]
     cl["use_ollama"] = "use_ollama" in f
     d["min_views"] = int(f["min_views"]); d["max_videos_per_run"] = int(f["max_videos_per_run"])
+    d["sort"] = "views" if f.get("sort") == "views" else "relevance"
     u["max_uploads_per_run"] = int(f["max_uploads_per_run"]); u["privacy"] = f["privacy"]
     u["require_approval"] = "require_approval" in f
     c["notify"]["ntfy_topic"] = re.sub(r"[^A-Za-z0-9_-]", "", f.get("ntfy_topic", ""))[:64]
@@ -689,7 +720,9 @@ def index():
         groups=groups, counts=counts, report=learn.report(d, None if tn in (None, "*") else tn),
         job=JOB["name"], port=PORT, now=time.strftime("%H:%M"),
         version=version_info() if tab == "settings" else None, app_version=read_version(),
-        yt_today=pipeline.youtube_today(d), disk=_disk(c), has_secret=up.client_secret_path(wd).exists(),
+        yt_today=pipeline.youtube_today(d), disk=_disk(c),
+        has_cookies=(wd / "tokens" / "youtube_cookies.txt").exists(),
+        n_failed=d.q("SELECT COUNT(*) n FROM failed WHERE failed_at>?", (time.time() - 7 * 86400,))[0]["n"], has_secret=up.client_secret_path(wd).exists(),
         orphans=[o for o in c["outputs"] if not o.get("topic")]))
     if request.args.get("t"):
         resp.set_cookie("topic", request.args["t"], max_age=3600 * 24 * 365)
@@ -904,6 +937,7 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 <label>Untertitel<br><select name="subtitle_style">{% for m in ['bold','minimal'] %}<option {{'selected' if c.clips.subtitle_style==m}}>{{m}}</option>{% endfor %}</select></label>
 <label><br><input type="checkbox" name="use_ollama" {{'checked' if c.clips.use_ollama}}> Lokale KI (Ollama) bewertet & betitelt</label>
 <label>Suche: min. Aufrufe<br><input type="number" name="min_views" value="{{c.discovery.min_views}}"></label>
+<label>Suche: Reihenfolge<br><select name="sort"><option value="relevance" {{'selected' if c.discovery.sort!='views'}}>passendste zuerst</option><option value="views" {{'selected' if c.discovery.sort=='views'}}>meiste Aufrufe zuerst</option></select></label>
 <label>Suche: Videos pro Lauf<br><input type="number" name="max_videos_per_run" value="{{c.discovery.max_videos_per_run}}"></label>
 <label>Uploads pro Lauf & Ausgang<br><input type="number" name="max_uploads_per_run" value="{{c.upload.max_uploads_per_run}}"></label>
 <label><br><input type="checkbox" name="require_approval" {{'checked' if c.upload.require_approval}}> Clips erst nach meiner Freigabe posten</label>
@@ -932,6 +966,15 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 <label>ntfy-Kanal (geheim halten)<br><input type="text" name="ntfy_topic" value="{{c.notify.ntfy_topic}}" placeholder="z. B. shorts-{{range(100000,999999)|random}}"></label>
 <label>Adresse der App fürs Handy<br><input type="text" name="app_url" value="{{c.notify.app_url}}" placeholder="http://192.168.x.x:{{port}}"></label>
 <div><br><button>Speichern</button></div></form></div>
+<div class="card" id="cookies"><h2>🍪 YouTube-Downloads (Cookies)</h2>
+<p class="mut">Nur nötig, wenn YouTube den Server blockiert („YouTube blockiert den Download“). Nimm dafür ein
+<b>Zweit-Google-Konto</b>, nicht dein Hauptkonto: In Chrome/Edge die Erweiterung „Get cookies.txt LOCALLY“ installieren,
+mit dem Zweitkonto auf youtube.com einloggen, Erweiterung öffnen → „Export“ → Datei hier hochladen.</p>
+<p>Status: {% if has_cookies %}<span class="pill ok">Cookies vorhanden</span>{% else %}<span class="pill">keine Cookies</span>{% endif %}
+{% if n_failed %} · <span class="pill warn">{{n_failed}} Video(s) wegen Download-Fehler 7 Tage pausiert</span>{% endif %}</p>
+<form class="row" method="post" action="/cookies" enctype="multipart/form-data"><input type="file" name="file" accept=".txt"><button class="sec">Cookies hochladen</button></form>
+<div class="btns">{% if has_cookies %}<form method="post" action="/cookies/delete"><button class="mini sec">Cookies löschen</button></form>{% endif %}
+{% if n_failed %}<form method="post" action="/failed/clear"><button class="mini sec">Pausierte Videos erneut versuchen</button></form>{% endif %}</div></div>
 <div class="card"><h2>🧹 Jetzt aufräumen</h2><p class="mut">Läuft sonst jede Nacht um 3:30 Uhr automatisch. Statistiken bleiben immer erhalten.</p>
 <form method="post" action="/run/cleanup"><button class="sec" {{'disabled' if job}}>Aufräumen starten</button></form></div>
 <div class="card" id="version"><h2>🔄 Version & Updates</h2>

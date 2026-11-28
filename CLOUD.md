@@ -83,5 +83,5 @@ YouTube erkennt Rechenzentrums-IPs und verlangt dann *„Sign in to confirm you'
 API ist davon nicht betroffen, ebenso wenig **eigene Videodateien**, die du in der App hochlädst.
 
 Abhilfe, falls es auftritt: Mit einem **Zweit-Google-Konto** (nicht deinem Hauptkonto!) in YouTube
-einloggen, die Cookies mit der Browser-Erweiterung „Get cookies.txt LOCALLY“ exportieren und als
-`data/youtube_cookies.txt` auf den Server legen – die App nutzt sie dann automatisch.
+einloggen, die Cookies mit der Browser-Erweiterung „Get cookies.txt LOCALLY“ exportieren und in der App unter
+**Einstellungen → 🍪 YouTube-Downloads** hochladen – die App nutzt sie dann automatisch.

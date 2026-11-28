@@ -18,6 +18,9 @@ CREATE TABLE IF NOT EXISTS uploads (
   id INTEGER PRIMARY KEY AUTOINCREMENT, clip_id INTEGER, platform TEXT,
   remote_id TEXT, uploaded_at REAL
 );
+CREATE TABLE IF NOT EXISTS failed (
+  video_id TEXT PRIMARY KEY, failed_at REAL, reason TEXT
+);
 CREATE TABLE IF NOT EXISTS stats (
   upload_id INTEGER, fetched_at REAL, views INTEGER, likes INTEGER,
   comments INTEGER, shares INTEGER, saves INTEGER
@@ -84,6 +87,13 @@ class DB:
             " s.license AS src_license FROM clips c JOIN sources s ON s.video_id=c.source_id"
             f" WHERE {cond} AND c.id NOT IN (SELECT clip_id FROM uploads WHERE platform=?)"
             " ORDER BY c.score DESC", args)
+
+    def add_failed(self, vid, reason):
+        self.exec("INSERT OR REPLACE INTO failed VALUES (?,?,?)", (vid, time.time(), str(reason)[:300]))
+
+    def recently_failed(self, vid, days=7):
+        return bool(self.q("SELECT 1 FROM failed WHERE video_id=? AND failed_at>?",
+                           (vid, time.time() - days * 86400)))
 
     def set_status(self, clip_id, status):
         self.exec("UPDATE clips SET status=? WHERE id=?", (status, clip_id))

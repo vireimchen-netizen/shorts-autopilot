@@ -14,6 +14,7 @@ NO_LICENSE = -1  # Rückgabewert: Video hat keine CC-Lizenz
 def process(cfg, db, src, license_, topic=None, quiet_skip=False):
     from . import highlights, render, sources
     wd = C.work_dir(cfg)
+    sources.COOKIES_PATH = str(wd / "tokens" / "youtube_cookies.txt")
     if Path(src).exists():
         video = Path(src)
         inf = {"id": video.stem, "title": video.stem, "channel": "", "webpage_url": str(video)}
@@ -29,7 +30,13 @@ def process(cfg, db, src, license_, topic=None, quiet_skip=False):
                           "(„eigen/lizenziert“ nur für Videos, an denen du die Rechte hast).")
                 return NO_LICENSE
             license_ = "CC BY (YouTube Creative Commons)"
-        inf, video = sources.download(src, wd / "sources")
+        try:
+            inf, video = sources.download(src, wd / "sources")
+        except Exception as ex:
+            vid = re.search(r"(?:v=|youtu\.be/|shorts/)([\w-]{11})", src)
+            if vid:
+                db.add_failed(vid.group(1), ex)
+            raise
     if db.source_done(inf["id"], topic):
         print(f"• {inf['title']}: schon verarbeitet")
         return 0
@@ -147,7 +154,8 @@ def _run_topic(cfg, db, t):
             print(f"✗ Kanal {ch['url']}: {ex}")
             _push_err(cfg, f"Kanal {ch['url']} konnte nicht gelesen werden: {str(ex)[:150]}")
     if inp["search_queries"]:
-        print("🔎 Suche beliebte Creative-Commons-Videos …")
+        sources.COOKIES_PATH = str(C.work_dir(cfg) / "tokens" / "youtube_cookies.txt")
+        print("🔎 Suche Creative-Commons-Videos …" + ("  (mit Cookies)" if sources.cookies_file() else ""))
         for inf in sources.discover(cfg, db, inp["search_queries"], name):
             try:
                 process(cfg, db, inf["webpage_url"], "cc", name)
