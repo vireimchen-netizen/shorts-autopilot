@@ -8,13 +8,25 @@ führt zu Copyright-Strikes und Kanalsperren.
 """
 from pathlib import Path
 
+import os
+
 import yt_dlp
+
+# Optional: Cookies-Datei, falls YouTube den Server als „Bot“ blockiert (siehe CLOUD.md)
+COOKIES = os.environ.get("YTDLP_COOKIES") or ("data/youtube_cookies.txt" if os.path.exists("data/youtube_cookies.txt") else None)
+
+
+def _opts(**kw):
+    o = {"quiet": True, **kw}
+    if COOKIES:
+        o["cookiefile"] = COOKIES
+    return o
 
 CC_MARKERS = ("creative commons",)
 
 
 def _search(query, n):
-    opts = {"quiet": True, "extract_flat": True, "skip_download": True}
+    opts = _opts(extract_flat=True, skip_download=True)
     # "sp=EgIwAQ%3D%3D" = YouTube-Suchfilter "Creative Commons"; zusätzlich nach Aufrufen sortiert
     url = f"https://www.youtube.com/results?search_query={query}&sp=CAMSAjAB"
     with yt_dlp.YoutubeDL(opts) as ydl:
@@ -23,7 +35,7 @@ def _search(query, n):
 
 
 def info(url):
-    with yt_dlp.YoutubeDL({"quiet": True, "skip_download": True}) as ydl:
+    with yt_dlp.YoutubeDL(_opts(skip_download=True)) as ydl:
         return ydl.extract_info(url, download=False)
 
 
@@ -37,7 +49,7 @@ def channel_videos(url, n):
     url = url.rstrip("/")
     if not url.endswith("/videos"):
         url += "/videos"
-    opts = {"quiet": True, "extract_flat": True, "skip_download": True, "playlistend": 60}
+    opts = _opts(extract_flat=True, skip_download=True, playlistend=60)
     with yt_dlp.YoutubeDL(opts) as ydl:
         res = ydl.extract_info(url, download=False)
     ents = [e for e in (res.get("entries") or []) if e.get("id")]
@@ -77,12 +89,11 @@ def discover(cfg, db, queries, topic=None):
 
 def download(url, out_dir: Path):
     out_dir.mkdir(parents=True, exist_ok=True)
-    opts = {
-        "quiet": True,
+    opts = _opts(**{
         "format": "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080]/b",
         "merge_output_format": "mp4",
         "outtmpl": str(out_dir / "%(id)s.%(ext)s"),
-    }
+    })
     with yt_dlp.YoutubeDL(opts) as ydl:
         inf = ydl.extract_info(url, download=True)
     return inf, out_dir / f"{inf['id']}.mp4"

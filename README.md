@@ -62,13 +62,13 @@ python app.py --lan
 ```
 Im Terminal erscheinen Adresse, Passwort und ein QR-Code → mit dem Handy scannen (gleiches WLAN),
 Passwort eingeben, im Browser **„Zum Startbildschirm hinzufügen“** – fertig, sieht aus wie eine App.
-- YouTube-Konten einmalig **am PC** verbinden (Google erlaubt den Login nur über localhost).
+- YouTube-Konten verbinden geht auch vom Handy: nach dem Google-Login die Adresse der „nicht erreichbaren“ Seite kopieren und in der App einfügen.
 - **Push bei neuen Vorschlägen:** kostenlose App **ntfy** installieren, unter *Einstellungen → Handy*
   einen geheimen Kanalnamen eintragen und in ntfy denselben Namen abonnieren.
 - **Unterwegs (außerhalb des WLANs):** kostenlos mit **Tailscale** auf PC und Handy – dann die
   Tailscale-Adresse des PCs öffnen. Die App nicht direkt ins Internet freigeben.
-- Der PC muss laufen. Für 24/7 ohne eigenen PC: ein kostenloser Cloud-Server (z. B. „Always Free“-Tarif
-  von Oracle Cloud) + Tailscale.
+- Der PC muss laufen. **Rund um die Uhr ohne PC:** kostenloser Cloud-Server – Schritt-für-Schritt in
+  **[CLOUD.md](CLOUD.md)** (Installation mit einem Befehl, Zeitplan & YouTube-Login direkt vom Handy).
 
 ## Kommandozeile (optional)
 ```bash

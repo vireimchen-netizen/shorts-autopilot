@@ -148,6 +148,23 @@ JOBS = {
 }
 
 
+def scheduler():
+    """Startet zu den eingestellten Uhrzeiten automatisch einen Komplettlauf."""
+    done = set()
+    while True:
+        try:
+            sc = cfg().get("schedule") or {}
+            now = time.strftime("%H:%M")
+            key = time.strftime("%Y-%m-%d ") + now
+            if sc.get("enabled") and now in sc.get("times", []) and key not in done:
+                done.add(key)
+                print(f"⏰ Zeitplan {now}: Komplettlauf")
+                start_job(f"Zeitplan {now}", JOBS["auto"][1])
+        except Exception as ex:  # noqa: BLE001
+            print("Zeitplan-Fehler:", ex)
+        time.sleep(20)
+
+
 @app.post("/run/<job>")
 def run_job(job):
     if job not in JOBS:
@@ -306,9 +323,6 @@ def client_secret():
 def oauth_start(name):
     from google_auth_oauthlib.flow import Flow
     c = cfg()
-    if not _is_local():
-        return redirect(url_for("index", tab="outputs", msg="YouTube-Konten bitte einmalig am PC verbinden "
-                                "(http://localhost:%d) – danach geht alles vom Handy." % PORT))
     secret = up.client_secret_path(C.work_dir(c))
     if not secret.exists():
         return redirect(url_for("index", tab="outputs", msg="Bitte zuerst client_secret.json hochladen."))
@@ -316,7 +330,26 @@ def oauth_start(name):
                                          redirect_uri=f"http://localhost:{PORT}/oauth/callback")
     auth_url, state = flow.authorization_url(access_type="offline", prompt="consent select_account")
     FLOWS[state] = (flow, name)
-    return redirect(auth_url)
+    if _is_local():
+        return redirect(auth_url)
+    # Vom Handy / Server: Google leitet auf localhost um → Adresse kopieren und hier einfügen
+    return render_template_string(OAUTH_REMOTE, auth_url=auth_url, name=name, port=PORT)
+
+
+@app.post("/oauth/paste")
+def oauth_paste():
+    from urllib.parse import parse_qs, urlparse
+    qs = parse_qs(urlparse(request.form.get("url", "").strip()).query)
+    state, code = (qs.get("state") or [""])[0], (qs.get("code") or [""])[0]
+    flow, name = FLOWS.pop(state, (None, None))
+    if not flow or not code:
+        return redirect(url_for("index", tab="outputs", msg="Das war nicht die richtige Adresse oder der Login "
+                                "ist abgelaufen – bitte „Verbinden“ erneut tippen."))
+    try:
+        flow.fetch_token(code=code)
+    except Exception as ex:  # noqa: BLE001
+        return redirect(url_for("index", tab="outputs", msg=f"Google-Login fehlgeschlagen: {ex}"))
+    return _finish_oauth(flow, name)
 
 
 @app.get("/oauth/callback")
@@ -325,6 +358,10 @@ def oauth_callback():
     if not flow:
         return redirect(url_for("index", tab="outputs", msg="Login abgelaufen – bitte erneut verbinden."))
     flow.fetch_token(authorization_response=request.url.replace("127.0.0.1", "localhost"))
+    return _finish_oauth(flow, name)
+
+
+def _finish_oauth(flow, name):
     c = cfg()
     tok = up.token_path(C.work_dir(c), name)
     tok.parent.mkdir(parents=True, exist_ok=True)
@@ -369,6 +406,9 @@ def settings():
     u["require_approval"] = "require_approval" in f
     c["notify"]["ntfy_topic"] = re.sub(r"[^A-Za-z0-9_-]", "", f.get("ntfy_topic", ""))[:64]
     c["notify"]["app_url"] = f.get("app_url", "").strip()
+    c["schedule"]["enabled"] = "schedule_enabled" in f
+    c["schedule"]["times"] = sorted({t if len(t) == 5 else "0" + t
+                                     for t in re.findall(r"\b\d{1,2}:\d{2}\b", f.get("schedule_times", ""))})
     u["hashtags"] = [h if h.startswith("#") else "#" + h for h in f.get("hashtags", "").split()]
     C.save(c)
     return redirect(url_for("index", tab="settings", msg="Gespeichert."))
@@ -468,7 +508,7 @@ def index():
     resp = app.make_response(render_template_string(
         PAGE, c=c, tab=tab, msg=request.args.get("msg"), tn=tn, topic=C.topic(c, tn),
         groups=groups, counts=counts, report=learn.report(d, None if tn in (None, "*") else tn),
-        job=JOB["name"], port=PORT, has_secret=up.client_secret_path(wd).exists(),
+        job=JOB["name"], port=PORT, now=time.strftime("%H:%M"), has_secret=up.client_secret_path(wd).exists(),
         orphans=[o for o in c["outputs"] if not o.get("topic")]))
     if request.args.get("t"):
         resp.set_cookie("topic", request.args["t"], max_age=3600 * 24 * 365)
@@ -536,7 +576,7 @@ button.okb{background:var(--ok)}
 <div><span class="mut">Ausgänge aktiv</span><b>{{c.outputs|selectattr('enabled')|list|length}}</b></div>
 <div><a href="/?tab=clips" style="color:inherit;text-decoration:none"><span class="mut">Vorschläge offen</span><b>{{counts.open}}</b></a></div><div><span class="mut">Uploads</span><b>{{counts.uploads}}</b></div>
 <div><span class="mut">Views gesamt</span><b>{{"{:,}".format(counts.views).replace(",",".")}}</b></div></div><br>
-<div class="card"><h2>Läufe starten</h2><p class="mut">Für Vollautomatik: Komplettlauf per Cron oder GitHub Actions (<code>python main.py auto</code>).</p>
+<div class="card"><h2>Läufe starten</h2><p class="mut">{% if c.schedule.enabled %}⏰ Automatisch täglich um {{c.schedule.times|join(', ')}} Uhr.{% else %}Automatik aus – unter <a href="/?tab=settings">Einstellungen → Zeitplan</a> einschalten.{% endif %}</p>
 <form class="row" method="post">{% for k,l in [('inputs','① Eingänge → Clips'),('upload','② Hochladen'),('track','③ Statistiken'),('auto','▶ Komplettlauf')] %}
 <button formaction="/run/{{k}}" class="{{'sec' if k!='auto'}}" {{'disabled' if job}}>{{l}}</button>{% endfor %}</form>
 <p class="mut" id="st" style="margin-top:12px"></p><pre id="log">–</pre></div>
@@ -666,6 +706,10 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 <label><br><input type="checkbox" name="require_approval" {{'checked' if c.upload.require_approval}}> Clips erst nach meiner Freigabe posten</label>
 <label>Standard-Sichtbarkeit<br><select name="privacy">{% for p in ['public','unlisted','private'] %}<option {{'selected' if c.upload.privacy==p}}>{{p}}</option>{% endfor %}</select></label>
 <label>Standard-Hashtags<br><input type="text" name="hashtags" value="{{c.upload.hashtags|join(' ')}}"></label>
+<div style="grid-column:1/-1"><h2 style="margin-top:8px">⏰ Zeitplan</h2>
+<p class="mut">Zu diesen Uhrzeiten (Server-Zeit, jetzt {{now}}) läuft automatisch: neue Clips erstellen → Freigegebenes posten → Statistiken holen.</p></div>
+<label><br><input type="checkbox" name="schedule_enabled" {{'checked' if c.schedule.enabled}}> Automatisch laufen lassen</label>
+<label>Uhrzeiten<br><input type="text" name="schedule_times" value="{{c.schedule.times|join(', ')}}" placeholder="08:00, 18:00"></label>
 <div style="grid-column:1/-1"><h2 style="margin-top:8px">📱 Handy</h2>
 <p class="mut">Push bei neuen Vorschlägen: kostenlose App <b>ntfy</b> (Android/iOS) installieren, unten einen geheimen Kanalnamen wählen und in ntfy denselben Namen abonnieren.</p></div>
 <label>ntfy-Kanal (geheim halten)<br><input type="text" name="ntfy_topic" value="{{c.notify.ntfy_topic}}" placeholder="z. B. shorts-{{range(100000,999999)|random}}"></label>
@@ -673,6 +717,23 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 <div><br><button>Speichern</button></div></form></div>
 {% endif %}
 </main><script>var on=document.querySelector('nav a.on');if(on)on.scrollIntoView({inline:'center',block:'nearest'});</script></body></html>"""
+
+OAUTH_REMOTE = r"""<!doctype html><html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>YouTube verbinden</title>
+<style>:root{--bg:#f6f7f9;--card:#fff;--fg:#1b1d21;--mut:#6b7280;--line:#e5e7eb}@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--fg:#e8eaed;--mut:#9aa0a6;--line:#2a2e36}}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif;padding:16px}
+.card{max-width:560px;margin:20px auto;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px}
+ol{padding-left:20px}li{margin-bottom:10px}.mut{color:var(--mut);font-size:14px}
+a.btn,button{display:block;text-align:center;padding:13px;border:0;border-radius:10px;background:#e11d48;color:#fff;font:inherit;text-decoration:none;width:100%;box-sizing:border-box}
+textarea{width:100%;box-sizing:border-box;min-height:90px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);font:14px monospace;margin:10px 0}</style></head><body>
+<div class="card"><h2 style="margin-top:0">▶️ YouTube „{{name}}“ verbinden</h2><ol>
+<li><a class="btn" href="{{auth_url}}" target="_blank" rel="noopener">1. Bei Google anmelden</a>
+<span class="mut">Öffnet sich in einem neuen Tab. Kanal wählen, „Erweitert → Weiter“ falls Google warnt, dann zulassen.</span></li>
+<li>Danach zeigt der Browser <b>„Seite nicht erreichbar“</b> (Adresse beginnt mit <code>http://localhost:{{port}}/oauth/callback…</code>). <b>Das ist richtig so.</b></li>
+<li>Tippe in die Adresszeile, <b>kopiere die komplette Adresse</b> und füge sie hier ein:</li></ol>
+<form method="post" action="/oauth/paste"><textarea name="url" placeholder="http://localhost:{{port}}/oauth/callback?state=…&code=…" required></textarea>
+<button>2. Verbinden</button></form><p class="mut"><a href="/?tab=outputs" style="color:inherit">Abbrechen</a></p></div></body></html>"""
+
 
 LOGIN = r"""<!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Shorts Autopilot</title>
@@ -717,4 +778,5 @@ if __name__ == "__main__":
         except ImportError:
             pass
     print()
+    threading.Thread(target=scheduler, daemon=True).start()
     app.run(host=host, port=PORT, debug=False, threaded=True)

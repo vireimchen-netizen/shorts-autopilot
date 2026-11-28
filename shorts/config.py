@@ -12,7 +12,8 @@ DEFAULTS = {
               "subtitle_style": "bold", "use_ollama": False, "ollama_model": "llama3.1"},
     "upload": {"require_approval": True, "privacy": "public", "hashtags": ["#shorts"], "max_uploads_per_run": 3},
     "notify": {"ntfy_topic": "", "app_url": ""},   # Push aufs Handy via ntfy.sh (kostenlos)
-    "web": {"password": ""},           # Passwort für Zugriff vom Handy (WLAN-Modus)
+    "web": {"password": ""},
+    "schedule": {"enabled": False, "times": ["08:00", "18:00"]},   # automatische Komplettläufe           # Passwort für Zugriff vom Handy (WLAN-Modus)
     "outputs": [],                     # {type: youtube|instagram, name, topic, enabled, ...}
 }
 
