@@ -110,6 +110,7 @@ def find_clips(words, lang, video, cfg_clips, weights=None, pref_duration=None):
     picked = picked[: cfg_clips["per_video"]]
     for c in picked:
         c.setdefault("title", make_title(c["text"]))
+        c.setdefault("hook", make_hook(c["text"], c["title"], lang))
     return picked
 
 
@@ -118,18 +119,35 @@ def make_title(text, n=70):
     return (first[: n - 1] + "…") if len(first) > n else first
 
 
+def make_hook(text, title, lang="de", n=48):
+    """Kurzer, großer Text für die ersten Sekunden: eine Frage/Neugier-Aussage aus dem Clip."""
+    hooks = HOOK_WORDS.get(lang, HOOK_WORDS["en"])
+    for s in re.split(r"(?<=[.!?])\s+", text.strip())[:4]:
+        low = s.lower()
+        if 12 <= len(s) <= n and ("?" in s or any(h in low for h in hooks)):
+            return s.rstrip(".")
+    t = title.rstrip(".…")
+    if len(t) <= n:
+        return t
+    cut = t[:n].rsplit(" ", 1)[0]
+    return cut + " …"
+
+
 def _rerank_ollama(cands, model):
     """Optional: lokales LLM (ollama, kostenlos) bewertet Viralität + schreibt Titel."""
     for c in cands:
         prompt = ("Bewerte diesen Ausschnitt als YouTube Short von 0-10 (Hook, Spannung, "
-                  "abgeschlossene Aussage) und gib einen kurzen, klickstarken Titel. "
-                  'Antworte nur als JSON {"score":n,"title":"..."}.\n\n' + c["text"][:2000])
+                  "abgeschlossene Aussage), gib einen kurzen, klickstarken Titel und einen Hook-Text "
+                  "(max. 6 Wörter, weckt Neugier, wird in den ersten 3 Sekunden groß eingeblendet). "
+                  'Antworte nur als JSON {"score":n,"title":"...","hook":"..."}.\n\n' + c["text"][:2000])
         try:
             r = requests.post("http://localhost:11434/api/generate", timeout=120, json={
                 "model": model, "prompt": prompt, "stream": False, "format": "json"})
             j = json.loads(r.json()["response"])
             c["score"] += float(j.get("score", 5)) * 1.5
             c["title"] = j.get("title") or make_title(c["text"])
+            if j.get("hook"):
+                c["hook"] = j["hook"]
         except Exception as ex:  # noqa: BLE001
             print(f"  ollama nicht erreichbar ({ex}) – nutze Heuristik")
             break

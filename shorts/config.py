@@ -9,8 +9,17 @@ DEFAULTS = {
     "topics": [],                      # [{name, inputs: {...}}] – je Thema eigene Quellen
     "discovery": {"max_videos_per_run": 2, "min_views": 50000, "max_duration_min": 90},
     "clips": {"per_video": 3, "min_sec": 20, "max_sec": 55, "whisper_model": "small",
-              "subtitle_style": "bold", "use_ollama": False, "ollama_model": "llama3.1"},
-    "upload": {"require_approval": True, "privacy": "public", "hashtags": ["#shorts"], "max_uploads_per_run": 3},
+              "subtitle_style": "bold", "use_ollama": False, "ollama_model": "llama3.1",
+              "hook_overlay": True, "hook_seconds": 3},
+    "upload": {"require_approval": True, "privacy": "public", "hashtags": ["#shorts"],
+               "max_uploads_per_run": 3,
+               "spread": True,             # über den Tag verteilt posten statt alles auf einmal
+               "gap_hours": 3,             # Mindestabstand je Konto
+               "window": "08:00-22:00",    # nur in diesem Zeitfenster posten
+               "youtube_daily_limit": 6},  # kostenloses API-Kontingent pro Google-Projekt
+    "storage": {"keep_sources": True,      # Original behalten, solange noch Vorschläge offen sind
+                "posted_days": 14,         # gepostete Clip-Dateien nach X Tagen löschen
+                "rejected_days": 3},       # abgelehnte Clip-Dateien nach X Tagen löschen
     "notify": {"ntfy_topic": "", "app_url": ""},   # Push aufs Handy via ntfy.sh (kostenlos)
     "web": {"password": ""},
     "schedule": {"enabled": False, "times": ["08:00", "18:00"]},   # automatische Komplettläufe           # Passwort für Zugriff vom Handy (WLAN-Modus)

@@ -32,9 +32,9 @@ python app.py          # → http://localhost:8080 im Browser öffnen
 | **Eingänge** | Woher die Videos eines Themas kommen: **Suchbegriffe** (beliebte Creative-Commons-Videos), **Kanäle** (beliebteste Videos eines Kanals) und **einzelne Videos** (Link oder eigene Datei hochladen). Jeweils als „nur Creative Commons“ oder „eigen/lizenziert“ markieren. |
 | **Ausgänge** | Wohin hochgeladen wird – jedes Konto gehört zu einem Thema: beliebig viele **YouTube-Kanäle** (Login per Klick) und **Instagram-Konten** (User-ID + Token). Jeder Ausgang kann eigene Hashtags und Sichtbarkeit haben, lässt sich testen, pausieren oder löschen. |
 | **Start** | Läufe starten (Eingänge → Clips, Hochladen, Statistiken, Komplettlauf) mit Live-Protokoll. |
-| **Vorschläge** | Jeder neue Clip landet hier als Vorschlag: ansehen, Titel anpassen, dann **✓ Freigeben** (wird beim nächsten Lauf gepostet), **🚀 Jetzt posten** oder **✗ Ablehnen**. Gepostet wird nur, was du freigibst. In den Einstellungen abschaltbar, dann postet die App alles automatisch. |
+| **Vorschläge** | Jeder neue Clip landet hier als Vorschlag: ansehen, Titel anpassen, **Anfang/Ende und Hook-Text ändern**, dann **✓ Freigeben** (wird beim nächsten Lauf gepostet), **🚀 Jetzt posten** oder **✗ Ablehnen**. Gepostet wird nur, was du freigibst. In den Einstellungen abschaltbar, dann postet die App alles automatisch. |
 | **Auswertung** | Top/Flop, beste Länge, beste Uhrzeit, beste Quellen, gelernte Gewichtung. |
-| **Einstellungen** | Clip-Länge, Anzahl, Untertitel-Stil, Whisper-Modell, Standard-Hashtags … |
+| **Einstellungen** | Clip-Länge, Anzahl, Untertitel-Stil, Hook-Text, verteiltes Posten (Abstand, Zeitfenster, YouTube-Tageslimit), Speicher & automatisches Aufräumen, Zeitplan, Push, Updates … |
 
 Alles wird in `config.yaml` gespeichert, die Logins in `data/tokens/`. Beides bleibt auf deinem
 Rechner und wird nicht mit ins Git-Repository geladen.

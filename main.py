@@ -54,6 +54,9 @@ def main():
         pipeline.upload(cfg, db, a.to)
     if a.cmd in ("track", "auto"):
         pipeline.track(cfg, db)
+    if a.cmd == "auto":
+        from shorts import storage
+        storage.cleanup(cfg, db)
     if a.cmd in ("report", "auto"):
         print(learn.report(db, a.topic))
 

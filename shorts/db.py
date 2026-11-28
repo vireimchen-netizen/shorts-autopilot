@@ -38,6 +38,13 @@ class DB:
         if "status" not in cols:  # Freigabe-Status: suggested | approved | rejected
             self.con.execute("ALTER TABLE clips ADD COLUMN status TEXT DEFAULT 'suggested'")
             self.con.commit()
+        if "hook" not in cols:
+            self.con.execute("ALTER TABLE clips ADD COLUMN hook TEXT")
+            self.con.commit()
+        scols = [r[1] for r in self.con.execute("PRAGMA table_info(sources)")]
+        if "local_path" not in scols:  # Originalvideo (für Nachschneiden; wird später aufgeräumt)
+            self.con.execute("ALTER TABLE sources ADD COLUMN local_path TEXT")
+            self.con.commit()
 
     def q(self, sql, args=()):
         return self.con.execute(sql, args).fetchall()
@@ -52,17 +59,19 @@ class DB:
             return bool(self.q("SELECT 1 FROM sources WHERE video_id=?", (vid,)))
         return bool(self.q("SELECT 1 FROM clips WHERE source_id=? AND topic=?", (vid, topic)))
 
-    def add_source(self, info, license_):
-        self.exec("INSERT OR REPLACE INTO sources VALUES (?,?,?,?,?,?,?)", (
+    def add_source(self, info, license_, local_path=None):
+        self.exec("INSERT OR REPLACE INTO sources (video_id,title,channel,license,url,views,"
+                  "processed_at,local_path) VALUES (?,?,?,?,?,?,?,?)", (
             info["id"], info.get("title"), info.get("channel") or info.get("uploader"),
-            license_, info.get("webpage_url"), info.get("view_count"), time.time()))
+            license_, info.get("webpage_url"), info.get("view_count"), time.time(),
+            str(local_path) if local_path else None))
 
     def add_clip(self, source_id, path, c, topic=None):
         return self.exec(
-            "INSERT INTO clips (source_id,path,start,end,title,text,score,features,created_at,topic)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO clips (source_id,path,start,end,title,text,score,features,created_at,topic,hook)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             (source_id, str(path), c["start"], c["end"], c["title"], c["text"],
-             c["score"], json.dumps(c["features"]), time.time(), topic))
+             c["score"], json.dumps(c["features"]), time.time(), topic, c.get("hook")))
 
     def pending_clips(self, platform, require_approval=True, topic=None):
         cond = "c.status='approved'" if require_approval else "c.status!='rejected'"

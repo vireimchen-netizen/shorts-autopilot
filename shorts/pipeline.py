@@ -1,6 +1,7 @@
 """Ablauf: Eingänge verarbeiten → Clips → an alle aktiven Ausgänge hochladen → tracken."""
 import json
 import re
+import time
 from pathlib import Path
 
 from . import config as C
@@ -37,25 +38,65 @@ def process(cfg, db, src, license_, topic=None):
         cache.write_text(json.dumps({"words": words, "lang": lang}))
     weights, pref = learn.learned_weights(db, topic)
     clips = highlights.find_clips(words, lang, video, cfg["clips"], weights, pref)
-    db.add_source(inf, license_)
+    db.add_source(inf, license_, video)
+    if not cfg["clips"].get("hook_overlay", True):
+        for c in clips:
+            c["hook"] = None
     for n, c in enumerate(clips, 1):
         out = wd / "clips" / re.sub(r"[^\w-]+", "_", topic or "_") / f"{inf['id']}_{n}.mp4"
         print(f"  ✂ Clip {n}: {c['start']:.0f}-{c['end']:.0f}s  Score {c['score']:.1f}  „{c['title']}“")
-        render.render_clip(video, words, c, out, cfg["clips"]["subtitle_style"])
+        render.render_clip(video, words, c, out, cfg["clips"]["subtitle_style"],
+                           cfg["clips"].get("hook_seconds", 3))
         db.add_clip(inf["id"], out, c, topic)
     return len(clips)
+
+
+def recut(cfg, db, clip_id, start, end, hook):
+    """Clip mit neuem Start/Ende und/oder Hook-Text neu rendern (Clip-Editor)."""
+    from . import render
+    row = db.q("SELECT c.*, s.local_path FROM clips c JOIN sources s ON s.video_id=c.source_id "
+               "WHERE c.id=?", (clip_id,))
+    if not row:
+        raise RuntimeError("Clip nicht gefunden.")
+    r = row[0]
+    src = Path(r["local_path"] or "")
+    if not r["local_path"] or not src.exists():
+        raise RuntimeError("Das Originalvideo wurde schon aufgeräumt – Nachschneiden nicht mehr möglich. "
+                           "(Einstellungen → Speicher: Originale länger behalten)")
+    cache = C.work_dir(cfg) / "transcripts" / f"{r['source_id']}.json"
+    words = json.loads(cache.read_text())["words"]
+    start, end = max(0.0, float(start)), float(end)
+    if end - start < 3:
+        raise RuntimeError("Clip muss mindestens 3 Sekunden lang sein.")
+    if end - start > 180:
+        raise RuntimeError("Clip darf höchstens 180 Sekunden lang sein.")
+    text = " ".join(w["word"].strip() for w in words if w["start"] >= start and w["end"] <= end)
+    clip = {"start": start, "end": end, "hook": hook}
+    print(f"✂ Schneide Clip neu: {start:.1f}–{end:.1f}s" + (f", Hook „{hook}“" if hook else ""))
+    render.render_clip(src, words, clip, Path(r["path"]), cfg["clips"]["subtitle_style"],
+                       cfg["clips"].get("hook_seconds", 3))
+    feats = json.loads(r["features"] or "{}")
+    feats["duration"] = round(end - start, 1)
+    db.exec("UPDATE clips SET start=?, end=?, text=?, hook=?, features=? WHERE id=?",
+            (start, end, text, hook, json.dumps(feats), clip_id))
+    print("✅ Neu geschnitten.")
+
+
+def _push_err(cfg, msg):
+    from .notify import push_error
+    push_error(cfg, msg)
 
 
 def run_inputs(cfg, db, only_topic=None):
     """Alle Eingänge aller Themen abarbeiten: Einzelvideos, Kanäle, Suchbegriffe."""
     from .notify import push
-    before = db.q("SELECT COUNT(*) n FROM clips")[0]["n"]
+    before = db.q("SELECT COALESCE(MAX(id),0) n FROM clips")[0]["n"]
     for t in cfg["topics"]:
         if only_topic and t["name"] != only_topic:
             continue
         print(f"\n━━ Thema: {t['name']} ━━")
         _run_topic(cfg, db, t)
-    new = db.q("SELECT topic, COUNT(*) n FROM clips WHERE rowid > ? GROUP BY topic", (before,))
+    new = db.q("SELECT topic, COUNT(*) n FROM clips WHERE id > ? GROUP BY topic", (before,))
     if new:
         total = sum(r["n"] for r in new)
         detail = ", ".join(f"{r['topic']}: {r['n']}" for r in new)
@@ -74,6 +115,7 @@ def _run_topic(cfg, db, t):
                 C.save(cfg)
             except Exception as ex:  # noqa: BLE001
                 print(f"✗ {v['url']}: {ex}")
+                _push_err(cfg, f"Video „{v['url'][-60:]}“ konnte nicht verarbeitet werden: {str(ex)[:150]}")
     for ch in inp["channels"]:
         print(f"📺 Kanal {ch['url']}")
         made = 0
@@ -87,6 +129,7 @@ def _run_topic(cfg, db, t):
                     break
         except Exception as ex:  # noqa: BLE001
             print(f"✗ Kanal {ch['url']}: {ex}")
+            _push_err(cfg, f"Kanal {ch['url']} konnte nicht gelesen werden: {str(ex)[:150]}")
     if inp["search_queries"]:
         print("🔎 Suche beliebte Creative-Commons-Videos …")
         for inf in sources.discover(cfg, db, inp["search_queries"], name):
@@ -96,9 +139,41 @@ def _run_topic(cfg, db, t):
                 print(f"✗ {inf.get('title')}: {ex}")
 
 
-def upload(cfg, db, only=None, clip_ids=None):
+def youtube_today(db):
+    """YouTube-Uploads seit Mitternacht (alle Kanäle teilen sich ein Google-Kontingent)."""
+    midnight = time.mktime(time.localtime()[:3] + (0, 0, 0, 0, 0, -1))
+    return db.q("SELECT COUNT(*) n FROM uploads WHERE platform LIKE 'youtube:%' AND uploaded_at>=?",
+                (midnight,))[0]["n"]
+
+
+def in_window(cfg):
+    m = re.match(r"(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})", cfg["upload"].get("window") or "")
+    if not m:
+        return True
+    a, b = int(m[1]) * 60 + int(m[2]), int(m[3]) * 60 + int(m[4])
+    t = time.localtime()
+    now = t.tm_hour * 60 + t.tm_min
+    return a <= now < b if a <= b else (now >= a or now < b)
+
+
+def _err_text(o, ex):
+    txt = str(ex)
+    if "invalid_grant" in txt or "RefreshError" in type(ex).__name__ or "nicht verbunden" in txt:
+        return (f"YouTube-Login für „{o['name']}“ ist abgelaufen oder fehlt – in der App unter "
+                "Ausgänge auf „Neu verbinden“ tippen.")
+    if o["type"] == "instagram" and ("OAuth" in txt or "token" in txt.lower()):
+        return f"Instagram-Token für „{o['name']}“ ist ungültig oder abgelaufen – unter Ausgänge erneuern."
+    if "quotaExceeded" in txt:
+        return "YouTube-Tageskontingent ist aufgebraucht – morgen geht es automatisch weiter."
+    return f"Upload zu „{o['name']}“ fehlgeschlagen: {txt[:200]}"
+
+
+def upload(cfg, db, only=None, clip_ids=None, limit=None, quiet=False):
+    """Freigegebene Clips hochladen. limit = max. Clips je Konto (Standard: max_uploads_per_run)."""
     from . import upload as up
+    from .notify import push, push_error
     u, wd = cfg["upload"], C.work_dir(cfg)
+    yt_limit = int(u.get("youtube_daily_limit", 6))
     total = 0
     for o in cfg["outputs"]:
         if not o.get("enabled", True) or (only and o["name"] != only):
@@ -109,12 +184,15 @@ def upload(cfg, db, only=None, clip_ids=None):
             pending = db.pending_clips(key, u.get("require_approval", True), o.get("topic"))
             if clip_ids:
                 pending = [c for c in pending if c["id"] in clip_ids]
-            pending = pending[: u["max_uploads_per_run"]]
+            pending = pending[: (limit or u["max_uploads_per_run"])]
             if not pending:
                 continue
             yt = up.youtube_client(wd, o["name"], interactive=False) if o["type"] == "youtube" else None
             for c in pending:
                 if o["type"] == "youtube":
+                    if youtube_today(db) >= yt_limit:
+                        print(f"⏸ YouTube-Tageslimit erreicht ({yt_limit}) – Rest folgt morgen.")
+                        break
                     rid = up.upload_youtube(yt, dict(c), o.get("privacy") or u["privacy"], tags)
                     print(f"  ⬆ {o['name']}: https://youtube.com/shorts/{rid}")
                 else:
@@ -123,15 +201,48 @@ def upload(cfg, db, only=None, clip_ids=None):
                 db.add_upload(c["id"], key, rid)
                 total += 1
         except Exception as ex:  # noqa: BLE001
-            print(f"✗ Ausgang {o['name']}: {ex}")
-    if not total and u.get("require_approval", True):
-        n = db.q("SELECT COUNT(*) n FROM clips WHERE status='suggested'")[0]["n"]
-        if n:
-            print(f"ℹ {n} Vorschläge warten auf deine Freigabe (Reiter „Vorschläge“).")
-    print(f"{total} Uploads.")
-    if total:
-        from .notify import push
-        push(cfg, f"{total} Shorts gepostet", "Details in der App unter „Vorschläge → Gepostet“.", "rocket")
+            msg = _err_text(o, ex)
+            print(f"✗ {msg}")
+            push_error(cfg, msg)
+    if not quiet:
+        if not total and u.get("require_approval", True):
+            n = db.q("SELECT COUNT(*) n FROM clips WHERE status='suggested'")[0]["n"]
+            if n:
+                print(f"ℹ {n} Vorschläge warten auf deine Freigabe (Reiter „Vorschläge“).")
+        print(f"{total} Uploads.")
+    if total and not quiet:  # verteiltes Posten (quiet) soll nicht bei jedem Clip pingen
+        push(cfg, f"{total} Short{'s' if total > 1 else ''} gepostet",
+             "Details in der App unter „Vorschläge → Gepostet“.", "rocket")
+    return total
+
+
+def due_outputs(cfg, db):
+    """Konten, bei denen jetzt (laut Abstand, Zeitfenster, Limit) ein Post fällig ist."""
+    u = cfg["upload"]
+    if not in_window(cfg):
+        return []
+    gap = float(u.get("gap_hours", 3)) * 3600
+    out = []
+    for o in cfg["outputs"]:
+        if not o.get("enabled", True):
+            continue
+        key = f"{o['type']}:{o['name']}"
+        if o["type"] == "youtube" and youtube_today(db) >= int(u.get("youtube_daily_limit", 6)):
+            continue
+        last = db.q("SELECT MAX(uploaded_at) t FROM uploads WHERE platform=?", (key,))[0]["t"] or 0
+        if time.time() - last < gap:
+            continue
+        if db.pending_clips(key, u.get("require_approval", True), o.get("topic")):
+            out.append(o["name"])
+    return out
+
+
+def post_due(cfg, db):
+    """Je fälligem Konto genau einen Clip posten (über den Tag verteilt)."""
+    names = due_outputs(cfg, db)
+    for name in names:
+        upload(cfg, db, only=name, limit=1, quiet=True)
+    return len(names)
 
 
 def track(cfg, db):
@@ -157,4 +268,7 @@ def track(cfg, db):
                     db.add_stats(r["id"], up.instagram_stats(o, r["remote_id"]))
         except Exception as ex:  # noqa: BLE001
             print(f"✗ Statistik {name}: {ex}")
+            o2 = C.output(cfg, name)
+            if o2:
+                _push_err(cfg, _err_text(o2, ex))
     print(f"Statistiken für {len(rows)} Uploads aktualisiert.")

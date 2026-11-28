@@ -1,5 +1,6 @@
 """Schneidet Clips, rahmt sie per Gesichtsverfolgung auf 9:16 um und brennt
 animierte Wort-für-Wort-Untertitel ein (Stil wie Ssemble/Opus Clip)."""
+import re
 import subprocess
 from pathlib import Path
 
@@ -35,7 +36,26 @@ def _face_track(cap, fps, start, end, crop_w, src_w):
     return np.clip(xs, crop_w / 2, src_w - crop_w / 2)
 
 
-def _ass(words, start, end, path: Path, style="bold"):
+def _wrap(text, width=20):
+    lines, cur = [], ""
+    for w in text.split():
+        if cur and len(cur) + 1 + len(w) > width:
+            lines.append(cur)
+            cur = w
+        else:
+            cur = f"{cur} {w}".strip()
+    if cur:
+        lines.append(cur)
+    return "\\N".join(lines[:3])
+
+
+def clean_hook(text):
+    """Emojis/Sonderzeichen entfernen, die die Untertitel-Schrift nicht darstellen kann."""
+    text = "".join(ch for ch in (text or "") if ord(ch) < 0x2190 or 0x2E80 <= ord(ch) < 0xFE00)
+    return re.sub(r"\s+", " ", text.replace("{", "(").replace("}", ")")).strip()
+
+
+def _ass(words, start, end, path: Path, style="bold", hook=None, hook_sec=3.0):
     def ts(t):
         t = max(t, 0)
         return f"{int(t // 3600)}:{int(t % 3600 // 60):02d}:{t % 60:05.2f}"
@@ -49,6 +69,7 @@ PlayResY: {OUT_H}
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Default,DejaVu Sans,{size},&H00FFFFFF,&H0000FFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,{outline},2,2,60,60,520,1
+Style: Hook,DejaVu Sans,78,&H00111111,&H00111111,&H00FFFFFF,&H00FFFFFF,-1,0,0,0,100,100,0,0,3,22,0,8,90,90,230,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -64,10 +85,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 ("{\\c&H00FFFF&\\fscx115\\fscy115}" + x["word"].strip().upper() + "{\\r}")
                 if x is w else x["word"].strip().upper() for x in grp)
             lines.append(f"Dialogue: 0,{ts(s)},{ts(e)},Default,,0,0,0,,{txt}")
+    hook = clean_hook(hook)
+    if hook:  # großer Titel oben in den ersten Sekunden, weiße Box, sanftes Ausblenden
+        lines.insert(0, f"Dialogue: 1,{ts(0)},{ts(hook_sec)},Hook,,0,0,0,,"
+                        f"{{\\fad(150,350)}}{_wrap(hook.upper())}")
     path.write_text(head + "\n".join(lines), encoding="utf-8")
 
 
-def render_clip(video: Path, words, clip, out: Path, style="bold"):
+def render_clip(video: Path, words, clip, out: Path, style="bold", hook_sec=3.0):
     out.parent.mkdir(parents=True, exist_ok=True)
     start, end = clip["start"], clip["end"]
     cap = cv2.VideoCapture(str(video))
@@ -76,8 +101,9 @@ def render_clip(video: Path, words, clip, out: Path, style="bold"):
     crop_w = min(int(sh * 9 / 16), sw)
     xs = _face_track(cap, fps, start, end, crop_w, sw)
 
+    tmp = out.with_name(out.stem + ".tmp.mp4")  # erst fertig rendern, dann ersetzen
     ass = out.with_suffix(".ass")
-    _ass(words, start, end, ass, style)
+    _ass(words, start, end, ass, style, clip.get("hook"), hook_sec)
     ass_arg = str(ass).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
     ff = subprocess.Popen([
         "ffmpeg", "-y", "-v", "error",
@@ -85,7 +111,7 @@ def render_clip(video: Path, words, clip, out: Path, style="bold"):
         "-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", str(video),
         "-map", "0:v", "-map", "1:a?", "-vf", f"ass='{ass_arg}'",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", str(out),
+        "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", str(tmp),
     ], stdin=subprocess.PIPE)
 
     cap.set(cv2.CAP_PROP_POS_MSEC, start * 1000)
@@ -106,6 +132,10 @@ def render_clip(video: Path, words, clip, out: Path, style="bold"):
         ff.stdin.write(frame.tobytes())
     cap.release()
     ff.stdin.close()
-    if ff.wait() != 0:
+    ok = ff.wait() == 0
+    ass.unlink(missing_ok=True)
+    if not ok:
+        tmp.unlink(missing_ok=True)
         raise RuntimeError(f"ffmpeg fehlgeschlagen für {out}")
+    tmp.replace(out)
     return out

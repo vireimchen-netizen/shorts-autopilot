@@ -1,5 +1,13 @@
 # Neuerungen
 
+## 1.7.0
+- Clip-Editor: Anfang und Ende anpassen, Hook-Text ändern, neu schneiden
+- Hook-Text: großer Titel oben in den ersten Sekunden (abschaltbar)
+- Posten über den Tag verteilt (Abstand je Konto, Zeitfenster)
+- YouTube-Tageslimit wird beachtet, Anzeige „YouTube heute“
+- Push-Nachricht bei Problemen (z. B. abgelaufener Login, Speicher fast voll)
+- Speicher wird automatisch aufgeräumt, Speicheranzeige
+
 ## 1.6.0
 - Update-Knopf in der App (Einstellungen → Version & Updates)
 - Richtige Versionsnummern mit Liste der Neuerungen

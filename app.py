@@ -19,7 +19,7 @@ from flask import (Flask, abort, redirect, render_template_string, request, send
                    url_for)
 
 from shorts import config as C
-from shorts import learn, pipeline
+from shorts import learn, pipeline, storage
 from shorts import upload as up
 from shorts.db import DB
 
@@ -43,6 +43,19 @@ def _secret_key():
 
 
 app.secret_key = _secret_key()
+
+
+@app.template_filter("mtime")
+def _mtime(path):
+    try:
+        return int(Path(path).stat().st_mtime)
+    except (OSError, TypeError):
+        return 0
+
+
+@app.template_filter("exists")
+def _exists(path):
+    return bool(path) and Path(path).exists()
 
 
 def _is_local():
@@ -131,6 +144,11 @@ def start_job(name, fn):
                 print("\n✅ Fertig.")
         except Exception as ex:  # noqa: BLE001
             JOB["log"].write(f"\n❌ Fehler: {ex}")
+            try:
+                from shorts.notify import push_error
+                push_error(cfg(), f"„{name}“ ist abgebrochen: {str(ex)[:200]}")
+            except Exception:  # noqa: BLE001
+                pass
         finally:
             JOB["name"] = None
             LOCK.release()
@@ -139,27 +157,56 @@ def start_job(name, fn):
     return True
 
 
+def full_run(c, d):
+    pipeline.run_inputs(c, d)
+    if c["upload"].get("spread", True):
+        n = pipeline.post_due(c, d)
+        print(f"📅 Verteiltes Posten: {n} Clip(s) jetzt gepostet, der Rest folgt im Abstand von "
+              f"{c['upload'].get('gap_hours', 3)} h.")
+    else:
+        pipeline.upload(c, d)
+    pipeline.track(c, d)
+    storage.cleanup(c, d)
+    print(learn.report(d))
+
+
 JOBS = {
     "inputs": ("Eingänge verarbeiten", pipeline.run_inputs),
     "upload": ("Hochladen", pipeline.upload),
     "track": ("Statistiken holen", pipeline.track),
-    "auto": ("Komplettlauf", lambda c, d: (pipeline.run_inputs(c, d), pipeline.upload(c, d),
-                                          pipeline.track(c, d), print(learn.report(d)))),
+    "cleanup": ("Aufräumen", storage.cleanup),
+    "auto": ("Komplettlauf", full_run),
 }
 
 
 def scheduler():
-    """Startet zu den eingestellten Uhrzeiten automatisch einen Komplettlauf."""
-    done = set()
+    """Zeitplan-Läufe, verteiltes Posten (jede Minute prüfen) und nächtliches Aufräumen."""
+    done, waiting, last_post_check, last_cleanup = set(), None, 0, ""
     while True:
         try:
-            sc = cfg().get("schedule") or {}
+            c = cfg()
+            sc = c.get("schedule") or {}
             now = time.strftime("%H:%M")
             key = time.strftime("%Y-%m-%d ") + now
             if sc.get("enabled") and now in sc.get("times", []) and key not in done:
                 done.add(key)
-                print(f"⏰ Zeitplan {now}: Komplettlauf")
-                start_job(f"Zeitplan {now}", JOBS["auto"][1])
+                waiting = (now, time.time())
+            # Läuft gerade ein anderer Job, wird der Zeitplan-Lauf bis zu 1 h nachgeholt
+            if waiting and time.time() - waiting[1] < 3600:
+                if start_job(f"Zeitplan {waiting[0]}", JOBS["auto"][1]):
+                    print(f"⏰ Zeitplan {waiting[0]}: Komplettlauf gestartet")
+                    waiting = None
+            elif waiting:
+                waiting = None
+            if c["upload"].get("spread", True) and time.time() - last_post_check > 60 and not JOB["name"]:
+                last_post_check = time.time()
+                d = db(c)
+                if pipeline.due_outputs(c, d):
+                    start_job("Geplanter Post", pipeline.post_due)
+            today = time.strftime("%Y-%m-%d")
+            if now >= "03:30" and last_cleanup != today and not JOB["name"]:
+                last_cleanup = today
+                start_job("Nächtliches Aufräumen", lambda c2, d2: storage.cleanup(c2, d2))
         except Exception as ex:  # noqa: BLE001
             print("Zeitplan-Fehler:", ex)
         time.sleep(20)
@@ -493,6 +540,17 @@ def settings():
     c["schedule"]["times"] = sorted({t if len(t) == 5 else "0" + t
                                      for t in re.findall(r"\b\d{1,2}:\d{2}\b", f.get("schedule_times", ""))})
     u["hashtags"] = [h if h.startswith("#") else "#" + h for h in f.get("hashtags", "").split()]
+    cl["hook_overlay"] = "hook_overlay" in f
+    cl["hook_seconds"] = max(1.0, min(10.0, float(f.get("hook_seconds") or 3)))
+    u["spread"] = "spread" in f
+    u["gap_hours"] = max(0.25, float(f.get("gap_hours") or 3))
+    m = re.match(r"\s*(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})", f.get("window", ""))
+    u["window"] = f"{m[1].zfill(5)}-{m[2].zfill(5)}" if m else "00:00-24:00"
+    u["youtube_daily_limit"] = max(0, int(f.get("youtube_daily_limit") or 6))
+    st = c["storage"]
+    st["keep_sources"] = "keep_sources" in f
+    st["posted_days"] = max(0, int(f.get("posted_days") or 14))
+    st["rejected_days"] = max(0, int(f.get("rejected_days") or 3))
     C.save(c)
     return redirect(url_for("index", tab="settings", msg="Gespeichert."))
 
@@ -511,8 +569,30 @@ def clip_review(cid):
     c = cfg()
     d, f = db(c), request.form
     action = f.get("action")
+    row = d.q("SELECT start, end, hook FROM clips WHERE id=?", (cid,))
+    if not row:
+        abort(404)
+    r = row[0]
     if f.get("title", "").strip():
         d.set_title(cid, f["title"].strip()[:95])
+    # Clip-Editor: wurden Start/Ende/Hook geändert? → vor dem Freigeben neu schneiden
+    try:
+        start = float(f.get("start", r["start"]))
+        end = float(f.get("end", r["end"]))
+    except ValueError:
+        start, end = r["start"], r["end"]
+    hook = f.get("hook", r["hook"] or "").strip()[:80] or None
+    changed = abs(start - r["start"]) > 0.05 or abs(end - r["end"]) > 0.05 or (hook or "") != (r["hook"] or "")
+    if action == "recut" or (changed and action in ("approve", "post")):
+        def job(c2, d2):
+            pipeline.recut(c2, d2, cid, start, end, hook)
+            if action in ("approve", "post"):
+                d2.set_status(cid, "approved")
+            if action == "post":
+                pipeline.upload(c2, d2, clip_ids={cid})
+        ok = start_job("Clip neu schneiden", job)
+        return redirect(url_for("index", tab="start" if ok else "clips",
+                                msg=None if ok else "Es läuft gerade ein anderer Job – bitte gleich nochmal."))
     if action in ("approve", "post"):
         d.set_status(cid, "approved")
     elif action == "reject":
@@ -548,6 +628,13 @@ def clip_delete(cid):
     return redirect(url_for("index", tab="clips"))
 
 
+def _disk(c):
+    u = storage.usage(c)
+    for k in ("free", "total", "sources", "clips"):
+        u[k + "_h"] = storage.fmt(u[k])
+    return u
+
+
 @app.get("/")
 def index():
     c = cfg()
@@ -562,7 +649,7 @@ def index():
             else bool(o.get("access_token") and o.get("user_id"))
     flt = "" if tn in (None, "*") else "WHERE c.topic=?"
     args = () if not flt else (tn,)
-    clips = d.q(f"""SELECT c.*, s.title AS src_title,
+    clips = d.q(f"""SELECT c.*, s.title AS src_title, s.local_path AS src_path,
                    (SELECT GROUP_CONCAT(platform, ', ') FROM uploads WHERE clip_id=c.id) AS posted
                    FROM clips c LEFT JOIN sources s ON s.video_id=c.source_id {flt}
                    ORDER BY c.score DESC, c.created_at DESC LIMIT 200""", args)
@@ -592,7 +679,8 @@ def index():
         PAGE, c=c, tab=tab, msg=request.args.get("msg"), tn=tn, topic=C.topic(c, tn),
         groups=groups, counts=counts, report=learn.report(d, None if tn in (None, "*") else tn),
         job=JOB["name"], port=PORT, now=time.strftime("%H:%M"),
-        version=version_info() if tab == "settings" else None, app_version=read_version(), has_secret=up.client_secret_path(wd).exists(),
+        version=version_info() if tab == "settings" else None, app_version=read_version(),
+        yt_today=pipeline.youtube_today(d), disk=_disk(c), has_secret=up.client_secret_path(wd).exists(),
         orphans=[o for o in c["outputs"] if not o.get("topic")]))
     if request.args.get("t"):
         resp.set_cookie("topic", request.args["t"], max_age=3600 * 24 * 365)
@@ -638,6 +726,12 @@ nav a.on .badge{background:#fff;color:var(--acc)}
 .sugg textarea{width:100%;min-height:70px;font-size:13px;color:var(--mut);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;resize:vertical}
 .sugg input[name=title]{width:100%;font-weight:600}.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 button.okb{background:var(--ok)}
+details.edit{margin-top:10px;border:1px solid var(--line);border-radius:10px;padding:8px 12px}details.edit[open]{padding-bottom:12px}
+details.edit input[name=hook]{width:100%;margin-bottom:8px}.trim{display:flex;gap:14px;flex-wrap:wrap;align-items:end}
+.step{display:flex;gap:4px;align-items:center}.step input{width:90px;text-align:center}.len{padding:8px 0;font-weight:600}
+.gone{aspect-ratio:9/16;display:grid;place-items:center;background:var(--bg);border:1px dashed var(--line);border-radius:8px;color:var(--mut);font-size:13px}
+.bar{height:8px;background:var(--bg);border-radius:99px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:var(--ok)}
+.bar.warn i{background:var(--warn)}.bar.full i{background:var(--acc)}
 @media(max-width:600px){.sugg{grid-template-columns:1fr}.sugg video{width:100%;max-height:70vh}
  header{position:sticky;top:0;z-index:5;padding:10px 12px;gap:8px}header b{font-size:16px}
  nav{flex-wrap:nowrap;overflow-x:auto;width:100%;-webkit-overflow-scrolling:touch;scrollbar-width:none}nav a{white-space:nowrap}
@@ -659,7 +753,10 @@ button.okb{background:var(--ok)}
 <div class="stats"><div><a href="/?tab=topics" style="color:inherit;text-decoration:none"><span class="mut">Themen</span><b>{{c.topics|length}}</b></a></div>
 <div><span class="mut">Ausgänge aktiv</span><b>{{c.outputs|selectattr('enabled')|list|length}}</b></div>
 <div><a href="/?tab=clips" style="color:inherit;text-decoration:none"><span class="mut">Vorschläge offen</span><b>{{counts.open}}</b></a></div><div><span class="mut">Uploads</span><b>{{counts.uploads}}</b></div>
-<div><span class="mut">Views gesamt</span><b>{{"{:,}".format(counts.views).replace(",",".")}}</b></div></div><br>
+<div><span class="mut">Views gesamt</span><b>{{"{:,}".format(counts.views).replace(",",".")}}</b></div>
+<div><span class="mut">YouTube heute</span><b>{{yt_today}}/{{c.upload.youtube_daily_limit}}</b></div>
+<div><a href="/?tab=settings" style="color:inherit;text-decoration:none"><span class="mut">Speicher frei</span><b>{{disk.free_h}}</b>
+<div class="bar {{'full' if disk.used_pct>=90 else 'warn' if disk.used_pct>=75}}"><i style="width:{{disk.used_pct}}%"></i></div></a></div></div><br>
 <div class="card"><h2>Läufe starten</h2><p class="mut">{% if c.schedule.enabled %}⏰ Automatisch täglich um {{c.schedule.times|join(', ')}} Uhr.{% else %}Automatik aus – unter <a href="/?tab=settings">Einstellungen → Zeitplan</a> einschalten.{% endif %}</p>
 <form class="row" method="post">{% for k,l in [('inputs','① Eingänge → Clips'),('upload','② Hochladen'),('track','③ Statistiken'),('auto','▶ Komplettlauf')] %}
 <button formaction="/run/{{k}}" class="{{'sec' if k!='auto'}}" {{'disabled' if job}}>{{l}}</button>{% endfor %}</form>
@@ -754,10 +851,23 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 <p class="mut">{% if c.upload.require_approval %}Nur freigegebene Clips werden gepostet – beim nächsten Lauf oder sofort mit „Jetzt posten“.{% else %}Freigabe ist ausgeschaltet (Einstellungen): alle Clips außer abgelehnten werden automatisch gepostet.{% endif %}</p></div>
 {% if groups.suggested %}<form method="post" action="/clips/approve_all" onsubmit="return confirm('Alle {{groups.suggested|length}} Vorschläge freigeben?')"><button class="sec">Alle freigeben</button></form>{% endif %}</div>
 {% for k in groups.suggested %}<form class="sugg" id="c{{k.id}}" method="post" action="/clip/{{k.id}}/review">
-<video src="/clip/{{k.id}}#t=1" controls preload="metadata"></video>
-<div><label class="mut">Titel</label><input type="text" name="title" value="{{k.title}}" maxlength="95" onkeydown="if(event.key==='Enter')event.preventDefault()">
+<video src="/clip/{{k.id}}?v={{k.path|mtime}}#t=1" controls preload="metadata"></video>
+<div><label class="mut">Titel (für YouTube/Instagram)</label><input type="text" name="title" value="{{k.title}}" maxlength="95" onkeydown="if(event.key==='Enter')event.preventDefault()">
 <p class="mut" style="margin:8px 0 4px">{% if tn=='*' %}<span class="pill">{{k.topic or '–'}}</span> {% endif %}⭐ Score {{'%.1f'|format(k.score)}} · {{'%.0f'|format(k.end-k.start)}} s · aus „{{k.src_title}}“ ({{'%d:%02d'|format(k.start//60, k.start%60)}})</p>
 <textarea readonly>{{k.text}}</textarea>
+<details class="edit" {{'open' if loop.first}}><summary>✂ Bearbeiten: Anfang, Ende, Hook-Text</summary>
+{% if k.src_path|exists %}
+<label class="mut">Hook-Text (groß oben in den ersten Sekunden, leer = keiner · Emojis erscheinen im Video nicht)</label>
+<input type="text" name="hook" value="{{k.hook or ''}}" maxlength="80" placeholder="z. B. Der Fehler, den alle machen" onkeydown="if(event.key==='Enter')event.preventDefault()">
+<div class="trim"><div><label class="mut">Anfang (s)</label><div class="step"><button type="button" class="mini sec" onclick="nudge(this,-1)">−1</button>
+<input type="number" name="start" value="{{'%.1f'|format(k.start)}}" step="any" min="0" inputmode="decimal"><button type="button" class="mini sec" onclick="nudge(this,1)">+1</button></div></div>
+<div><label class="mut">Ende (s)</label><div class="step"><button type="button" class="mini sec" onclick="nudge(this,-1)">−1</button>
+<input type="number" name="end" value="{{'%.1f'|format(k.end)}}" step="any" min="0" inputmode="decimal"><button type="button" class="mini sec" onclick="nudge(this,1)">+1</button></div></div>
+<div><label class="mut">Länge</label><div class="len">{{'%.0f'|format(k.end-k.start)}} s</div></div></div>
+<p class="mut" style="margin:6px 0 0">Zeiten beziehen sich aufs Originalvideo. Änderungen werden beim Freigeben automatisch übernommen – oder vorher mit „Neu schneiden“ ansehen.</p>
+<button name="action" value="recut" class="mini sec" style="margin-top:8px">✂ Neu schneiden & ansehen</button>
+{% else %}<p class="mut">Das Originalvideo wurde schon aufgeräumt – Anfang/Ende lassen sich nicht mehr ändern.</p>{% endif %}
+</details>
 <div class="btns"><button name="action" value="approve" class="okb">✓ Freigeben</button>
 <button name="action" value="post" class="okb" title="An alle aktiven Ausgänge">🚀 Freigeben & jetzt posten</button>
 <button name="action" value="save" class="sec">Titel speichern</button>
@@ -766,7 +876,7 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 
 {% for key,label,undo in [('approved','✅ Freigegeben – wird beim nächsten Lauf gepostet',true),('posted','📤 Gepostet',false),('rejected','🗑 Abgelehnt',true)] %}
 {% if groups[key] %}<div class="card"><details {{'open' if key=='approved'}}><summary><b style="font-size:16px;color:var(--fg)">{{label}} ({{groups[key]|length}})</b></summary><div class="grid" style="margin-top:12px">
-{% for k in groups[key] %}<div><video src="/clip/{{k.id}}#t=1" controls preload="metadata"></video><b style="font-size:14px">{{k.title}}</b>
+{% for k in groups[key] %}<div>{% if k.path|exists %}<video src="/clip/{{k.id}}?v={{k.path|mtime}}#t=1" controls preload="metadata"></video>{% else %}<div class="gone">🧹 Datei aufgeräumt</div>{% endif %}<b style="font-size:14px">{{k.title}}</b>
 <div class="mut">Score {{'%.1f'|format(k.score)}} · {{'%.0f'|format(k.end-k.start)}} s{% if k.posted %}<br>✓ {{k.posted}}{% endif %}</div>
 <div class="btns">{% if undo %}<form method="post" action="/clip/{{k.id}}/review"><button name="action" value="undo" class="mini sec">↩ Zurück zu Vorschlägen</button></form>{% endif %}
 {% if key=='approved' %}<form method="post" action="/clip/{{k.id}}/review"><button name="action" value="post" class="mini okb">🚀 Jetzt posten</button></form>{% endif %}
@@ -790,6 +900,20 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 <label><br><input type="checkbox" name="require_approval" {{'checked' if c.upload.require_approval}}> Clips erst nach meiner Freigabe posten</label>
 <label>Standard-Sichtbarkeit<br><select name="privacy">{% for p in ['public','unlisted','private'] %}<option {{'selected' if c.upload.privacy==p}}>{{p}}</option>{% endfor %}</select></label>
 <label>Standard-Hashtags<br><input type="text" name="hashtags" value="{{c.upload.hashtags|join(' ')}}"></label>
+<label><br><input type="checkbox" name="hook_overlay" {{'checked' if c.clips.hook_overlay}}> Hook-Text oben einblenden</label>
+<label>Hook-Dauer (Sekunden)<br><input type="number" name="hook_seconds" value="{{c.clips.hook_seconds}}" min="1" max="10" step="0.5"></label>
+<div style="grid-column:1/-1"><h2 style="margin-top:8px">📅 Posten über den Tag verteilen</h2>
+<p class="mut">Statt alles auf einmal: je Konto ein Clip, dann Pause. Heute schon {{yt_today}} von {{c.upload.youtube_daily_limit}} YouTube-Uploads (gilt für alle YouTube-Kanäle zusammen).</p></div>
+<label><br><input type="checkbox" name="spread" {{'checked' if c.upload.spread}}> Verteilt posten</label>
+<label>Abstand je Konto (Stunden)<br><input type="number" name="gap_hours" value="{{c.upload.gap_hours}}" min="0.25" step="0.25"></label>
+<label>Zeitfenster<br><input type="text" name="window" value="{{c.upload.window}}" placeholder="08:00-22:00"></label>
+<label>YouTube-Uploads pro Tag (max.)<br><input type="number" name="youtube_daily_limit" value="{{c.upload.youtube_daily_limit}}" min="0" max="50"></label>
+<div style="grid-column:1/-1"><h2 style="margin-top:8px">🧹 Speicher</h2>
+<p class="mut">Frei: {{disk.free_h}} von {{disk.total_h}} · Originalvideos: {{disk.sources_h}} · Clips: {{disk.clips_h}}</p>
+<div class="bar {{'full' if disk.used_pct>=90 else 'warn' if disk.used_pct>=75}}"><i style="width:{{disk.used_pct}}%"></i></div></div>
+<label><br><input type="checkbox" name="keep_sources" {{'checked' if c.storage.keep_sources}}> Original behalten, solange Vorschläge offen sind (zum Nachschneiden)</label>
+<label>Gepostete Clip-Dateien löschen nach (Tagen)<br><input type="number" name="posted_days" value="{{c.storage.posted_days}}" min="0"></label>
+<label>Abgelehnte Clip-Dateien löschen nach (Tagen)<br><input type="number" name="rejected_days" value="{{c.storage.rejected_days}}" min="0"></label>
 <div style="grid-column:1/-1"><h2 style="margin-top:8px">⏰ Zeitplan</h2>
 <p class="mut">Zu diesen Uhrzeiten (Server-Zeit, jetzt {{now}}) läuft automatisch: neue Clips erstellen → Freigegebenes posten → Statistiken holen.</p></div>
 <label><br><input type="checkbox" name="schedule_enabled" {{'checked' if c.schedule.enabled}}> Automatisch laufen lassen</label>
@@ -799,6 +923,8 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 <label>ntfy-Kanal (geheim halten)<br><input type="text" name="ntfy_topic" value="{{c.notify.ntfy_topic}}" placeholder="z. B. shorts-{{range(100000,999999)|random}}"></label>
 <label>Adresse der App fürs Handy<br><input type="text" name="app_url" value="{{c.notify.app_url}}" placeholder="http://192.168.x.x:{{port}}"></label>
 <div><br><button>Speichern</button></div></form></div>
+<div class="card"><h2>🧹 Jetzt aufräumen</h2><p class="mut">Läuft sonst jede Nacht um 3:30 Uhr automatisch. Statistiken bleiben immer erhalten.</p>
+<form method="post" action="/run/cleanup"><button class="sec" {{'disabled' if job}}>Aufräumen starten</button></form></div>
 <div class="card" id="version"><h2>🔄 Version & Updates</h2>
 <p style="margin:4px 0 12px">Installiert: <b>Version {{version.version}}</b>{% if version.date %} <span class="mut">({{version.date}})</span>{% endif %}</p>
 {% if version.git %}
@@ -806,7 +932,10 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 <button formaction="/update/install" onclick="return confirm('Update installieren? Die App startet dabei kurz neu.')" {{'disabled' if job}}>Update installieren</button></form>
 {% else %}<p class="mut">Diese Installation stammt aus einer ZIP-Datei. Für Updates per Knopf einmalig auf GitHub umstellen (siehe CLOUD.md).</p>{% endif %}</div>
 {% endif %}
-</main><script>var on=document.querySelector('nav a.on');if(on)on.scrollIntoView({inline:'center',block:'nearest'});</script></body></html>"""
+</main><script>function nudge(b,d){var i=b.parentNode.querySelector('input');i.value=Math.max(0,(parseFloat(i.value)||0)+d).toFixed(1);
+var f=b.closest('form'),s=parseFloat(f.start.value),e=parseFloat(f.end.value);f.querySelector('.len').textContent=Math.round(e-s)+' s';}
+document.addEventListener('input',function(ev){var f=ev.target.form;if(f&&f.start&&(ev.target.name=='start'||ev.target.name=='end'))f.querySelector('.len').textContent=Math.round(f.end.value-f.start.value)+' s';});
+var on=document.querySelector('nav a.on');if(on)on.scrollIntoView({inline:'center',block:'nearest'});</script></body></html>"""
 
 OAUTH_REMOTE = r"""<!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>YouTube verbinden</title>
