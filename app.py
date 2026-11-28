@@ -38,6 +38,22 @@ def db(c):
     return DB(C.work_dir(c) / "shorts.db")
 
 
+def cur_topic(c):
+    """Aktuell gewähltes Thema (URL ?t=… oder Cookie)."""
+    names = [t["name"] for t in c["topics"]]
+    t = request.values.get("t") or request.cookies.get("topic")
+    if t == "*":
+        return "*"
+    return t if t in names else (names[0] if names else None)
+
+
+def go(tab, t=None, **kw):
+    resp = redirect(url_for("index", tab=tab, **kw))
+    if t:
+        resp.set_cookie("topic", t, max_age=3600 * 24 * 365)
+    return resp
+
+
 def slug(s):
     return re.sub(r"[^a-z0-9_-]+", "-", s.strip().lower()).strip("-") or "kanal"
 
@@ -90,34 +106,86 @@ def log():
 @app.post("/inputs/add")
 def inputs_add():
     c = cfg()
-    kind, f = request.form["kind"], request.form
+    tn = cur_topic(c)
+    t = C.topic(c, tn)
+    if not t:
+        return go("topics", msg="Lege zuerst ein Thema an.")
+    inp, kind, f = t["inputs"], request.form["kind"], request.form
     if kind == "query" and f.get("query", "").strip():
-        c["inputs"]["search_queries"].append(f["query"].strip())
+        inp["search_queries"].append(f["query"].strip())
     elif kind == "channel" and f.get("url", "").strip():
-        c["inputs"]["channels"].append({"url": f["url"].strip(), "license": f.get("license", "cc"),
-                                        "max_videos": int(f.get("max_videos") or 2)})
+        inp["channels"].append({"url": f["url"].strip(), "license": f.get("license", "cc"),
+                                "max_videos": int(f.get("max_videos") or 2)})
     elif kind == "video":
         file = request.files.get("file")
         if file and file.filename:
             dst = C.work_dir(c) / "uploads" / Path(file.filename).name
             dst.parent.mkdir(parents=True, exist_ok=True)
             file.save(dst)
-            c["inputs"]["videos"].append({"url": str(dst), "license": "own", "done": False})
+            inp["videos"].append({"url": str(dst), "license": "own", "done": False})
         elif f.get("url", "").strip():
-            c["inputs"]["videos"].append({"url": f["url"].strip(), "license": f.get("license", "cc"),
-                                          "done": False})
+            inp["videos"].append({"url": f["url"].strip(), "license": f.get("license", "cc"),
+                                  "done": False})
     C.save(c)
-    return redirect(url_for("index", tab="inputs"))
+    return go("inputs", tn)
 
 
 @app.post("/inputs/del/<kind>/<int:i>")
 def inputs_del(kind, i):
     c = cfg()
+    tn = cur_topic(c)
+    inp = C.topic(c, tn)["inputs"]
     key = {"query": "search_queries", "channel": "channels", "video": "videos"}[kind]
-    if 0 <= i < len(c["inputs"][key]):
-        c["inputs"][key].pop(i)
+    if 0 <= i < len(inp[key]):
+        inp[key].pop(i)
         C.save(c)
-    return redirect(url_for("index", tab="inputs"))
+    return go("inputs", tn)
+
+
+# ---------------------------------------------------------------- Themen
+@app.post("/topics/add")
+def topics_add():
+    c = cfg()
+    name = request.form.get("name", "").strip()[:40]
+    if not name:
+        return go("topics")
+    C.add_topic(c, name)
+    for q in request.form.get("queries", "").split(","):
+        if q.strip():
+            C.topic(c, name)["inputs"]["search_queries"].append(q.strip())
+    C.save(c)
+    return go("topics", name, msg=f"Thema „{name}“ angelegt – jetzt Eingänge und ein Konto hinzufügen.")
+
+
+@app.post("/topics/<name>/<action>")
+def topics_action(name, action):
+    c = cfg()
+    t = C.topic(c, name) or abort(404)
+    d = db(c)
+    if action == "rename":
+        new = request.form.get("new", "").strip()[:40]
+        if new and not C.topic(c, new):
+            t["name"] = new
+            for o in c["outputs"]:
+                if o.get("topic") == name:
+                    o["topic"] = new
+            d.exec("UPDATE clips SET topic=? WHERE topic=?", (new, name))
+            C.save(c)
+            return go("topics", new)
+    elif action == "delete":
+        c["topics"].remove(t)
+        for o in c["outputs"]:
+            if o.get("topic") == name:
+                o["topic"] = None
+                o["enabled"] = False
+        C.save(c)
+        resp = go("topics", msg=f"Thema „{name}“ gelöscht. Zugehörige Konten wurden pausiert.")
+        resp.delete_cookie("topic")
+        return resp
+    elif action == "run":
+        ok = start_job(f"Thema {name}", lambda c2, d2: pipeline.run_inputs(c2, d2, name))
+        return go("start" if ok else "topics", name, msg=None if ok else "Es läuft gerade ein anderer Job.")
+    return go("topics", name)
 
 
 # ---------------------------------------------------------------- Ausgänge
@@ -127,7 +195,7 @@ def outputs_add():
     name = slug(f.get("name", ""))
     while C.output(c, name):
         name += "-2"
-    o = {"type": f["type"], "name": name, "enabled": True,
+    o = {"type": f["type"], "name": name, "enabled": True, "topic": f.get("topic") or cur_topic(c),
          "hashtags": [h if h.startswith("#") else "#" + h for h in f.get("hashtags", "").split()]}
     if f["type"] == "youtube":
         o["privacy"] = f.get("privacy", "public")
@@ -152,6 +220,9 @@ def outputs_action(name, action):
     elif action == "edit":
         f = request.form
         o["hashtags"] = [h if h.startswith("#") else "#" + h for h in f.get("hashtags", "").split()]
+        if f.get("topic"):
+            o["topic"] = f["topic"]
+            o["enabled"] = True if C.topic(c, f["topic"]) else o.get("enabled")
         if o["type"] == "youtube":
             o["privacy"] = f.get("privacy", o.get("privacy", "public"))
         else:
@@ -271,7 +342,11 @@ def clip_review(cid):
 @app.post("/clips/approve_all")
 def clips_approve_all():
     c = cfg()
-    db(c).exec("UPDATE clips SET status='approved' WHERE status='suggested'")
+    tn = cur_topic(c)
+    if tn and tn != "*":
+        db(c).exec("UPDATE clips SET status='approved' WHERE status='suggested' AND topic=?", (tn,))
+    else:
+        db(c).exec("UPDATE clips SET status='approved' WHERE status='suggested'")
     return redirect(url_for("index", tab="clips", msg="Alle Vorschläge freigegeben."))
 
 
@@ -291,26 +366,49 @@ def index():
     c = cfg()
     d = db(c)
     wd = C.work_dir(c)
+    tab = request.args.get("tab", "start")
+    tn = cur_topic(c)
+    if tn == "*" and tab == "inputs":
+        tn = c["topics"][0]["name"] if c["topics"] else None
     for o in c["outputs"]:
         o["connected"] = up.token_path(wd, o["name"]).exists() if o["type"] == "youtube" \
             else bool(o.get("access_token") and o.get("user_id"))
-    clips = d.q("""SELECT c.*, s.title AS src_title,
+    flt = "" if tn in (None, "*") else "WHERE c.topic=?"
+    args = () if not flt else (tn,)
+    clips = d.q(f"""SELECT c.*, s.title AS src_title,
                    (SELECT GROUP_CONCAT(platform, ', ') FROM uploads WHERE clip_id=c.id) AS posted
-                   FROM clips c LEFT JOIN sources s ON s.video_id=c.source_id
-                   ORDER BY c.score DESC, c.created_at DESC LIMIT 200""")
+                   FROM clips c LEFT JOIN sources s ON s.video_id=c.source_id {flt}
+                   ORDER BY c.score DESC, c.created_at DESC LIMIT 200""", args)
     groups = {"suggested": [], "approved": [], "posted": [], "rejected": []}
     for k in clips:
         st = "posted" if k["posted"] else (k["status"] or "suggested")
         groups.setdefault(st, []).append(k)
+    views_sql = """SELECT c.topic, COALESCE(SUM(s.views),0) v FROM stats s
+        JOIN uploads u ON u.id=s.upload_id JOIN clips c ON c.id=u.clip_id
+        WHERE s.fetched_at=(SELECT MAX(fetched_at) FROM stats WHERE upload_id=s.upload_id)
+        GROUP BY c.topic"""
+    views = {r["topic"]: r["v"] for r in d.q(views_sql)}
+    opened = {r["topic"]: r["n"] for r in d.q(
+        "SELECT topic, COUNT(*) n FROM clips WHERE status='suggested' AND id NOT IN "
+        "(SELECT clip_id FROM uploads) GROUP BY topic")}
+    for t in c["topics"]:
+        i = t["inputs"]
+        t["n_inputs"] = len(i["search_queries"]) + len(i["channels"]) + len(i["videos"])
+        t["accounts"] = [o for o in c["outputs"] if o.get("topic") == t["name"]]
+        t["open"] = opened.get(t["name"], 0)
+        t["views"] = views.get(t["name"], 0)
+        t["clips"] = d.q("SELECT COUNT(*) n FROM clips WHERE topic=?", (t["name"],))[0]["n"]
     counts = {"clips": d.q("SELECT COUNT(*) n FROM clips")[0]["n"],
               "uploads": d.q("SELECT COUNT(*) n FROM uploads")[0]["n"],
-              "open": len(groups["suggested"]),
-              "views": d.q("""SELECT COALESCE(SUM(views),0) n FROM stats s WHERE fetched_at=
-                   (SELECT MAX(fetched_at) FROM stats WHERE upload_id=s.upload_id)""")[0]["n"]}
-    return render_template_string(
-        PAGE, c=c, tab=request.args.get("tab", "start"), msg=request.args.get("msg"),
-        groups=groups, counts=counts, report=learn.report(d), job=JOB["name"], port=PORT,
-        has_secret=up.client_secret_path(wd).exists())
+              "open": sum(opened.values()), "views": sum(views.values())}
+    resp = app.make_response(render_template_string(
+        PAGE, c=c, tab=tab, msg=request.args.get("msg"), tn=tn, topic=C.topic(c, tn),
+        groups=groups, counts=counts, report=learn.report(d, None if tn in (None, "*") else tn),
+        job=JOB["name"], port=PORT, has_secret=up.client_secret_path(wd).exists(),
+        orphans=[o for o in c["outputs"] if not o.get("topic")]))
+    if request.args.get("t"):
+        resp.set_cookie("topic", request.args["t"], max_age=3600 * 24 * 365)
+    return resp
 
 
 PAGE = r"""<!doctype html><html lang="de"><head><meta charset="utf-8">
@@ -339,7 +437,11 @@ pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:
 .msg{padding:10px 14px;border-radius:8px;background:var(--card);border-left:4px solid var(--acc);margin-bottom:16px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
 .grid video{width:100%;aspect-ratio:9/16;background:#000;border-radius:8px}
-.inline{display:inline}.badge{background:var(--acc);color:#fff;border-radius:99px;padding:0 7px;font-size:12px}
+.inline{display:inline}.tbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
+.tbar a{padding:4px 12px;border:1px solid var(--line);border-radius:99px;color:var(--fg);text-decoration:none;font-size:14px;background:var(--card)}
+.tbar a.on{border-color:var(--acc);color:var(--acc);font-weight:600}
+.topics{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:16px}.topics .card{margin:0}
+.kv{display:flex;gap:16px;margin:10px 0;flex-wrap:wrap}.kv div b{display:block;font-size:20px}.badge{background:var(--acc);color:#fff;border-radius:99px;padding:0 7px;font-size:12px}
 nav a.on .badge{background:#fff;color:var(--acc)}
 .sugg{display:grid;grid-template-columns:220px 1fr;gap:16px;padding:14px 0;border-top:1px solid var(--line)}
 .sugg video{width:220px;aspect-ratio:9/16;background:#000;border-radius:10px}
@@ -348,12 +450,16 @@ nav a.on .badge{background:#fff;color:var(--acc)}
 button.okb{background:var(--ok)}@media(max-width:600px){.sugg{grid-template-columns:1fr}.sugg video{width:100%}}details summary{cursor:pointer;color:var(--mut);font-size:13px}
 </style></head><body>
 <header><b>🎬 Shorts Autopilot</b><nav>
-{% for k,l in [('start','Start'),('inputs','Eingänge'),('outputs','Ausgänge'),('clips','Vorschläge'),('stats','Auswertung'),('settings','Einstellungen')] %}
+{% for k,l in [('start','Start'),('topics','Themen'),('inputs','Eingänge'),('outputs','Ausgänge'),('clips','Vorschläge'),('stats','Auswertung'),('settings','Einstellungen')] %}
 <a href="/?tab={{k}}" class="{{'on' if tab==k}}">{{l}}{% if k=='clips' and counts.open %} <span class="badge">{{counts.open}}</span>{% endif %}</a>{% endfor %}</nav></header><main>
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+{% if tab in ['inputs','outputs','clips','stats'] and c.topics %}<div class="tbar"><span class="mut">Thema:</span>
+{% if tab!='inputs' %}<a href="/?tab={{tab}}&t=*" class="{{'on' if tn=='*'}}">Alle</a>{% endif %}
+{% for t in c.topics %}<a href="/?tab={{tab}}&t={{t.name|urlencode}}" class="{{'on' if tn==t.name}}">{{t.name}}{% if tab=='clips' and t.open %} <span class="badge">{{t.open}}</span>{% endif %}</a>{% endfor %}
+<a href="/?tab=topics" title="Thema hinzufügen">＋</a></div>{% endif %}
 
 {% if tab=='start' %}
-<div class="stats"><div><span class="mut">Eingänge</span><b>{{c.inputs.search_queries|length + c.inputs.channels|length + c.inputs.videos|length}}</b></div>
+<div class="stats"><div><a href="/?tab=topics" style="color:inherit;text-decoration:none"><span class="mut">Themen</span><b>{{c.topics|length}}</b></a></div>
 <div><span class="mut">Ausgänge aktiv</span><b>{{c.outputs|selectattr('enabled')|list|length}}</b></div>
 <div><a href="/?tab=clips" style="color:inherit;text-decoration:none"><span class="mut">Vorschläge offen</span><b>{{counts.open}}</b></a></div><div><span class="mut">Uploads</span><b>{{counts.uploads}}</b></div>
 <div><span class="mut">Views gesamt</span><b>{{"{:,}".format(counts.views).replace(",",".")}}</b></div></div><br>
@@ -365,20 +471,46 @@ button.okb{background:var(--ok)}@media(max-width:600px){.sugg{grid-template-colu
 document.getElementById('st').textContent=r.running?('⏳ Läuft: '+r.running):'';document.querySelectorAll('button[formaction]').forEach(b=>b.disabled=!!r.running);
 setTimeout(poll,r.running?1500:5000)}poll()</script>
 
+{% elif tab=='topics' %}
+<div class="card"><h2>🗂 Themen</h2><p class="mut">Jedes Thema hat eigene Eingänge (Quellen) und eigene Konten. Clips eines Themas werden nur auf die Konten dieses Themas gepostet, und die App lernt pro Thema, was ankommt.</p>
+<form class="row" method="post" action="/topics/add"><input type="text" name="name" placeholder="Neues Thema, z. B. Motivation" required maxlength="40">
+<input type="text" name="queries" placeholder="Suchbegriffe, durch Komma getrennt (optional)"><button>Thema anlegen</button></form></div>
+{% if orphans %}<div class="msg">⚠ Konten ohne Thema (pausiert): {{orphans|map(attribute='name')|join(', ')}} – unter „Ausgänge“ → Bearbeiten einem Thema zuordnen.</div>{% endif %}
+<div class="topics">{% for t in c.topics %}<div class="card">
+<div style="display:flex;justify-content:space-between;align-items:center"><h2>{{t.name}}</h2>
+<form method="post" action="/topics/{{t.name|urlencode}}/run"><button class="mini" {{'disabled' if job}} title="Nur dieses Thema verarbeiten">▶ Clips erstellen</button></form></div>
+<div class="kv"><div><span class="mut">Eingänge</span><b>{{t.n_inputs}}</b></div><div><span class="mut">Clips</span><b>{{t.clips}}</b></div>
+<div><span class="mut">Offen</span><b>{{t.open}}</b></div><div><span class="mut">Views</span><b>{{"{:,}".format(t.views).replace(",",".")}}</b></div></div>
+<div class="mut" style="margin-bottom:10px">{% for o in t.accounts %}{{'▶️' if o.type=='youtube' else '📸'}} {{o.name}}
+{% if not o.connected %}<span class="pill warn">nicht verbunden</span>{% elif not o.enabled %}<span class="pill">pausiert</span>{% endif %}<br>
+{% else %}<span class="pill warn">noch kein Konto</span>{% endfor %}</div>
+<div class="btns"><a href="/?tab=inputs&t={{t.name|urlencode}}"><button class="mini sec">Eingänge</button></a>
+<a href="/?tab=outputs&t={{t.name|urlencode}}"><button class="mini sec">Konten</button></a>
+<a href="/?tab=clips&t={{t.name|urlencode}}"><button class="mini sec">Vorschläge{% if t.open %} ({{t.open}}){% endif %}</button></a>
+<a href="/?tab=stats&t={{t.name|urlencode}}"><button class="mini sec">Auswertung</button></a></div>
+<details style="margin-top:10px"><summary>Umbenennen / löschen</summary><form class="row" method="post" action="/topics/{{t.name|urlencode}}/rename" style="margin-top:8px">
+<input type="text" name="new" value="{{t.name}}" maxlength="40"><button class="mini sec">Umbenennen</button></form>
+<form method="post" action="/topics/{{t.name|urlencode}}/delete" onsubmit="return confirm('Thema {{t.name}} löschen? Eingänge gehen verloren, Konten werden pausiert.')" style="margin-top:8px"><button class="mini sec">Thema löschen</button></form></details>
+</div>{% else %}<p class="mut">Noch keine Themen – oben das erste anlegen.</p>{% endfor %}</div>
+
+{% elif tab=='inputs' and not topic %}
+<div class="card"><h2>Noch kein Thema</h2><p class="mut">Eingänge gehören immer zu einem Thema.</p><a href="/?tab=topics"><button>Thema anlegen</button></a></div>
+
 {% elif tab=='inputs' %}
+<h2 style="margin:0 0 12px">Eingänge für „{{topic.name}}“</h2>
 <div class="card"><h2>🔎 Suchbegriffe</h2><p class="mut">Findet beliebte YouTube-Videos zu diesem Thema – nur mit Creative-Commons-Lizenz (Wiederverwendung erlaubt).</p>
-<table>{% for q in c.inputs.search_queries %}<tr><td>{{q}}</td><td align=right><form class="inline" method="post" action="/inputs/del/query/{{loop.index0}}"><button class="mini sec">Entfernen</button></form></td></tr>{% endfor %}</table><br>
+<table>{% for q in topic.inputs.search_queries %}<tr><td>{{q}}</td><td align=right><form class="inline" method="post" action="/inputs/del/query/{{loop.index0}}"><button class="mini sec">Entfernen</button></form></td></tr>{% endfor %}</table><br>
 <form class="row" method="post" action="/inputs/add"><input type="hidden" name="kind" value="query"><input type="text" name="query" placeholder="z. B. podcast motivation"><button>Hinzufügen</button></form></div>
 
 <div class="card"><h2>📺 Kanäle</h2><p class="mut">Nimmt automatisch die beliebtesten Videos eines Kanals. „Eigen/lizenziert“ nur für Kanäle, an deren Videos du die Rechte hast (dein Kanal, Clip-Programm, schriftliche Erlaubnis).</p>
-<table>{% for ch in c.inputs.channels %}<tr><td>{{ch.url}}</td><td><span class="pill {{'ok' if ch.license=='own'}}">{{'eigen/lizenziert' if ch.license=='own' else 'nur CC'}}</span></td><td class="mut">{{ch.max_videos}} Videos/Lauf</td>
+<table>{% for ch in topic.inputs.channels %}<tr><td>{{ch.url}}</td><td><span class="pill {{'ok' if ch.license=='own'}}">{{'eigen/lizenziert' if ch.license=='own' else 'nur CC'}}</span></td><td class="mut">{{ch.max_videos}} Videos/Lauf</td>
 <td align=right><form class="inline" method="post" action="/inputs/del/channel/{{loop.index0}}"><button class="mini sec">Entfernen</button></form></td></tr>{% endfor %}</table><br>
 <form class="row" method="post" action="/inputs/add"><input type="hidden" name="kind" value="channel"><input type="text" name="url" placeholder="https://www.youtube.com/@kanalname">
 <select name="license"><option value="cc">nur Creative Commons</option><option value="own">eigen/lizenziert</option></select>
 <input type="number" name="max_videos" value="2" min="1" max="20" style="width:80px" title="Videos pro Lauf"><button>Hinzufügen</button></form></div>
 
 <div class="card"><h2>🎞 Einzelne Videos</h2><p class="mut">Link oder eigene Videodatei. Wird beim nächsten Lauf einmal verarbeitet.</p>
-<table>{% for v in c.inputs.videos %}<tr><td style="word-break:break-all">{{v.url}}</td><td><span class="pill {{'ok' if v.license=='own'}}">{{'eigen' if v.license=='own' else 'nur CC'}}</span></td>
+<table>{% for v in topic.inputs.videos %}<tr><td style="word-break:break-all">{{v.url}}</td><td><span class="pill {{'ok' if v.license=='own'}}">{{'eigen' if v.license=='own' else 'nur CC'}}</span></td>
 <td>{% if v.done %}<span class="pill ok">erledigt</span>{% else %}<span class="pill warn">wartet</span>{% endif %}</td>
 <td align=right><form class="inline" method="post" action="/inputs/del/video/{{loop.index0}}"><button class="mini sec">Entfernen</button></form></td></tr>{% endfor %}</table><br>
 <form class="row" method="post" action="/inputs/add"><input type="hidden" name="kind" value="video"><input type="text" name="url" placeholder="https://youtube.com/watch?v=…">
@@ -386,9 +518,9 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 <form class="row" method="post" action="/inputs/add" enctype="multipart/form-data"><input type="hidden" name="kind" value="video"><input type="file" name="file" accept="video/*"><button class="sec">Eigene Datei hochladen</button></form></div>
 
 {% elif tab=='outputs' %}
-<div class="card"><h2>Deine Ausgänge</h2><p class="mut">Jeder aktive Ausgang bekommt alle neuen Clips (beste zuerst).</p>
-<table>{% for o in c.outputs %}<tr>
-<td>{{'▶️' if o.type=='youtube' else '📸'}} <b>{{o.name}}</b><br><span class="mut">{{o.type|capitalize}}{% if o.channel_title %} · {{o.channel_title}}{% endif %} · {{(o.hashtags or c.upload.hashtags)|join(' ')}}{% if o.privacy %} · {{o.privacy}}{% endif %}</span></td>
+<div class="card"><h2>{{'Alle Konten' if tn=='*' else 'Konten für „'~tn~'“'}}</h2><p class="mut">Jedes Konto bekommt die freigegebenen Clips seines Themas (beste zuerst).</p>
+<table>{% for o in c.outputs if tn=='*' or o.topic==tn or not o.topic %}<tr>
+<td>{{'▶️' if o.type=='youtube' else '📸'}} <b>{{o.name}}</b><br><span class="mut">{% if o.topic %}<span class="pill">{{o.topic}}</span>{% else %}<span class="pill warn">kein Thema</span>{% endif %} {{o.type|capitalize}}{% if o.channel_title %} · {{o.channel_title}}{% endif %} · {{(o.hashtags or c.upload.hashtags)|join(' ')}}{% if o.privacy %} · {{o.privacy}}{% endif %}</span></td>
 <td>{% if o.connected %}<span class="pill ok">verbunden</span>{% else %}<span class="pill warn">nicht verbunden</span>{% endif %}
 {% if not o.enabled %}<span class="pill">pausiert</span>{% endif %}</td>
 <td align=right style="white-space:nowrap">
@@ -397,6 +529,7 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 <form class="inline" method="post" action="/outputs/{{o.name}}/toggle"><button class="mini sec">{{'Pausieren' if o.enabled else 'Aktivieren'}}</button></form>
 <form class="inline" method="post" action="/outputs/{{o.name}}/delete" onsubmit="return confirm('Ausgang {{o.name}} löschen?')"><button class="mini sec">Löschen</button></form></td></tr>
 <tr><td colspan=3 style="border:0;padding-top:0"><details><summary>Bearbeiten</summary><form class="row" method="post" action="/outputs/{{o.name}}/edit" style="margin-top:8px">
+<select name="topic" title="Thema">{% for t in c.topics %}<option value="{{t.name}}" {{'selected' if o.topic==t.name}}>{{t.name}}</option>{% endfor %}</select>
 <input type="text" name="hashtags" value="{{(o.hashtags or [])|join(' ')}}" placeholder="eigene Hashtags (leer = Standard)">
 {% if o.type=='youtube' %}<select name="privacy">{% for p in ['public','unlisted','private'] %}<option {{'selected' if o.privacy==p}}>{{p}}</option>{% endfor %}</select>
 {% else %}<input type="text" name="user_id" value="{{o.user_id}}" placeholder="IG User-ID"><input type="password" name="access_token" placeholder="neuer Token (leer = behalten)">{% endif %}
@@ -408,25 +541,25 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 <form class="row" method="post" action="/client_secret" enctype="multipart/form-data"><input type="file" name="file" accept=".json"><button>client_secret.json hochladen</button></form><br>
 {% else %}<p class="mut">Nach „Hinzufügen“ öffnet sich der Google-Login – dort den gewünschten Kanal wählen. <a href="#" onclick="document.getElementById('cs').style.display='flex';return false">client_secret.json ersetzen</a></p>
 <form id="cs" style="display:none" class="row" method="post" action="/client_secret" enctype="multipart/form-data"><input type="file" name="file" accept=".json"><button class="sec">Ersetzen</button></form><br>{% endif %}
-<form class="row" method="post" action="/outputs/add"><input type="hidden" name="type" value="youtube">
+<form class="row" method="post" action="/outputs/add"><input type="hidden" name="type" value="youtube"><select name="topic" title="Thema" required>{% for t in c.topics %}<option value="{{t.name}}" {{'selected' if tn==t.name}}>{{t.name}}</option>{% endfor %}</select>
 <input type="text" name="name" placeholder="Name, z. B. hauptkanal" required><input type="text" name="hashtags" placeholder="#shorts #motivation">
 <select name="privacy"><option>public</option><option>unlisted</option><option>private</option></select><button {{'disabled' if not has_secret}}>Hinzufügen & verbinden</button></form></div>
 
 <div class="card"><h2>📸 Instagram-Konto hinzufügen</h2><p class="mut">Voraussetzung: Instagram Business-/Creator-Konto mit Facebook-Seite und eine App auf
 <a href="https://developers.facebook.com/apps" target="_blank">developers.facebook.com</a> (Rechte <code>instagram_content_publish</code>, <code>instagram_manage_insights</code>). Dort Long-lived Access-Token und Instagram-User-ID kopieren.</p>
-<form class="row" method="post" action="/outputs/add"><input type="hidden" name="type" value="instagram">
+<form class="row" method="post" action="/outputs/add"><input type="hidden" name="type" value="instagram"><select name="topic" title="Thema" required>{% for t in c.topics %}<option value="{{t.name}}" {{'selected' if tn==t.name}}>{{t.name}}</option>{% endfor %}</select>
 <input type="text" name="name" placeholder="Name, z. B. insta-haupt" required><input type="text" name="user_id" placeholder="Instagram User-ID" required>
 <input type="password" name="access_token" placeholder="Access-Token" required><input type="text" name="hashtags" placeholder="#reels #motivation"><button>Hinzufügen</button></form></div>
 
 {% elif tab=='clips' %}
 <div class="card"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:start">
-<div><h2>📥 Vorschläge – warten auf deine Freigabe ({{groups.suggested|length}})</h2>
+<div><h2>📥 Vorschläge{% if tn and tn!='*' %} für „{{tn}}“{% endif %} – warten auf deine Freigabe ({{groups.suggested|length}})</h2>
 <p class="mut">{% if c.upload.require_approval %}Nur freigegebene Clips werden gepostet – beim nächsten Lauf oder sofort mit „Jetzt posten“.{% else %}Freigabe ist ausgeschaltet (Einstellungen): alle Clips außer abgelehnten werden automatisch gepostet.{% endif %}</p></div>
 {% if groups.suggested %}<form method="post" action="/clips/approve_all" onsubmit="return confirm('Alle {{groups.suggested|length}} Vorschläge freigeben?')"><button class="sec">Alle freigeben</button></form>{% endif %}</div>
 {% for k in groups.suggested %}<form class="sugg" id="c{{k.id}}" method="post" action="/clip/{{k.id}}/review">
 <video src="/clip/{{k.id}}#t=1" controls preload="metadata"></video>
 <div><label class="mut">Titel</label><input type="text" name="title" value="{{k.title}}" maxlength="95" onkeydown="if(event.key==='Enter')event.preventDefault()">
-<p class="mut" style="margin:8px 0 4px">⭐ Score {{'%.1f'|format(k.score)}} · {{'%.0f'|format(k.end-k.start)}} s · aus „{{k.src_title}}“ ({{'%d:%02d'|format(k.start//60, k.start%60)}})</p>
+<p class="mut" style="margin:8px 0 4px">{% if tn=='*' %}<span class="pill">{{k.topic or '–'}}</span> {% endif %}⭐ Score {{'%.1f'|format(k.score)}} · {{'%.0f'|format(k.end-k.start)}} s · aus „{{k.src_title}}“ ({{'%d:%02d'|format(k.start//60, k.start%60)}})</p>
 <textarea readonly>{{k.text}}</textarea>
 <div class="btns"><button name="action" value="approve" class="okb">✓ Freigeben</button>
 <button name="action" value="post" class="okb" title="An alle aktiven Ausgänge">🚀 Freigeben & jetzt posten</button>
@@ -444,7 +577,7 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 </div></details></div>{% endif %}{% endfor %}
 
 {% elif tab=='stats' %}
-<div class="card"><h2>Was läuft gut?</h2><p class="mut">Aktualisieren: Start → ③ Statistiken.</p><pre>{{report}}</pre></div>
+<div class="card"><h2>Was läuft gut?{% if tn and tn!='*' %} – {{tn}}{% endif %}</h2><p class="mut">Aktualisieren: Start → ③ Statistiken.</p><pre>{{report}}</pre></div>
 
 {% elif tab=='settings' %}
 <div class="card"><h2>Einstellungen</h2><form method="post" action="/settings" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">

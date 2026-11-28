@@ -7,13 +7,14 @@ import numpy as np
 from .highlights import DEFAULT_WEIGHTS
 
 
-def latest(db):
-    return db.q("""
-      SELECT u.id, u.platform, u.remote_id, u.uploaded_at, c.title, c.features, c.source_id,
+def latest(db, topic=None):
+    rows = db.q("""
+      SELECT u.id, u.platform, u.remote_id, u.uploaded_at, c.title, c.features, c.source_id, c.topic,
              s.views, s.likes, s.comments, s.shares, s.saves
       FROM uploads u JOIN clips c ON c.id=u.clip_id
       LEFT JOIN stats s ON s.upload_id=u.id
         AND s.fetched_at=(SELECT MAX(fetched_at) FROM stats WHERE upload_id=u.id)""")
+    return [r for r in rows if topic is None or r["topic"] == topic]
 
 
 def _perf(r):
@@ -25,8 +26,11 @@ def _perf(r):
     return v / hours * (1 + 5 * eng)
 
 
-def learned_weights(db, min_samples=8):
-    rows = [r for r in latest(db) if r["views"] is not None]
+def learned_weights(db, topic=None, min_samples=8):
+    """Lernt je Thema; bei zu wenig Daten im Thema aus allen Themen zusammen."""
+    rows = [r for r in latest(db, topic) if r["views"] is not None]
+    if len(rows) < min_samples and topic is not None:
+        return learned_weights(db, None, min_samples)
     if len(rows) < min_samples:
         return DEFAULT_WEIGHTS, None
     feats = [json.loads(r["features"]) for r in rows]
@@ -42,8 +46,8 @@ def learned_weights(db, min_samples=8):
     return w, float(top.mean())
 
 
-def report(db):
-    rows = [r for r in latest(db) if r["views"] is not None]
+def report(db, topic=None):
+    rows = [r for r in latest(db, topic) if r["views"] is not None]
     if not rows:
         return "Noch keine Statistiken. Erst `upload`, dann `track` ausführen."
     rows.sort(key=_perf, reverse=True)
@@ -76,7 +80,7 @@ def report(db):
         by_src.setdefault(r["source_id"], []).append(v)
     best = sorted(by_src.items(), key=lambda kv: -np.mean(kv[1]))[:3]
     out.append("  Beste Quellvideos: " + ", ".join(f"{k} (Ø {np.mean(v):.0f})" for k, v in best))
-    w, d = learned_weights(db)
+    w, d = learned_weights(db, topic)
     if d:
         out.append(f"\n🧠 Gelernt: bevorzugte Länge ≈ {d:.0f}s, Gewichte "
                    + ", ".join(f"{k}={v:.2f}" for k, v in w.items()))

@@ -28,8 +28,9 @@ python app.py          # → http://localhost:8080 im Browser öffnen
 ## Die Oberfläche
 | Reiter | Was du dort machst |
 |---|---|
-| **Eingänge** | Woher die Videos kommen: **Suchbegriffe** (beliebte Creative-Commons-Videos), **Kanäle** (beliebteste Videos eines Kanals) und **einzelne Videos** (Link oder eigene Datei hochladen). Jeweils als „nur Creative Commons“ oder „eigen/lizenziert“ markieren. |
-| **Ausgänge** | Wohin hochgeladen wird: beliebig viele **YouTube-Kanäle** (Login per Klick) und **Instagram-Konten** (User-ID + Token). Jeder Ausgang kann eigene Hashtags und Sichtbarkeit haben, lässt sich testen, pausieren oder löschen. |
+| **Themen** | Pro Thema (z. B. Motivation, Wissenschaft, Business) eigene Eingänge, eigene Konten, eigene Vorschläge und eigene Auswertung. Clips eines Themas gehen **nur** an die Konten dieses Themas; die App lernt pro Thema, was ankommt. |
+| **Eingänge** | Woher die Videos eines Themas kommen: **Suchbegriffe** (beliebte Creative-Commons-Videos), **Kanäle** (beliebteste Videos eines Kanals) und **einzelne Videos** (Link oder eigene Datei hochladen). Jeweils als „nur Creative Commons“ oder „eigen/lizenziert“ markieren. |
+| **Ausgänge** | Wohin hochgeladen wird – jedes Konto gehört zu einem Thema: beliebig viele **YouTube-Kanäle** (Login per Klick) und **Instagram-Konten** (User-ID + Token). Jeder Ausgang kann eigene Hashtags und Sichtbarkeit haben, lässt sich testen, pausieren oder löschen. |
 | **Start** | Läufe starten (Eingänge → Clips, Hochladen, Statistiken, Komplettlauf) mit Live-Protokoll. |
 | **Vorschläge** | Jeder neue Clip landet hier als Vorschlag: ansehen, Titel anpassen, dann **✓ Freigeben** (wird beim nächsten Lauf gepostet), **🚀 Jetzt posten** oder **✗ Ablehnen**. Gepostet wird nur, was du freigibst. In den Einstellungen abschaltbar, dann postet die App alles automatisch. |
 | **Auswertung** | Top/Flop, beste Länge, beste Uhrzeit, beste Quellen, gelernte Gewichtung. |

@@ -45,12 +45,17 @@ def channel_videos(url, n):
     return [f"https://www.youtube.com/watch?v={e['id']}" for e in ents[: n * 3]]
 
 
-def discover(cfg, db):
+def discover(cfg, db, queries, topic=None):
     d = cfg["discovery"]
     found = []
-    for q in cfg["inputs"]["search_queries"]:
-        for e in _search(q, d["max_videos_per_run"]):
-            if db.source_done(e["id"]) or any(f["id"] == e["id"] for f in found):
+    for q in queries:
+        try:
+            results = _search(q, d["max_videos_per_run"])
+        except Exception as ex:  # noqa: BLE001
+            print(f"  ✗ Suche „{q}“ fehlgeschlagen: {str(ex)[:150]}")
+            continue
+        for e in results:
+            if db.source_done(e["id"], topic) or any(f["id"] == e["id"] for f in found):
                 continue
             try:
                 inf = info(f"https://www.youtube.com/watch?v={e['id']}")

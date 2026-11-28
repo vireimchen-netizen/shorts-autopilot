@@ -1,12 +1,13 @@
 """Ablauf: Eingänge verarbeiten → Clips → an alle aktiven Ausgänge hochladen → tracken."""
 import json
+import re
 from pathlib import Path
 
 from . import config as C
 from . import learn
 
 
-def process(cfg, db, src, license_):
+def process(cfg, db, src, license_, topic=None):
     from . import highlights, render, sources
     wd = C.work_dir(cfg)
     if Path(src).exists():
@@ -22,7 +23,7 @@ def process(cfg, db, src, license_):
                 return 0
             license_ = "CC BY (YouTube Creative Commons)"
         inf, video = sources.download(src, wd / "sources")
-    if db.source_done(inf["id"]):
+    if db.source_done(inf["id"], topic):
         print(f"• {inf['title']}: schon verarbeitet")
         return 0
     print(f"▶ {inf['title']}\n  transkribiere …")
@@ -34,25 +35,33 @@ def process(cfg, db, src, license_):
         words, lang = highlights.transcribe(video, cfg["clips"]["whisper_model"])
         cache.parent.mkdir(parents=True, exist_ok=True)
         cache.write_text(json.dumps({"words": words, "lang": lang}))
-    weights, pref = learn.learned_weights(db)
+    weights, pref = learn.learned_weights(db, topic)
     clips = highlights.find_clips(words, lang, video, cfg["clips"], weights, pref)
     db.add_source(inf, license_)
     for n, c in enumerate(clips, 1):
-        out = wd / "clips" / f"{inf['id']}_{n}.mp4"
+        out = wd / "clips" / re.sub(r"[^\w-]+", "_", topic or "_") / f"{inf['id']}_{n}.mp4"
         print(f"  ✂ Clip {n}: {c['start']:.0f}-{c['end']:.0f}s  Score {c['score']:.1f}  „{c['title']}“")
         render.render_clip(video, words, c, out, cfg["clips"]["subtitle_style"])
-        db.add_clip(inf["id"], out, c)
+        db.add_clip(inf["id"], out, c, topic)
     return len(clips)
 
 
-def run_inputs(cfg, db):
-    """Alle Eingänge abarbeiten: Einzelvideos, Kanäle, Suchbegriffe."""
+def run_inputs(cfg, db, only_topic=None):
+    """Alle Eingänge aller Themen abarbeiten: Einzelvideos, Kanäle, Suchbegriffe."""
+    for t in cfg["topics"]:
+        if only_topic and t["name"] != only_topic:
+            continue
+        print(f"\n━━ Thema: {t['name']} ━━")
+        _run_topic(cfg, db, t)
+
+
+def _run_topic(cfg, db, t):
     from . import sources
-    inp = cfg["inputs"]
+    inp, name = t["inputs"], t["name"]
     for v in inp["videos"]:
         if not v.get("done"):
             try:
-                process(cfg, db, v["url"], v.get("license", "cc"))
+                process(cfg, db, v["url"], v.get("license", "cc"), name)
                 v["done"] = True
                 C.save(cfg)
             except Exception as ex:  # noqa: BLE001
@@ -63,18 +72,18 @@ def run_inputs(cfg, db):
         try:
             for url in sources.channel_videos(ch["url"], ch.get("max_videos", 2)):
                 vid = url.rsplit("=", 1)[-1]
-                if db.source_done(vid):
+                if db.source_done(vid, name):
                     continue
-                made += 1 if process(cfg, db, url, ch.get("license", "cc")) else 0
+                made += 1 if process(cfg, db, url, ch.get("license", "cc"), name) else 0
                 if made >= ch.get("max_videos", 2):
                     break
         except Exception as ex:  # noqa: BLE001
             print(f"✗ Kanal {ch['url']}: {ex}")
     if inp["search_queries"]:
         print("🔎 Suche beliebte Creative-Commons-Videos …")
-        for inf in sources.discover(cfg, db):
+        for inf in sources.discover(cfg, db, inp["search_queries"], name):
             try:
-                process(cfg, db, inf["webpage_url"], "cc")
+                process(cfg, db, inf["webpage_url"], "cc", name)
             except Exception as ex:  # noqa: BLE001
                 print(f"✗ {inf.get('title')}: {ex}")
 
@@ -89,7 +98,7 @@ def upload(cfg, db, only=None, clip_ids=None):
         key = f"{o['type']}:{o['name']}"
         tags = o.get("hashtags") or u["hashtags"]
         try:
-            pending = db.pending_clips(key, u.get("require_approval", True))
+            pending = db.pending_clips(key, u.get("require_approval", True), o.get("topic"))
             if clip_ids:
                 pending = [c for c in pending if c["id"] in clip_ids]
             pending = pending[: u["max_uploads_per_run"]]

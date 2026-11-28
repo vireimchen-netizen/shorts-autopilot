@@ -1,26 +1,26 @@
 # Kopiere nach config.yaml – oder pflege alles bequem in der Web-Oberfläche (python app.py).
 work_dir: ./data
 
-inputs:
-  search_queries: ["podcast motivation", "science explained"]   # nur Creative-Commons-Treffer
-  channels:
-    - {url: "https://www.youtube.com/@MeinKanal", license: own, max_videos: 3}
-  videos:
-    - {url: "mein_podcast.mp4", license: own, done: false}
-
-discovery: {max_videos_per_run: 2, min_views: 50000, max_duration_min: 90}
-
-clips:
-  per_video: 3
-  min_sec: 20
-  max_sec: 55
-  whisper_model: small
-  subtitle_style: bold
-  use_ollama: false
-  ollama_model: llama3.1
-
-upload: {privacy: public, hashtags: ["#shorts"], max_uploads_per_run: 3}
+# Je Thema eigene Eingänge – und unten je Thema eigene Konten
+topics:
+  - name: Motivation
+    inputs:
+      search_queries: ["motivation speech", "discipline podcast"]   # nur Creative-Commons-Treffer
+      channels: []
+      videos: []
+  - name: Wissenschaft
+    inputs:
+      search_queries: ["science explained"]
+      channels:
+        - {url: "https://www.youtube.com/@MeinKanal", license: own, max_videos: 3}
+      videos:
+        - {url: "mein_video.mp4", license: own, done: false}
 
 outputs:
-  - {type: youtube, name: hauptkanal, enabled: true}
-  - {type: instagram, name: insta, enabled: false, user_id: "", access_token: ""}
+  - {type: youtube, name: motivation-yt, topic: Motivation, enabled: true, hashtags: ["#motivation", "#shorts"]}
+  - {type: instagram, name: motivation-ig, topic: Motivation, enabled: false, user_id: "", access_token: ""}
+  - {type: youtube, name: wissen-yt, topic: Wissenschaft, enabled: true}
+
+discovery: {max_videos_per_run: 2, min_views: 50000, max_duration_min: 90}
+clips: {per_video: 3, min_sec: 20, max_sec: 55, whisper_model: small, subtitle_style: bold, use_ollama: false, ollama_model: llama3.1}
+upload: {require_approval: true, privacy: public, hashtags: ["#shorts"], max_uploads_per_run: 3}

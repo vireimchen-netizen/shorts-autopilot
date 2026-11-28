@@ -32,6 +32,9 @@ class DB:
         self.con.row_factory = sqlite3.Row
         self.con.executescript(SCHEMA)
         cols = [r[1] for r in self.con.execute("PRAGMA table_info(clips)")]
+        if "topic" not in cols:
+            self.con.execute("ALTER TABLE clips ADD COLUMN topic TEXT")
+            self.con.commit()
         if "status" not in cols:  # Freigabe-Status: suggested | approved | rejected
             self.con.execute("ALTER TABLE clips ADD COLUMN status TEXT DEFAULT 'suggested'")
             self.con.commit()
@@ -44,28 +47,34 @@ class DB:
         self.con.commit()
         return cur.lastrowid
 
-    def source_done(self, vid):
-        return bool(self.q("SELECT 1 FROM sources WHERE video_id=?", (vid,)))
+    def source_done(self, vid, topic=None):
+        if topic is None:
+            return bool(self.q("SELECT 1 FROM sources WHERE video_id=?", (vid,)))
+        return bool(self.q("SELECT 1 FROM clips WHERE source_id=? AND topic=?", (vid, topic)))
 
     def add_source(self, info, license_):
         self.exec("INSERT OR REPLACE INTO sources VALUES (?,?,?,?,?,?,?)", (
             info["id"], info.get("title"), info.get("channel") or info.get("uploader"),
             license_, info.get("webpage_url"), info.get("view_count"), time.time()))
 
-    def add_clip(self, source_id, path, c):
+    def add_clip(self, source_id, path, c, topic=None):
         return self.exec(
-            "INSERT INTO clips (source_id,path,start,end,title,text,score,features,created_at)"
-            " VALUES (?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO clips (source_id,path,start,end,title,text,score,features,created_at,topic)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?)",
             (source_id, str(path), c["start"], c["end"], c["title"], c["text"],
-             c["score"], json.dumps(c["features"]), time.time()))
+             c["score"], json.dumps(c["features"]), time.time(), topic))
 
-    def pending_clips(self, platform, require_approval=True):
+    def pending_clips(self, platform, require_approval=True, topic=None):
         cond = "c.status='approved'" if require_approval else "c.status!='rejected'"
+        args = (platform,)
+        if topic:
+            cond += " AND c.topic=?"
+            args = (topic, platform)
         return self.q(
             "SELECT c.*, s.title AS src_title, s.channel AS src_channel, s.url AS src_url,"
             " s.license AS src_license FROM clips c JOIN sources s ON s.video_id=c.source_id"
             f" WHERE {cond} AND c.id NOT IN (SELECT clip_id FROM uploads WHERE platform=?)"
-            " ORDER BY c.score DESC", (platform,))
+            " ORDER BY c.score DESC", args)
 
     def set_status(self, clip_id, status):
         self.exec("UPDATE clips SET status=? WHERE id=?", (status, clip_id))

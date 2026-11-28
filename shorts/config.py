@@ -6,16 +6,19 @@ import yaml
 
 DEFAULTS = {
     "work_dir": "./data",
-    "inputs": {
-        "search_queries": [],          # Suche nach beliebten Creative-Commons-Videos
-        "channels": [],                # {url, license: own|cc, max_videos}
-        "videos": [],                  # Einzelvideos/Dateien {url, license, done}
-    },
+    "topics": [],                      # [{name, inputs: {...}}] – je Thema eigene Quellen
     "discovery": {"max_videos_per_run": 2, "min_views": 50000, "max_duration_min": 90},
     "clips": {"per_video": 3, "min_sec": 20, "max_sec": 55, "whisper_model": "small",
               "subtitle_style": "bold", "use_ollama": False, "ollama_model": "llama3.1"},
     "upload": {"require_approval": True, "privacy": "public", "hashtags": ["#shorts"], "max_uploads_per_run": 3},
-    "outputs": [],                     # {type: youtube|instagram, name, enabled, ...}
+    "outputs": [],                     # {type: youtube|instagram, name, topic, enabled, ...}
+}
+
+
+EMPTY_INPUTS = {
+    "search_queries": [],   # Suche nach beliebten Creative-Commons-Videos
+    "channels": [],         # {url, license: own|cc, max_videos}
+    "videos": [],           # Einzelvideos/Dateien {url, license, done}
 }
 
 
@@ -29,7 +32,16 @@ def _merge(base, over):
 def load(path="config.yaml"):
     p = Path(path)
     raw = yaml.safe_load(p.read_text()) if p.exists() else {}
+    if raw.get("inputs") and not raw.get("topics"):  # alte Config → Thema „allgemein“
+        raw["topics"] = [{"name": "allgemein", "inputs": raw.pop("inputs")}]
+    raw.pop("inputs", None)
     cfg = _merge(DEFAULTS, raw)
+    for t in cfg["topics"]:
+        t["inputs"] = _merge(EMPTY_INPUTS, t.get("inputs"))
+    names = [t["name"] for t in cfg["topics"]]
+    for o in cfg["outputs"]:
+        if o.get("topic") not in names:
+            o["topic"] = names[0] if names else None
     cfg["_path"] = str(p)
     return cfg
 
@@ -46,3 +58,13 @@ def work_dir(cfg):
 
 def output(cfg, name):
     return next((o for o in cfg["outputs"] if o["name"] == name), None)
+
+
+def topic(cfg, name):
+    return next((t for t in cfg["topics"] if t["name"] == name), None)
+
+
+def add_topic(cfg, name):
+    if not topic(cfg, name):
+        cfg["topics"].append({"name": name, "inputs": copy.deepcopy(EMPTY_INPUTS)})
+    return topic(cfg, name)
