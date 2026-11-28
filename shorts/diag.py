@@ -114,6 +114,16 @@ def run(cfg, db):
     else:
         p("→ Alle Varianten gesperrt. Lösung: Cookies eines Zweit-Google-Kontos hochladen (Einstellungen).")
 
+    p("\n── Freie Videoquellen ──")
+    from . import providers
+    for key, label in providers.PROVIDERS.items():
+        try:
+            items = providers.search(key, "robot", n=2)
+            ex_ = f" – z. B. „{items[0]['title'][:50]}“ ({items[0]['license']})" if items else ""
+            p(f"{label:18} ✓ erreichbar, {len(items)} Treffer{ex_}")
+        except Exception as ex:  # noqa: BLE001
+            p(f"{label:18} ❌ {str(ex)[:120]}")
+
     p("\n── Letzte fehlgeschlagene Downloads ──")
     rows = db.q("SELECT video_id, failed_at, reason FROM failed ORDER BY failed_at DESC LIMIT 5")
     for r in rows:

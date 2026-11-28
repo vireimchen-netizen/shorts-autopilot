@@ -19,7 +19,7 @@ from flask import (Flask, abort, redirect, render_template_string, request, send
                    url_for)
 
 from shorts import config as C
-from shorts import diag, learn, pipeline, storage
+from shorts import diag, learn, pipeline, providers, storage
 from shorts import upload as up
 from shorts.db import DB
 
@@ -253,6 +253,17 @@ def inputs_add():
         elif f.get("url", "").strip():
             inp["videos"].append({"url": f["url"].strip(), "license": f.get("license", "cc"),
                                   "done": False})
+    C.save(c)
+    return go("inputs", tn)
+
+
+@app.post("/inputs/providers")
+def inputs_providers():
+    c = cfg()
+    tn = cur_topic(c)
+    t = C.topic(c, tn) or abort(404)
+    allowed = set(providers.PROVIDERS) | {"youtube"}
+    t["inputs"]["providers"] = [p for p in request.form.getlist("p") if p in allowed]
     C.save(c)
     return go("inputs", tn)
 
@@ -721,7 +732,7 @@ def index():
               "uploads": d.q("SELECT COUNT(*) n FROM uploads")[0]["n"],
               "open": sum(opened.values()), "views": sum(views.values())}
     resp = app.make_response(render_template_string(
-        PAGE, c=c, tab=tab, msg=request.args.get("msg"), tn=tn, topic=C.topic(c, tn),
+        PAGE, c=c, tab=tab, providers=providers.PROVIDERS, msg=request.args.get("msg"), tn=tn, topic=C.topic(c, tn),
         groups=groups, counts=counts, report=learn.report(d, None if tn in (None, "*") else tn),
         job=JOB["name"], port=PORT, now=time.strftime("%H:%M"),
         version=version_info() if tab == "settings" else None, app_version=read_version(),
@@ -776,6 +787,7 @@ button.okb{background:var(--ok)}
 details.edit{margin-top:10px;border:1px solid var(--line);border-radius:10px;padding:8px 12px}details.edit[open]{padding-bottom:12px}
 details.edit input[name=hook]{width:100%;margin-bottom:8px}.trim{display:flex;gap:14px;flex-wrap:wrap;align-items:end}
 .step{display:flex;gap:4px;align-items:center}.step input{width:90px;text-align:center}.len{padding:8px 0;font-weight:600}
+.provs{display:flex;gap:6px 16px;flex-wrap:wrap;align-items:center;margin:0 0 12px}.provs label{white-space:nowrap}
 .gone{aspect-ratio:9/16;display:grid;place-items:center;background:var(--bg);border:1px dashed var(--line);border-radius:8px;color:var(--mut);font-size:13px}
 .bar{height:8px;background:var(--bg);border-radius:99px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:var(--ok)}
 .bar.warn i{background:var(--warn)}.bar.full i{background:var(--acc)}
@@ -846,9 +858,13 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 
 {% elif tab=='inputs' %}
 <h2 style="margin:0 0 12px">Eingänge für „{{topic.name}}“</h2>
-<div class="card"><h2>🔎 Suchbegriffe</h2><p class="mut">Findet beliebte YouTube-Videos zu diesem Thema – nur mit Creative-Commons-Lizenz (Wiederverwendung erlaubt).</p>
+<div class="card"><h2>🔎 Suchbegriffe</h2><p class="mut">Sucht passende Videos in Quellen, die Herunterladen und Bearbeiten erlauben – nur mit freier Lizenz
+(CC BY, CC BY-SA, Public Domain). Englische Begriffe finden deutlich mehr.</p>
+<form method="post" action="/inputs/providers" class="provs"><span class="mut">Suchen in:</span>
+{% for key, label in providers.items() %}<label><input type="checkbox" name="p" value="{{key}}" {{'checked' if key in topic.inputs.providers}} onchange="this.form.submit()"> {{label}}</label>{% endfor %}
+<label title="YouTube sperrt Downloads von Cloud-Servern meist"><input type="checkbox" name="p" value="youtube" {{'checked' if 'youtube' in topic.inputs.providers}} onchange="this.form.submit()"> YouTube <span class="mut">(vom Server meist gesperrt)</span></label></form>
 <table>{% for q in topic.inputs.search_queries %}<tr><td>{{q}}</td><td align=right><form class="inline" method="post" action="/inputs/del/query/{{loop.index0}}"><button class="mini sec">Entfernen</button></form></td></tr>{% endfor %}</table><br>
-<form class="row" method="post" action="/inputs/add"><input type="hidden" name="kind" value="query"><input type="text" name="query" placeholder="z. B. podcast motivation"><button>Hinzufügen</button></form></div>
+<form class="row" method="post" action="/inputs/add"><input type="hidden" name="kind" value="query"><input type="text" name="query" placeholder="z. B. robotics lecture"><button>Hinzufügen</button></form></div>
 
 <div class="card"><h2>📺 Kanäle</h2><p class="mut">Nimmt automatisch die beliebtesten Videos eines Kanals. „Eigen/lizenziert“ nur für Kanäle, an deren Videos du die Rechte hast (dein Kanal, Clip-Programm, schriftliche Erlaubnis).</p>
 <table>{% for ch in topic.inputs.channels %}<tr><td>{{ch.url}}</td><td><span class="pill {{'ok' if ch.license=='own'}}">{{'eigen/lizenziert' if ch.license=='own' else 'nur CC'}}</span></td><td class="mut">{{ch.max_videos}} Videos/Lauf</td>
@@ -857,11 +873,12 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 <select name="license"><option value="cc">nur Creative Commons</option><option value="own">eigen/lizenziert</option></select>
 <input type="number" name="max_videos" value="2" min="1" max="20" style="width:80px" title="Videos pro Lauf"><button>Hinzufügen</button></form></div>
 
-<div class="card"><h2>🎞 Einzelne Videos</h2><p class="mut">Link oder eigene Videodatei. Wird beim nächsten Lauf einmal verarbeitet.</p>
+<div class="card"><h2>🎞 Einzelne Videos</h2><p class="mut">Eigene Videodatei, ein Link auf <b>archive.org</b> oder <b>Wikimedia Commons</b> (Lizenz wird geprüft)
+oder ein direkter Datei-Link (nur „eigen/lizenziert“). Wird beim nächsten Lauf einmal verarbeitet.</p>
 <table>{% for v in topic.inputs.videos %}<tr><td style="word-break:break-all">{{v.url}}</td><td><span class="pill {{'ok' if v.license=='own'}}">{{'eigen' if v.license=='own' else 'nur CC'}}</span></td>
 <td>{% if v.done %}<span class="pill ok">erledigt</span>{% else %}<span class="pill warn">wartet</span>{% endif %}</td>
 <td align=right><form class="inline" method="post" action="/inputs/del/video/{{loop.index0}}"><button class="mini sec">Entfernen</button></form></td></tr>{% endfor %}</table><br>
-<form class="row" method="post" action="/inputs/add"><input type="hidden" name="kind" value="video"><input type="text" name="url" placeholder="https://youtube.com/watch?v=…">
+<form class="row" method="post" action="/inputs/add"><input type="hidden" name="kind" value="video"><input type="text" name="url" placeholder="https://archive.org/details/… oder Datei-Link">
 <select name="license"><option value="cc">nur Creative Commons</option><option value="own">eigen/lizenziert</option></select><button>Link hinzufügen</button></form><br>
 <form class="row" method="post" action="/inputs/add" enctype="multipart/form-data"><input type="hidden" name="kind" value="video"><input type="file" name="file" accept="video/*"><button class="sec">Eigene Datei hochladen</button></form></div>
 

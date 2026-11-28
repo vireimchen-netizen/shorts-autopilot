@@ -11,13 +11,73 @@ from . import learn
 NO_LICENSE = -1  # Rückgabewert: Video hat keine CC-Lizenz
 
 
+def _is_youtube(url):
+    return bool(re.search(r"(youtube\.com|youtu\.be)/", str(url)))
+
+
+def _fetch_item(cfg, db, item, topic, quiet_skip):
+    """Treffer aus Internet Archive / Commons / NASA herunterladen. → (inf, video, license) oder Code"""
+    from . import providers
+    if item.get("licensed") is False:
+        print(f"✗ {item['title'][:80]}: Lizenz „{item.get('license') or 'unbekannt'}“ erlaubt keine Bearbeitung "
+              "– übersprungen.")
+        return NO_LICENSE
+    if db.source_done(item["id"], topic):
+        if not quiet_skip:
+            print(f"• {item['title']}: schon verarbeitet")
+        return 0
+    url = providers.resolve(item)
+    if not url:
+        raise RuntimeError("keine passende Videodatei gefunden")
+    ext = Path(url.split("?")[0]).suffix.lower()
+    ext = ext if ext in (".mp4", ".webm", ".mkv", ".mov", ".ogv") else ".mp4"
+    video = C.work_dir(cfg) / "sources" / f"{item['id']}{ext}"
+    print(f"⬇ {item['title'][:80]} ({providers.PROVIDERS[item['provider']]}, {item['license']})")
+    try:
+        providers.download_file(url, video)
+    except Exception as ex:
+        db.add_failed(item["id"], ex)
+        raise
+    inf = {"id": item["id"], "title": item["title"], "channel": item.get("author"),
+           "webpage_url": item.get("page"), "view_count": item.get("views")}
+    return inf, video, f"{item['license']} – via {providers.PROVIDERS[item['provider']]}"
+
+
 def process(cfg, db, src, license_, topic=None, quiet_skip=False):
     from . import highlights, render, sources
     wd = C.work_dir(cfg)
     sources.COOKIES_PATH = str(wd / "tokens" / "youtube_cookies.txt")
     sources.STATE_FILE = str(wd / "tokens" / "yt_client.txt")
     sources.DEBUG = bool(cfg.get("debug"))
-    if Path(src).exists():
+    if isinstance(src, str) and src.startswith("http") and not _is_youtube(src):
+        from . import providers
+        item = providers.item_from_link(src)
+        if item:
+            src = item
+        elif license_ != "own":
+            raise RuntimeError("Bei direkten Datei-Links kann die Lizenz nicht geprüft werden – "
+                               "nur mit „eigen/lizenziert“ möglich (wenn du die Rechte hast).")
+        else:
+            import hashlib
+            vid_id = "url_" + hashlib.sha1(src.encode()).hexdigest()[:12]
+            if db.source_done(vid_id, topic):
+                print(f"• {src}: schon verarbeitet")
+                return 0
+            ext = Path(src.split("?")[0]).suffix.lower()
+            video = wd / "sources" / f"{vid_id}{ext if ext in ('.mp4', '.webm', '.mkv', '.mov') else '.mp4'}"
+            print(f"⬇ Lade {src[:90]}")
+            providers.download_file(src, video)
+            src = {"_direct": True, "inf": {"id": vid_id, "title": Path(src.split("?")[0]).stem or vid_id,
+                                            "channel": "", "webpage_url": src}, "video": video}
+    if isinstance(src, dict):
+        if src.get("_direct"):
+            inf, video, license_ = src["inf"], src["video"], "own"
+        else:
+            r = _fetch_item(cfg, db, src, topic, quiet_skip)
+            if not isinstance(r, tuple):
+                return r
+            inf, video, license_ = r
+    elif Path(src).exists():
         video = Path(src)
         inf = {"id": video.stem, "title": video.stem, "channel": "", "webpage_url": str(video)}
         license_ = "own"
@@ -164,15 +224,55 @@ def _run_topic(cfg, db, t):
             print(f"✗ Kanal {ch['url']}: {ex}")
             _dbg(cfg)
             _push_err(cfg, f"Kanal {ch['url']} konnte nicht gelesen werden: {str(ex)[:150]}")
-    if inp["search_queries"]:
+    provs = inp.get("providers") or []
+    if inp["search_queries"] and any(p != "youtube" for p in provs):
+        _search_providers(cfg, db, t)
+    if inp["search_queries"] and "youtube" in provs:
         sources.COOKIES_PATH = str(C.work_dir(cfg) / "tokens" / "youtube_cookies.txt")
-        print("🔎 Suche Creative-Commons-Videos …" + ("  (mit Cookies)" if sources.cookies_file() else ""))
+        print("🔎 Suche Creative-Commons-Videos auf YouTube …")
         for inf in sources.discover(cfg, db, inp["search_queries"], name):
             try:
                 process(cfg, db, inf["webpage_url"], "cc", name)
             except Exception as ex:  # noqa: BLE001
                 print(f"✗ {inf.get('title')}: {ex}")
                 _dbg(cfg)
+
+
+def _search_providers(cfg, db, t):
+    """Suchbegriffe in Internet Archive / Commons / NASA – abwechselnd, bis genug Videos verarbeitet sind."""
+    from . import providers
+    inp, name, d = t["inputs"], t["name"], cfg["discovery"]
+    provs = [p for p in inp.get("providers", []) if p in providers.PROVIDERS]
+    want = int(d.get("max_videos_per_run", 2))
+    max_sec = float(d.get("max_duration_min", 90)) * 60
+    print("🔎 Suche in: " + ", ".join(providers.PROVIDERS[p] for p in provs))
+    made, seen = 0, set()
+    for q in inp["search_queries"]:
+        for p in provs:
+            if made >= want:
+                return
+            try:
+                items = providers.search(p, q, n=5)
+            except Exception as ex:  # noqa: BLE001
+                print(f"  ✗ {providers.PROVIDERS[p]} – Suche „{q}“ fehlgeschlagen: {str(ex)[:120]}")
+                _dbg(cfg)
+                continue
+            for it in items:
+                if it["id"] in seen or db.source_done(it["id"], name) or db.recently_failed(it["id"]):
+                    continue
+                seen.add(it["id"])
+                dur = it.get("duration")
+                if dur and (dur < 60 or dur > max_sec):
+                    continue
+                try:
+                    if process(cfg, db, it, "cc", name, quiet_skip=True) > 0:
+                        made += 1
+                        break  # nächste Quelle/Suchbegriff → mehr Abwechslung
+                except Exception as ex:  # noqa: BLE001
+                    print(f"  ✗ {it['title'][:70]}: {str(ex)[:150]}")
+                    _dbg(cfg)
+    if not made:
+        print("  Keine neuen passenden Videos gefunden – andere/weitere Suchbegriffe probieren.")
 
 
 def youtube_today(db):

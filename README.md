@@ -5,7 +5,7 @@ YouTube und Instagram hoch und lernt aus den Zahlen, welche Clips ankommen.
 **100 % kostenlos**: alles läuft lokal bzw. über die kostenlosen offiziellen APIs.
 
 ## Was passiert
-1. **Quellen finden** – sucht beliebte Videos mit **Creative-Commons-Lizenz** (Wiederverwendung erlaubt)
+1. **Quellen finden** – sucht passende Videos mit freier Lizenz in **Internet Archive, Wikimedia Commons und NASA** (Download ausdrücklich erlaubt)
    Kanäle oder eigene Videos (alles in der Web-Oberfläche einstellbar).
 2. **Transkribieren** – lokal mit Whisper (faster-whisper), mit Zeitstempel pro Wort.
 3. **Highlights finden** – bewertet jede mögliche 20–55-s-Passage: Hook am Anfang, Fragen,

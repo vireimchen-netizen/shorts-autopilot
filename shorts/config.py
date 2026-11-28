@@ -33,6 +33,7 @@ EMPTY_INPUTS = {
     "search_queries": [],   # Suche nach beliebten Creative-Commons-Videos
     "channels": [],         # {url, license: own|cc, max_videos}
     "videos": [],           # Einzelvideos/Dateien {url, license, done}
+    "providers": ["archive", "commons", "nasa"],   # wo mit den Suchbegriffen gesucht wird
 }
 
 

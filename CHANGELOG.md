@@ -1,5 +1,13 @@
 # Neuerungen
 
+## 1.9.0
+- Neue Videoquellen, die Herunterladen ausdrücklich erlauben: Internet Archive, Wikimedia Commons, NASA
+- Die Suchbegriffe eines Themas suchen jetzt dort (pro Thema wählbar); nur CC BY, CC BY-SA, CC0, Public Domain
+- Links auf archive.org und Wikimedia Commons als Einzelvideo (Lizenz wird geprüft), direkte Datei-Links für eigenes Material
+- Quellenangabe mit Autor und Lizenz automatisch in der Beschreibung
+- YouTube-Suche optional (vom Server meist gesperrt), standardmäßig aus
+- Diagnose prüft die Erreichbarkeit der neuen Quellen
+
 ## 1.8.1
 - YouTube-Download probiert bei „403 Forbidden“ automatisch andere YouTube-Clients (TV, Handy-Browser …) und merkt sich, was klappt
 - Diagnose macht jetzt einen echten Mini-Download je Variante und stellt die App auf die funktionierende ein
