@@ -27,6 +27,8 @@ python3 -m venv .venv
 .venv/bin/pip install -q --upgrade pip
 .venv/bin/pip install -q -r requirements.txt
 
+bash deploy/tools.sh
+
 echo "==> Whisper-Modell vorab laden (einmalig, ein paar Minuten)"
 .venv/bin/python -c "from faster_whisper import WhisperModel; WhisperModel('small', compute_type='int8')" || true
 

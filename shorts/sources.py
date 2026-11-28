@@ -94,6 +94,18 @@ def download(url, out_dir: Path):
         "merge_output_format": "mp4",
         "outtmpl": str(out_dir / "%(id)s.%(ext)s"),
     })
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        inf = ydl.extract_info(url, download=True)
-    return inf, out_dir / f"{inf['id']}.mp4"
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            inf = ydl.extract_info(url, download=True)
+    except Exception as ex:  # noqa: BLE001
+        msg = str(ex)
+        if "empty" in msg or "Sign in to confirm" in msg or "not a bot" in msg or "Requested format" in msg:
+            raise RuntimeError(
+                "YouTube blockiert den Download vom Server. Lösung: Einstellungen → „Update installieren“ "
+                "(aktualisiert yt-dlp/Deno). Hilft das nicht: Cookies-Datei anlegen (siehe CLOUD.md)."
+            ) from None
+        raise
+    path = out_dir / f"{inf['id']}.mp4"
+    if not path.exists() or path.stat().st_size < 10_000:
+        raise RuntimeError("Download unvollständig – YouTube hat vermutlich blockiert (siehe CLOUD.md, Cookies).")
+    return inf, path

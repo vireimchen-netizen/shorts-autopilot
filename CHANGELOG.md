@@ -1,5 +1,10 @@
 # Neuerungen
 
+## 1.7.1
+- YouTube-Downloads repariert: yt-dlp mit Zusatzpaket und Deno (wird automatisch eingerichtet)
+- yt-dlp wird jede Nacht automatisch aktualisiert
+- Verständliche Meldung, wenn YouTube den Download blockiert
+
 ## 1.7.0
 - Clip-Editor: Anfang und Ende anpassen, Hook-Text ändern, neu schneiden
 - Hook-Text: großer Titel oben in den ersten Sekunden (abschaltbar)

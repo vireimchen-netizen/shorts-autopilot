@@ -206,7 +206,7 @@ def scheduler():
             today = time.strftime("%Y-%m-%d")
             if now >= "03:30" and last_cleanup != today and not JOB["name"]:
                 last_cleanup = today
-                start_job("Nächtliches Aufräumen", lambda c2, d2: storage.cleanup(c2, d2))
+                start_job("Nächtliche Wartung", lambda c2, d2: (storage.cleanup(c2, d2), update_tools()))
         except Exception as ex:  # noqa: BLE001
             print("Zeitplan-Fehler:", ex)
         time.sleep(20)
@@ -509,11 +509,20 @@ def _do_update(c, d):
     print("📦 Aktualisiere Pakete …")
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", "requirements.txt"],
                    cwd=APP_DIR, check=True)
+    update_tools()
     if os.environ.get("INVOCATION_ID"):  # läuft als systemd-Dienst → Neustart automatisch
         print("🔄 Starte neu – Seite in ca. 15 Sekunden neu laden.")
         threading.Timer(2, lambda: os._exit(0)).start()
     else:
         print("✅ Aktualisiert. Bitte die App neu starten (Strg+C, dann python app.py).")
+
+
+def update_tools(c=None, d=None):
+    """yt-dlp + Deno aktuell halten – YouTube ändert seinen Schutz ständig."""
+    import subprocess
+    r = subprocess.run(["bash", "deploy/tools.sh"], cwd=APP_DIR, capture_output=True, text=True,
+                       env={**os.environ, "PY": sys.executable}, timeout=600)
+    print((r.stdout + r.stderr).strip())
 
 
 @app.post("/update/install")
@@ -998,4 +1007,8 @@ if __name__ == "__main__":
             pass
     print()
     threading.Thread(target=scheduler, daemon=True).start()
+    import shutil
+    if not shutil.which("deno") and not Path("/usr/local/bin/deno").exists():
+        # Erster Start nach dem Update: YouTube-Werkzeuge gleich einrichten
+        threading.Timer(5, lambda: start_job("YouTube-Werkzeuge einrichten", update_tools)).start()
     app.run(host=host, port=PORT, debug=False, threaded=True)
