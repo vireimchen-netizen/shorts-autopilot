@@ -14,6 +14,7 @@ import yt_dlp
 
 # Optional: Cookies-Datei, falls YouTube den Server als „Bot“ blockiert (in der App hochladbar)
 COOKIES_PATH = None  # wird von der Pipeline auf <work_dir>/tokens/youtube_cookies.txt gesetzt
+DEBUG = False        # ausführliches Protokoll (Einstellungen → Diagnose)
 
 
 def cookies_file():
@@ -24,7 +25,7 @@ def cookies_file():
 
 
 def _opts(**kw):
-    o = {"quiet": True, "no_warnings": True, **kw}
+    o = {"quiet": True, "no_warnings": not DEBUG, **kw}
     ck = cookies_file()
     if ck:
         o["cookiefile"] = ck
@@ -115,6 +116,7 @@ def download(url, out_dir: Path):
             raise RuntimeError(
                 "YouTube blockiert den Download vom Server. Lösung: Einstellungen → „Update installieren“ "
                 "(aktualisiert yt-dlp/Deno). Hilft das nicht: Cookies-Datei anlegen (siehe CLOUD.md)."
+                + (f"\n    Details: {msg[:600]}" if DEBUG else "")
             ) from None
         raise
     path = out_dir / f"{inf['id']}.mp4"

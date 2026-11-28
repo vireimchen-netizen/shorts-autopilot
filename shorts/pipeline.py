@@ -15,6 +15,7 @@ def process(cfg, db, src, license_, topic=None, quiet_skip=False):
     from . import highlights, render, sources
     wd = C.work_dir(cfg)
     sources.COOKIES_PATH = str(wd / "tokens" / "youtube_cookies.txt")
+    sources.DEBUG = bool(cfg.get("debug"))
     if Path(src).exists():
         video = Path(src)
         inf = {"id": video.stem, "title": video.stem, "channel": "", "webpage_url": str(video)}
@@ -95,6 +96,13 @@ def recut(cfg, db, clip_id, start, end, hook):
     print("✅ Neu geschnitten.")
 
 
+def _dbg(cfg):
+    """Bei aktivem „ausführlichem Protokoll“ den kompletten Fehler-Verlauf ausgeben."""
+    if cfg.get("debug"):
+        import traceback
+        print("    ── Details ──\n    " + traceback.format_exc().strip().replace("\n", "\n    "))
+
+
 def _push_err(cfg, msg):
     from .notify import push_error
     push_error(cfg, msg)
@@ -128,6 +136,7 @@ def _run_topic(cfg, db, t):
                 C.save(cfg)
             except Exception as ex:  # noqa: BLE001
                 print(f"✗ {v['url']}: {ex}")
+                _dbg(cfg)
                 _push_err(cfg, f"Video „{v['url'][-60:]}“ konnte nicht verarbeitet werden: {str(ex)[:150]}")
     for ch in inp["channels"]:
         print(f"📺 Kanal {ch['url']}")
@@ -152,6 +161,7 @@ def _run_topic(cfg, db, t):
                     break
         except Exception as ex:  # noqa: BLE001
             print(f"✗ Kanal {ch['url']}: {ex}")
+            _dbg(cfg)
             _push_err(cfg, f"Kanal {ch['url']} konnte nicht gelesen werden: {str(ex)[:150]}")
     if inp["search_queries"]:
         sources.COOKIES_PATH = str(C.work_dir(cfg) / "tokens" / "youtube_cookies.txt")
@@ -161,6 +171,7 @@ def _run_topic(cfg, db, t):
                 process(cfg, db, inf["webpage_url"], "cc", name)
             except Exception as ex:  # noqa: BLE001
                 print(f"✗ {inf.get('title')}: {ex}")
+                _dbg(cfg)
 
 
 def youtube_today(db):
@@ -227,6 +238,7 @@ def upload(cfg, db, only=None, clip_ids=None, limit=None, quiet=False):
         except Exception as ex:  # noqa: BLE001
             msg = _err_text(o, ex)
             print(f"✗ {msg}")
+            _dbg(cfg)
             push_error(cfg, msg)
     if not quiet:
         if not total and u.get("require_approval", True):

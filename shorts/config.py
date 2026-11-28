@@ -23,6 +23,7 @@ DEFAULTS = {
                 "rejected_days": 3},       # abgelehnte Clip-Dateien nach X Tagen löschen
     "notify": {"ntfy_topic": "", "app_url": ""},   # Push aufs Handy via ntfy.sh (kostenlos)
     "web": {"password": ""},
+    "debug": False,                    # ausführliches Protokoll für die Fehlersuche
     "schedule": {"enabled": False, "times": ["08:00", "18:00"]},   # automatische Komplettläufe           # Passwort für Zugriff vom Handy (WLAN-Modus)
     "outputs": [],                     # {type: youtube|instagram, name, topic, enabled, ...}
 }

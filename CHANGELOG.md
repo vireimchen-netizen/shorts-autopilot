@@ -1,5 +1,10 @@
 # Neuerungen
 
+## 1.8.0
+- 🩺 Diagnose in der App: prüft Server, Werkzeuge, YouTube-Zugriff, Konten und Einstellungen (Einstellungen → Diagnose)
+- Häkchen „Ausführliches Protokoll“ zeigt bei Fehlern alle Details
+- „📋 Kopieren“-Knopf am Protokoll – zum einfachen Weiterschicken
+
 ## 1.7.3
 - Cookies-Datei für YouTube-Downloads direkt in der App hochladen (Einstellungen → YouTube-Downloads)
 - Videos, deren Download scheitert, werden 7 Tage übersprungen – die Suche findet dann andere

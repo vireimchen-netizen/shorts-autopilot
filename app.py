@@ -19,7 +19,7 @@ from flask import (Flask, abort, redirect, render_template_string, request, send
                    url_for)
 
 from shorts import config as C
-from shorts import learn, pipeline, storage
+from shorts import diag, learn, pipeline, storage
 from shorts import upload as up
 from shorts.db import DB
 
@@ -144,6 +144,9 @@ def start_job(name, fn):
                 print("\n✅ Fertig.")
         except Exception as ex:  # noqa: BLE001
             JOB["log"].write(f"\n❌ Fehler: {ex}")
+            if cfg().get("debug"):
+                import traceback
+                JOB["log"].write("\n── Details ──\n" + traceback.format_exc())
             try:
                 from shorts.notify import push_error
                 push_error(cfg(), f"„{name}“ ist abgebrochen: {str(ex)[:200]}")
@@ -175,6 +178,7 @@ JOBS = {
     "upload": ("Hochladen", pipeline.upload),
     "track": ("Statistiken holen", pipeline.track),
     "cleanup": ("Aufräumen", storage.cleanup),
+    "diag": ("Diagnose", diag.run),
     "auto": ("Komplettlauf", full_run),
 }
 
@@ -576,6 +580,7 @@ def settings():
     u["require_approval"] = "require_approval" in f
     c["notify"]["ntfy_topic"] = re.sub(r"[^A-Za-z0-9_-]", "", f.get("ntfy_topic", ""))[:64]
     c["notify"]["app_url"] = f.get("app_url", "").strip()
+    c["debug"] = "debug" in f
     c["schedule"]["enabled"] = "schedule_enabled" in f
     c["schedule"]["times"] = sorted({t if len(t) == 5 else "0" + t
                                      for t in re.findall(r"\b\d{1,2}:\d{2}\b", f.get("schedule_times", ""))})
@@ -802,8 +807,15 @@ details.edit input[name=hook]{width:100%;margin-bottom:8px}.trim{display:flex;ga
 <div class="card"><h2>Läufe starten</h2><p class="mut">{% if c.schedule.enabled %}⏰ Automatisch täglich um {{c.schedule.times|join(', ')}} Uhr.{% else %}Automatik aus – unter <a href="/?tab=settings">Einstellungen → Zeitplan</a> einschalten.{% endif %}</p>
 <form class="row" method="post">{% for k,l in [('inputs','① Eingänge → Clips'),('upload','② Hochladen'),('track','③ Statistiken'),('auto','▶ Komplettlauf')] %}
 <button formaction="/run/{{k}}" class="{{'sec' if k!='auto'}}" {{'disabled' if job}}>{{l}}</button>{% endfor %}</form>
-<p class="mut" id="st" style="margin-top:12px"></p><pre id="log">–</pre></div>
-<script>async function poll(){const r=await (await fetch('/log')).json();document.getElementById('log').textContent=r.log||'–';
+<div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:8px">
+<p class="mut" id="st" style="margin:0"></p><button type="button" class="mini sec" onclick="copyLog(this)">📋 Kopieren</button></div>
+<pre id="log">–</pre></div>
+<script>function copyLog(b){var t=document.getElementById('log').textContent;
+function ok(){b.textContent='✓ Kopiert';setTimeout(function(){b.textContent='📋 Kopieren'},2000)}
+if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(t).then(ok);return}
+var a=document.createElement('textarea');a.value=t;a.style.position='fixed';a.style.opacity='0';document.body.appendChild(a);
+a.focus();a.select();try{document.execCommand('copy');ok()}catch(e){alert('Bitte Text markieren und kopieren')}document.body.removeChild(a)}
+async function poll(){const r=await (await fetch('/log')).json();document.getElementById('log').textContent=r.log||'–';
 document.getElementById('st').textContent=r.running?('⏳ Läuft: '+r.running):'';document.querySelectorAll('button[formaction]').forEach(b=>b.disabled=!!r.running);
 setTimeout(poll,r.running?1500:5000)}poll()</script>
 
@@ -965,7 +977,12 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 <p class="mut">Push bei neuen Vorschlägen: kostenlose App <b>ntfy</b> (Android/iOS) installieren, unten einen geheimen Kanalnamen wählen und in ntfy denselben Namen abonnieren.</p></div>
 <label>ntfy-Kanal (geheim halten)<br><input type="text" name="ntfy_topic" value="{{c.notify.ntfy_topic}}" placeholder="z. B. shorts-{{range(100000,999999)|random}}"></label>
 <label>Adresse der App fürs Handy<br><input type="text" name="app_url" value="{{c.notify.app_url}}" placeholder="http://192.168.x.x:{{port}}"></label>
+<div style="grid-column:1/-1"><h2 style="margin-top:8px">🩺 Fehlersuche</h2></div>
+<label style="grid-column:1/-1"><input type="checkbox" name="debug" {{'checked' if c.debug}}> Ausführliches Protokoll (zeigt bei Fehlern alle Details – für die Fehlersuche mit Claude)</label>
 <div><br><button>Speichern</button></div></form></div>
+<div class="card"><h2>🩺 Diagnose</h2><p class="mut">Prüft Server, Werkzeuge, YouTube-Zugriff, Konten und Einstellungen. Das Ergebnis erscheint
+unter „Start“ – dort mit „📋 Kopieren“ übernehmen und an Claude schicken. Enthält keine Passwörter oder Zugangsschlüssel.</p>
+<form method="post" action="/run/diag"><button {{'disabled' if job}}>Diagnose starten</button></form></div>
 <div class="card" id="cookies"><h2>🍪 YouTube-Downloads (Cookies)</h2>
 <p class="mut">Nur nötig, wenn YouTube den Server blockiert („YouTube blockiert den Download“). Nimm dafür ein
 <b>Zweit-Google-Konto</b>, nicht dein Hauptkonto: In Chrome/Edge die Erweiterung „Get cookies.txt LOCALLY“ installieren,
