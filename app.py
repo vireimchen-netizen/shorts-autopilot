@@ -394,6 +394,62 @@ def outputs_check(name):
 
 
 # ---------------------------------------------------------------- Einstellungen & Clips
+# ---------------------------------------------------------------- Updates (git)
+APP_DIR = Path(__file__).resolve().parent
+
+
+def _git(*args, timeout=60):
+    import subprocess
+    r = subprocess.run(["git", *args], cwd=APP_DIR, capture_output=True, text=True, timeout=timeout)
+    if r.returncode != 0:
+        raise RuntimeError((r.stderr or r.stdout).strip()[:300])
+    return r.stdout.strip()
+
+
+def version_info():
+    if not (APP_DIR / ".git").exists():
+        return None
+    try:
+        return {"rev": _git("rev-parse", "--short", "HEAD"),
+                "date": _git("log", "-1", "--format=%cd", "--date=format:%d.%m.%Y %H:%M"),
+                "subject": _git("log", "-1", "--format=%s")}
+    except Exception:  # noqa: BLE001
+        return None
+
+
+@app.post("/update/check")
+def update_check():
+    try:
+        _git("fetch", "--quiet", "origin")
+        new = _git("log", "--format=• %s", "HEAD..@{u}")
+        msg = ("🆕 Neue Version verfügbar:\n" + new) if new else "✓ Du hast die neueste Version."
+    except Exception as ex:  # noqa: BLE001
+        msg = f"Update-Prüfung fehlgeschlagen: {ex}"
+    return redirect(url_for("index", tab="settings", msg=msg) + "#version")
+
+
+def _do_update(c, d):
+    import subprocess
+    print("⬇ Hole neue Version …")
+    print(_git("pull", "--ff-only", timeout=180) or "ok")
+    print("📦 Aktualisiere Pakete …")
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", "requirements.txt"],
+                   cwd=APP_DIR, check=True)
+    if os.environ.get("INVOCATION_ID"):  # läuft als systemd-Dienst → Neustart automatisch
+        print("🔄 Starte neu – Seite in ca. 15 Sekunden neu laden.")
+        threading.Timer(2, lambda: os._exit(0)).start()
+    else:
+        print("✅ Aktualisiert. Bitte die App neu starten (Strg+C, dann python app.py).")
+
+
+@app.post("/update/install")
+def update_install():
+    if not version_info():
+        return redirect(url_for("index", tab="settings", msg="Updates per Knopf gehen nur bei Installation über GitHub."))
+    ok = start_job("Update", _do_update)
+    return go("start" if ok else "settings", msg=None if ok else "Es läuft gerade ein anderer Job.")
+
+
 @app.post("/settings")
 def settings():
     c, f = cfg(), request.form
@@ -508,7 +564,8 @@ def index():
     resp = app.make_response(render_template_string(
         PAGE, c=c, tab=tab, msg=request.args.get("msg"), tn=tn, topic=C.topic(c, tn),
         groups=groups, counts=counts, report=learn.report(d, None if tn in (None, "*") else tn),
-        job=JOB["name"], port=PORT, now=time.strftime("%H:%M"), has_secret=up.client_secret_path(wd).exists(),
+        job=JOB["name"], port=PORT, now=time.strftime("%H:%M"),
+        version=version_info() if tab == "settings" else None, has_secret=up.client_secret_path(wd).exists(),
         orphans=[o for o in c["outputs"] if not o.get("topic")]))
     if request.args.get("t"):
         resp.set_cookie("topic", request.args["t"], max_age=3600 * 24 * 365)
@@ -540,7 +597,7 @@ table{width:100%;border-collapse:collapse}td{padding:8px 4px;border-top:1px soli
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
 .stats div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}.stats b{font-size:26px;display:block}
 pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto;max-height:420px;white-space:pre-wrap;font-size:13px}
-.msg{padding:10px 14px;border-radius:8px;background:var(--card);border-left:4px solid var(--acc);margin-bottom:16px}
+.msg{white-space:pre-line;padding:10px 14px;border-radius:8px;background:var(--card);border-left:4px solid var(--acc);margin-bottom:16px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
 .grid video{width:100%;aspect-ratio:9/16;background:#000;border-radius:8px}
 .inline{display:inline}.tbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
@@ -715,6 +772,11 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 <label>ntfy-Kanal (geheim halten)<br><input type="text" name="ntfy_topic" value="{{c.notify.ntfy_topic}}" placeholder="z. B. shorts-{{range(100000,999999)|random}}"></label>
 <label>Adresse der App fürs Handy<br><input type="text" name="app_url" value="{{c.notify.app_url}}" placeholder="http://192.168.x.x:{{port}}"></label>
 <div><br><button>Speichern</button></div></form></div>
+<div class="card" id="version"><h2>🔄 Version & Updates</h2>
+{% if version %}<p class="mut">Installiert: <b>{{version.rev}}</b> vom {{version.date}} – „{{version.subject}}“</p>
+<form class="row" method="post"><button formaction="/update/check" class="sec">Nach Updates suchen</button>
+<button formaction="/update/install" onclick="return confirm('Update installieren? Die App startet dabei kurz neu.')" {{'disabled' if job}}>Update installieren</button></form>
+{% else %}<p class="mut">Diese Installation stammt aus einer ZIP-Datei. Für Updates per Knopf einmalig auf GitHub umstellen (siehe CLOUD.md).</p>{% endif %}</div>
 {% endif %}
 </main><script>var on=document.querySelector('nav a.on');if(on)on.scrollIntoView({inline:'center',block:'nearest'});</script></body></html>"""
 
