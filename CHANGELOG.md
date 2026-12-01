@@ -1,5 +1,15 @@
 # Neuerungen
 
+## 2.0.0
+- 🎨 Animierte Shorts: Themen können jetzt eigene, neu erzählte englische Shorts erstellen – ohne fremde Videos herunterzuladen
+  - Ideen: erfolgreiche YouTube-Videos zu Suchbegriffen/Kanälen über die offizielle YouTube-API (nur Titel/Beschreibung)
+  - Fakten: Wikipedia · Skript: lokale KI (Ollama) in eigenen Worten · Stimme: Piper · Bilder: Pexels oder Farbverlauf
+  - Beschreibung nennt Inspiration, Faktenquellen und Stock-Material automatisch
+- Pro Thema wählbar: „Animierte Shorts“ oder „Clips aus freien Videos“
+- Einstellungen → Animierte Shorts: Pexels-Schlüssel, KI-Modell, Stimme, Länge, Knopf „KI-Werkzeuge installieren“
+- Diagnose prüft KI, Stimme, Pexels, YouTube-API und Wikipedia
+- Cookies-Hinweise entfernt (nicht empfohlen)
+
 ## 1.9.0
 - Neue Videoquellen, die Herunterladen ausdrücklich erlauben: Internet Archive, Wikimedia Commons, NASA
 - Die Suchbegriffe eines Themas suchen jetzt dort (pro Thema wählbar); nur CC BY, CC BY-SA, CC0, Public Domain

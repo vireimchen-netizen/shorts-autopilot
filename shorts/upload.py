@@ -47,10 +47,21 @@ def youtube_channel_title(yt):
 
 
 def describe(clip, hashtags):
-    hashtags = hashtags or []
-    credit = (f"\n\nQuelle: „{clip['src_title']}“ von {clip['src_channel']}\n{clip['src_url']}\n"
-              f"Lizenz: {clip['src_license']}") if clip["src_license"] != "own" else ""
-    return f"{clip['title']}\n\n{' '.join(hashtags)}{credit}"
+    tags = list(hashtags or [])
+    for h in (clip.get("hashtags") or "").split():  # Hashtags der KI ergänzen (ohne Doppelte)
+        if h.lower() not in {t.lower() for t in tags}:
+            tags.append(h)
+    lic = clip.get("src_license") or "own"
+    if lic.startswith("Eigener Inhalt"):
+        parts = [p.strip() for p in lic.split("|")[1:]]
+        credit = (f"\n\nInspired by: „{clip['src_title']}“ ({clip['src_channel']})\n{clip['src_url']}"
+                  + "".join(f"\n{p.replace('Fakten', 'Facts').replace('Stock-Videos', 'Stock footage')}" for p in parts))
+    elif lic != "own":
+        credit = (f"\n\nQuelle: „{clip['src_title']}“ von {clip['src_channel']}\n{clip['src_url']}\n"
+                  f"Lizenz: {lic}")
+    else:
+        credit = ""
+    return f"{clip['title']}\n\n{' '.join(tags[:15])}{credit}"
 
 
 def upload_youtube(yt, clip, privacy, hashtags):

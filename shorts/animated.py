@@ -1,0 +1,332 @@
+"""Animierte Shorts (Version 2.0): eigene, neu erzählte Kurzvideos – ohne fremde Videos herunterzuladen.
+
+Ablauf je Short:
+  1. Ideen finden   – erfolgreiche YouTube-Videos zu den Suchbegriffen/Kanälen (offizielle YouTube Data API:
+                      nur Titel, Beschreibung, Aufrufe – kein Download, kein Transkript)
+  2. Recherche      – Fakten aus Wikipedia (CC BY-SA)
+  3. Skript         – lokale KI (Ollama) schreibt ein EIGENES englisches Skript (eigene Worte, nur belegte Fakten)
+  4. Stimme         – Piper TTS (lokal)
+  5. Bilder         – Stock-Videos von Pexels (kostenlos nutzbar) oder animierter Farbverlauf
+  6. Schnitt        – 9:16, Wort-für-Wort-Untertitel, Hook-Text, Fortschrittsbalken
+"""
+import json
+import random
+import re
+import subprocess
+import sys
+import time
+import wave
+from pathlib import Path
+
+import numpy as np
+import requests
+
+from . import config as C
+
+UA = {"User-Agent": "ShortsAutopilot/2.0 (self-hosted video tool)"}
+OLLAMA = "http://127.0.0.1:11434"
+VOICES = {
+    "en_US-ryan-high": "Ryan (US, männlich)",
+    "en_US-lessac-medium": "Lessac (US, weiblich)",
+    "en_US-amy-medium": "Amy (US, weiblich)",
+    "en_GB-alan-medium": "Alan (UK, männlich)",
+}
+VOICE_URL = "https://huggingface.co/rhasspy/piper-voices/resolve/main/{lang}/{loc}/{name}/{q}/{voice}.onnx"
+W, H, FPS = 1080, 1920, 30
+
+
+def settings(cfg):
+    a = cfg.get("animated") or {}
+    return {"pexels_key": a.get("pexels_key", ""), "model": a.get("model", "qwen2.5:7b"),
+            "voice": a.get("voice", "en_US-ryan-high"), "words": int(a.get("words", 120)),
+            "per_run": int(a.get("per_run", 2))}
+
+
+# ---------------------------------------------------------------- 1. Ideen (YouTube Data API)
+def _yt(cfg):
+    from . import upload as up
+    for o in cfg["outputs"]:
+        if o["type"] == "youtube" and up.token_path(C.work_dir(cfg), o["name"]).exists():
+            return up.youtube_client(C.work_dir(cfg), o["name"], interactive=False)
+    raise RuntimeError("Für die Ideensuche wird ein verbundener YouTube-Ausgang gebraucht (Ausgänge → YouTube).")
+
+
+def find_ideas(cfg, db, t, limit=6):
+    """Beliebte Videos zu Suchbegriffen und aus Kanälen – nur Metadaten über die offizielle API."""
+    yt = _yt(cfg)
+    inp, name = t["inputs"], t["name"]
+    ids = []
+    after = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 45 * 86400))
+    queries = list(inp["search_queries"])
+    random.shuffle(queries)
+    for q in queries[:2]:  # Suche kostet 100 Kontingent-Einheiten → max. 2 pro Lauf
+        r = yt.search().list(part="id", q=q, type="video", order="viewCount", publishedAfter=after,
+                             relevanceLanguage="en", maxResults=10).execute()
+        ids += [i["id"]["videoId"] for i in r.get("items", []) if i.get("id", {}).get("videoId")]
+    for ch in inp["channels"]:
+        handle = re.search(r"youtube\.com/(@[\w.-]+)", ch["url"])
+        cid = re.search(r"youtube\.com/channel/(UC[\w-]+)", ch["url"])
+        kw = {"forHandle": handle.group(1)} if handle else {"id": cid.group(1)} if cid else None
+        if not kw:
+            continue
+        r = yt.channels().list(part="contentDetails", **kw).execute()
+        items = r.get("items") or []
+        if not items:
+            print(f"  ✗ Kanal nicht gefunden: {ch['url']}")
+            continue
+        pl = items[0]["contentDetails"]["relatedPlaylists"]["uploads"]
+        r = yt.playlistItems().list(part="contentDetails", playlistId=pl, maxResults=15).execute()
+        ids += [i["contentDetails"]["videoId"] for i in r.get("items", [])]
+    ids = [i for i in dict.fromkeys(ids) if not db.source_done(i, name) and not db.recently_failed(i)]
+    if not ids:
+        return []
+    ideas = []
+    for k in range(0, len(ids), 50):
+        r = yt.videos().list(part="snippet,statistics", id=",".join(ids[k:k + 50])).execute()
+        for v in r.get("items", []):
+            sn, st = v["snippet"], v.get("statistics", {})
+            ideas.append({"id": v["id"], "title": sn.get("title", ""), "channel": sn.get("channelTitle", ""),
+                          "description": (sn.get("description") or "")[:1500], "tags": sn.get("tags", [])[:15],
+                          "views": int(st.get("viewCount", 0)), "url": f"https://www.youtube.com/watch?v={v['id']}"})
+    ideas.sort(key=lambda i: -i["views"])
+    return ideas[:limit]
+
+
+# ---------------------------------------------------------------- 2. Recherche (Wikipedia)
+def research(idea, n=2):
+    q = re.sub(r"[#|!?:\"“”]+", " ", idea["title"])
+    q = re.sub(r"\s+", " ", q).strip()[:120]
+    r = requests.get("https://en.wikipedia.org/w/api.php", headers=UA, timeout=30, params={
+        "action": "query", "format": "json", "generator": "search", "gsrsearch": q, "gsrlimit": n,
+        "prop": "extracts", "exintro": 1, "explaintext": 1, "exchars": 1800})
+    r.raise_for_status()
+    pages = sorted((r.json().get("query", {}).get("pages") or {}).values(), key=lambda p: p.get("index", 99))
+    return [{"title": p["title"], "text": p.get("extract", ""),
+             "url": "https://en.wikipedia.org/wiki/" + p["title"].replace(" ", "_")} for p in pages if p.get("extract")]
+
+
+# ---------------------------------------------------------------- 3. Skript (Ollama)
+PROMPT = """You write scripts for viral YouTube Shorts about {topic}.
+
+TRENDING VIDEO (use ONLY as inspiration for the subject – do NOT copy its wording, structure or claims):
+Title: {title}
+Description: {desc}
+
+FACTS YOU MAY USE (from Wikipedia):
+{facts}
+
+Write a completely ORIGINAL script in your own words:
+- {words} words (about 40 seconds spoken), simple spoken English, short sentences
+- first sentence = hook, max 12 words, creates curiosity (question or surprising statement)
+- only use facts from the FACTS section or common knowledge; never invent numbers, dates, quotes or names
+- end with a short punchline or question to the viewer
+- no emojis, no hashtags, no stage directions inside the script
+
+Answer ONLY as JSON:
+{{"title": "catchy YouTube title, max 70 chars",
+  "hook": "on-screen hook text, max 6 words",
+  "script": "the full voice-over text",
+  "visuals": ["5 to 8 short English stock-footage search terms that match the script in order"],
+  "hashtags": ["#shorts", "3 to 5 more relevant hashtags"]}}"""
+
+
+def write_script(cfg, idea, facts, topic_name):
+    s = settings(cfg)
+    fact_txt = "\n\n".join(f"[{f['title']}] {f['text']}" for f in facts) or "(no extra facts – stay general)"
+    prompt = PROMPT.format(topic=topic_name, title=idea["title"], desc=idea["description"][:800],
+                           facts=fact_txt[:3500], words=s["words"])
+    r = requests.post(f"{OLLAMA}/api/generate", timeout=900, json={
+        "model": s["model"], "prompt": prompt, "stream": False, "format": "json",
+        "options": {"temperature": 0.7, "num_ctx": 4096}})
+    if r.status_code == 404:
+        raise RuntimeError(f"KI-Modell „{s['model']}“ fehlt – Einstellungen → „KI-Werkzeuge installieren“.")
+    r.raise_for_status()
+    j = json.loads(r.json()["response"])
+    script = re.sub(r"\s+", " ", str(j.get("script", ""))).strip()
+    if len(script.split()) < 40:
+        raise RuntimeError("Die KI hat kein brauchbares Skript geliefert.")
+    vis = [str(v) for v in (j.get("visuals") or []) if str(v).strip()][:8] or [topic_name]
+    tags = [h if str(h).startswith("#") else "#" + str(h) for h in (j.get("hashtags") or ["#shorts"])][:6]
+    return {"title": str(j.get("title") or idea["title"])[:95], "hook": str(j.get("hook") or "")[:60],
+            "script": script, "visuals": vis, "hashtags": tags}
+
+
+# ---------------------------------------------------------------- 4. Stimme (Piper)
+def voice_path(cfg, voice=None):
+    return C.work_dir(cfg) / "voices" / f"{voice or settings(cfg)['voice']}.onnx"
+
+
+def voice_url(voice):
+    loc, name, q = voice.split("-")
+    return VOICE_URL.format(lang=loc.split("_")[0], loc=loc, name=name, q=q, voice=voice)
+
+
+def tts(cfg, text, out: Path):
+    vp = voice_path(cfg)
+    if not vp.exists():
+        raise RuntimeError("Stimme fehlt – Einstellungen → „KI-Werkzeuge installieren“.")
+    from piper import PiperVoice
+    v = PiperVoice.load(str(vp))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(out), "wb") as wf:
+        if hasattr(v, "synthesize_wav"):   # piper-tts ≥ 1.3
+            v.synthesize_wav(text, wf)
+        else:                               # piper-tts 1.2
+            v.synthesize(text, wf)
+    return out
+
+
+def audio_seconds(path):
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                       capture_output=True, text=True)
+    return float(r.stdout.strip() or 0)
+
+
+# ---------------------------------------------------------------- 5. Bilder (Pexels)
+def pexels_clip(cfg, query, used):
+    key = settings(cfg)["pexels_key"]
+    if not key:
+        return None
+    r = requests.get("https://api.pexels.com/videos/search", headers={"Authorization": key, **UA}, timeout=30,
+                     params={"query": query, "orientation": "portrait", "size": "medium", "per_page": 8})
+    if r.status_code in (401, 403):
+        raise RuntimeError("Pexels-Schlüssel ungültig (Einstellungen → Animierte Shorts).")
+    r.raise_for_status()
+    for v in r.json().get("videos", []):
+        if v["id"] in used:
+            continue
+        files = [f for f in v.get("video_files", []) if f.get("file_type") == "video/mp4"
+                 and (f.get("height") or 0) >= 960 and (f.get("height") or 0) > (f.get("width") or 0)]
+        if not files:
+            continue
+        f = sorted(files, key=lambda f: abs((f.get("height") or 0) - 1920))[0]
+        dst = C.work_dir(cfg) / "broll" / f"pexels_{v['id']}.mp4"
+        if not dst.exists():
+            from .providers import download_file
+            download_file(f["link"], dst, max_bytes=300 * 1024 ** 2)
+        used.add(v["id"])
+        return dst
+    return None
+
+
+PALETTES = [("0x0f172a", "0x7c3aed"), ("0x111827", "0x0ea5e9"), ("0x1e1b4b", "0xdb2777"), ("0x052e16", "0x16a34a")]
+
+
+# ---------------------------------------------------------------- 6. Schnitt
+def render(cfg, script, words, audio: Path, broll, out: Path, hook=None):
+    from .render import _ass
+    dur = audio_seconds(audio)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_name(out.stem + ".tmp.mp4")
+    ass = out.with_suffix(".ass")
+    _ass(words, 0, dur, ass, cfg["clips"].get("subtitle_style", "bold"),
+         hook if cfg["clips"].get("hook_overlay", True) else None, cfg["clips"].get("hook_seconds", 3))
+    ass_arg = str(ass).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
+    inputs, chains = [], []
+    if broll:
+        seg = dur / len(broll)
+        for i, b in enumerate(broll):
+            inputs += ["-stream_loop", "-1", "-t", f"{seg + 0.05:.3f}", "-i", str(b)]
+            chains.append(f"[{i}:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,"
+                          f"fps={FPS},trim=duration={seg:.3f},setpts=PTS-STARTPTS,"
+                          f"eq=brightness=-0.06:saturation=1.1[v{i}]")
+        chains.append("".join(f"[v{i}]" for i in range(len(broll))) + f"concat=n={len(broll)}:v=1:a=0[bg]")
+        n_in = len(broll)
+    else:
+        c0, c1 = random.choice(PALETTES)
+        inputs += ["-f", "lavfi", "-t", f"{dur:.3f}", "-i",
+                   f"gradients=s={W}x{H}:c0={c0}:c1={c1}:speed=0.008:r={FPS}"]
+        chains.append("[0:v]setsar=1[bg]")
+        n_in = 1
+    chains.append(f"[bg]ass='{ass_arg}',drawbox=x=0:y=ih-14:w=iw*t/{dur:.3f}:h=14:color=white@0.85:t=fill[v]")
+    cmd = ["ffmpeg", "-y", "-v", "error", *inputs, "-i", str(audio), "-filter_complex", ";".join(chains),
+           "-map", "[v]", "-map", f"{n_in}:a", "-t", f"{dur:.3f}", "-c:v", "libx264", "-preset", "veryfast",
+           "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(tmp)]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    ass.unlink(missing_ok=True)
+    if r.returncode != 0:
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError("Rendern fehlgeschlagen: " + r.stderr.strip()[-300:])
+    tmp.replace(out)
+    return out, dur
+
+
+# ---------------------------------------------------------------- Gesamtablauf
+def make_short(cfg, db, t, idea):
+    from . import highlights
+    name, wd = t["name"], C.work_dir(cfg)
+    print(f"💡 Idee: „{idea['title'][:80]}“ ({idea['views']:,} Aufrufe, {idea['channel']})")
+    facts = []
+    try:
+        facts = research(idea)
+        print("  📚 Fakten: " + (", ".join(f["title"] for f in facts) or "– keine passenden Artikel"))
+    except Exception as ex:  # noqa: BLE001
+        print(f"  (Wikipedia nicht erreichbar: {str(ex)[:80]})")
+    print("  ✍ KI schreibt eigenes Skript …")
+    sc = write_script(cfg, idea, facts, name)
+    print(f"  „{sc['title']}“ – {len(sc['script'].split())} Wörter")
+    work = wd / "animated" / idea["id"]
+    audio = tts(cfg, sc["script"], work / "voice.wav")
+    words, _ = highlights.transcribe(audio, "base")  # Wort-Zeitstempel für die Untertitel
+    dur = audio_seconds(audio)
+    print(f"  🎙 Sprachaufnahme: {dur:.0f} s")
+    broll, used = [], set()
+    n_clips = max(3, min(10, round(dur / 5)))
+    for q in (sc["visuals"] * 3)[:n_clips * 2]:
+        if len(broll) >= n_clips:
+            break
+        try:
+            c = pexels_clip(cfg, q, used)
+            if c:
+                broll.append(c)
+        except RuntimeError:
+            raise
+        except Exception as ex:  # noqa: BLE001
+            print(f"  (Pexels „{q}“: {str(ex)[:60]})")
+    print(f"  🎞 Bilder: {len(broll)} Stock-Clips" if broll else "  🎞 Bilder: animierter Farbverlauf (kein Pexels-Schlüssel)")
+    out = wd / "clips" / re.sub(r"[^\w-]+", "_", name) / f"anim_{idea['id']}.mp4"
+    render(cfg, sc["script"], words, audio, broll, out, sc["hook"])
+    feats = highlights._features(sc["script"], dur, np.ones(4), np.ones(4), "en")
+    lic = "Eigener Inhalt (KI-Skript)"
+    if facts:
+        lic += " | Fakten: Wikipedia (CC BY-SA): " + ", ".join(f["title"] for f in facts)
+    if broll:
+        lic += " | Stock-Videos: Pexels"
+    db.add_source({"id": idea["id"], "title": idea["title"], "channel": idea["channel"],
+                   "webpage_url": idea["url"], "view_count": idea["views"]}, lic, None)
+    db.add_clip(idea["id"], out, {"start": 0, "end": dur, "title": sc["title"], "text": sc["script"],
+                                   "score": 5 + min(idea["views"], 5_000_000) / 1_000_000, "features": feats,
+                                   "hook": sc["hook"]}, name)
+    db.exec("UPDATE clips SET hashtags=? WHERE path=?", (" ".join(sc["hashtags"]), str(out)))
+    for f in work.glob("*"):
+        f.unlink(missing_ok=True)
+    print(f"  ✅ Short fertig ({dur:.0f} s)")
+    return 1
+
+
+def run_topic(cfg, db, t, push_err=None):
+    s = settings(cfg)
+    if not t["inputs"]["search_queries"] and not t["inputs"]["channels"]:
+        print("  Keine Suchbegriffe/Kanäle als Ideengeber eingetragen.")
+        return 0
+    print("🔎 Suche erfolgreiche Videos als Ideengeber (offizielle YouTube-API) …")
+    ideas = find_ideas(cfg, db, t)
+    if not ideas:
+        print("  Keine neuen Ideen gefunden.")
+        return 0
+    made = 0
+    for idea in ideas:
+        if made >= s["per_run"]:
+            break
+        try:
+            made += make_short(cfg, db, t, idea)
+        except Exception as ex:  # noqa: BLE001
+            db.add_failed(idea["id"], ex)
+            print(f"  ✗ {str(ex)[:200]}")
+            if cfg.get("debug"):
+                import traceback
+                print(traceback.format_exc())
+            if push_err and ("fehlt" in str(ex) or "ungültig" in str(ex) or "gebraucht" in str(ex)):
+                push_err(cfg, str(ex))
+                break
+    return made

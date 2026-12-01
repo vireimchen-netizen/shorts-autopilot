@@ -287,7 +287,7 @@ def topics_add():
     name = request.form.get("name", "").strip()[:40]
     if not name:
         return go("topics")
-    C.add_topic(c, name)
+    C.add_topic(c, name, "animated" if request.form.get("mode") == "animated" else "clips")
     for q in request.form.get("queries", "").split(","):
         if q.strip():
             C.topic(c, name)["inputs"]["search_queries"].append(q.strip())
@@ -320,6 +320,9 @@ def topics_action(name, action):
         resp = go("topics", msg=f"Thema „{name}“ gelöscht. Zugehörige Konten wurden pausiert.")
         resp.delete_cookie("topic")
         return resp
+    elif action == "mode":
+        t["mode"] = "animated" if request.form.get("mode") == "animated" else "clips"
+        C.save(c)
     elif action == "run":
         ok = start_job(f"Thema {name}", lambda c2, d2: pipeline.run_inputs(c2, d2, name))
         return go("start" if ok else "topics", name, msg=None if ok else "Es läuft gerade ein anderer Job.")
@@ -548,6 +551,39 @@ def update_install():
     return go("start" if ok else "settings", msg=None if ok else "Es läuft gerade ein anderer Job.")
 
 
+@app.post("/animated/settings")
+def animated_settings():
+    from shorts import animated
+    c, f = cfg(), request.form
+    a = c.setdefault("animated", {})
+    if f.get("pexels_key", "").strip():
+        a["pexels_key"] = f["pexels_key"].strip()
+    if f.get("pexels_clear"):
+        a["pexels_key"] = ""
+    a["model"] = re.sub(r"[^\w.:-]", "", f.get("model", a.get("model", "qwen2.5:7b")))[:40] or "qwen2.5:7b"
+    a["voice"] = f.get("voice") if f.get("voice") in animated.VOICES else a.get("voice", "en_US-ryan-high")
+    a["words"] = max(60, min(200, int(f.get("words") or 120)))
+    a["per_run"] = max(1, min(10, int(f.get("per_run") or 2)))
+    C.save(c)
+    return redirect(url_for("index", tab="settings", msg="Gespeichert.") + "#animated")
+
+
+@app.post("/ai/install")
+def ai_install():
+    def job(c, d):
+        import subprocess
+        s = c.get("animated") or {}
+        proc = subprocess.Popen(["bash", "deploy/ai_tools.sh", s.get("model", "qwen2.5:7b"),
+                                 s.get("voice", "en_US-ryan-high"), str(C.work_dir(c))], cwd=APP_DIR,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                env={**os.environ, "PY": sys.executable})
+        for line in proc.stdout:
+            print(line.rstrip())
+        proc.wait()
+    ok = start_job("KI-Werkzeuge installieren", job)
+    return go("start" if ok else "settings", msg=None if ok else "Es läuft gerade ein anderer Job.")
+
+
 @app.post("/cookies")
 def cookies_upload():
     c, file = cfg(), request.files.get("file")
@@ -705,7 +741,7 @@ def index():
             else bool(o.get("access_token") and o.get("user_id"))
     flt = "" if tn in (None, "*") else "WHERE c.topic=?"
     args = () if not flt else (tn,)
-    clips = d.q(f"""SELECT c.*, s.title AS src_title, s.local_path AS src_path,
+    clips = d.q(f"""SELECT c.*, s.title AS src_title, s.local_path AS src_path, s.license AS src_license,
                    (SELECT GROUP_CONCAT(platform, ', ') FROM uploads WHERE clip_id=c.id) AS posted
                    FROM clips c LEFT JOIN sources s ON s.video_id=c.source_id {flt}
                    ORDER BY c.score DESC, c.created_at DESC LIMIT 200""", args)
@@ -732,7 +768,7 @@ def index():
               "uploads": d.q("SELECT COUNT(*) n FROM uploads")[0]["n"],
               "open": sum(opened.values()), "views": sum(views.values())}
     resp = app.make_response(render_template_string(
-        PAGE, c=c, tab=tab, providers=providers.PROVIDERS, msg=request.args.get("msg"), tn=tn, topic=C.topic(c, tn),
+        PAGE, c=c, tab=tab, providers=providers.PROVIDERS, voices=__import__("shorts.animated", fromlist=["VOICES"]).VOICES, msg=request.args.get("msg"), tn=tn, topic=C.topic(c, tn),
         groups=groups, counts=counts, report=learn.report(d, None if tn in (None, "*") else tn),
         job=JOB["name"], port=PORT, now=time.strftime("%H:%M"),
         version=version_info() if tab == "settings" else None, app_version=read_version(),
@@ -834,10 +870,11 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 {% elif tab=='topics' %}
 <div class="card"><h2>🗂 Themen</h2><p class="mut">Jedes Thema hat eigene Eingänge (Quellen) und eigene Konten. Clips eines Themas werden nur auf die Konten dieses Themas gepostet, und die App lernt pro Thema, was ankommt.</p>
 <form class="row" method="post" action="/topics/add"><input type="text" name="name" placeholder="Neues Thema, z. B. Motivation" required maxlength="40">
+<select name="mode"><option value="animated">🎨 Animierte Shorts (KI, neu erzählt)</option><option value="clips">✂ Clips aus freien Videos schneiden</option></select>
 <input type="text" name="queries" placeholder="Suchbegriffe, durch Komma getrennt (optional)"><button>Thema anlegen</button></form></div>
 {% if orphans %}<div class="msg">⚠ Konten ohne Thema (pausiert): {{orphans|map(attribute='name')|join(', ')}} – unter „Ausgänge“ → Bearbeiten einem Thema zuordnen.</div>{% endif %}
 <div class="topics">{% for t in c.topics %}<div class="card">
-<div style="display:flex;justify-content:space-between;align-items:center"><h2>{{t.name}}</h2>
+<div style="display:flex;justify-content:space-between;align-items:center"><h2>{{t.name}} <span class="pill">{{'🎨 animiert' if t.mode=='animated' else '✂ Clips'}}</span></h2>
 <form method="post" action="/topics/{{t.name|urlencode}}/run"><button class="mini" {{'disabled' if job}} title="Nur dieses Thema verarbeiten">▶ Clips erstellen</button></form></div>
 <div class="kv"><div><span class="mut">Eingänge</span><b>{{t.n_inputs}}</b></div><div><span class="mut">Clips</span><b>{{t.clips}}</b></div>
 <div><span class="mut">Offen</span><b>{{t.open}}</b></div><div><span class="mut">Views</span><b>{{"{:,}".format(t.views).replace(",",".")}}</b></div></div>
@@ -848,7 +885,10 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 <a href="/?tab=outputs&t={{t.name|urlencode}}"><button class="mini sec">Konten</button></a>
 <a href="/?tab=clips&t={{t.name|urlencode}}"><button class="mini sec">Vorschläge{% if t.open %} ({{t.open}}){% endif %}</button></a>
 <a href="/?tab=stats&t={{t.name|urlencode}}"><button class="mini sec">Auswertung</button></a></div>
-<details style="margin-top:10px"><summary>Umbenennen / löschen</summary><form class="row" method="post" action="/topics/{{t.name|urlencode}}/rename" style="margin-top:8px">
+<details style="margin-top:10px"><summary>Art · umbenennen · löschen</summary>
+<form class="row" method="post" action="/topics/{{t.name|urlencode}}/mode" style="margin-top:8px"><select name="mode" onchange="this.form.submit()">
+<option value="animated" {{'selected' if t.mode=='animated'}}>🎨 Animierte Shorts (KI, neu erzählt)</option>
+<option value="clips" {{'selected' if t.mode!='animated'}}>✂ Clips aus freien Videos schneiden</option></select></form><form class="row" method="post" action="/topics/{{t.name|urlencode}}/rename" style="margin-top:8px">
 <input type="text" name="new" value="{{t.name}}" maxlength="40"><button class="mini sec">Umbenennen</button></form>
 <form method="post" action="/topics/{{t.name|urlencode}}/delete" onsubmit="return confirm('Thema {{t.name}} löschen? Eingänge gehen verloren, Konten werden pausiert.')" style="margin-top:8px"><button class="mini sec">Thema löschen</button></form></details>
 </div>{% else %}<p class="mut">Noch keine Themen – oben das erste anlegen.</p>{% endfor %}</div>
@@ -858,20 +898,24 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 
 {% elif tab=='inputs' %}
 <h2 style="margin:0 0 12px">Eingänge für „{{topic.name}}“</h2>
+{% if topic.mode=='animated' %}<div class="msg">🎨 <b>Animierte Shorts:</b> Suchbegriffe und Kanäle dienen nur als <b>Ideengeber</b>. Die App findet darüber
+erfolgreiche YouTube-Videos (offizielle Schnittstelle, kein Download), recherchiert die Fakten in Wikipedia und lässt die KI ein
+<b>eigenes englisches Skript</b> schreiben. Jeder YouTube-Kanal ist hier erlaubt.</div>{% endif %}
 <div class="card"><h2>🔎 Suchbegriffe</h2><p class="mut">Sucht passende Videos in Quellen, die Herunterladen und Bearbeiten erlauben – nur mit freier Lizenz
 (CC BY, CC BY-SA, Public Domain). Englische Begriffe finden deutlich mehr.</p>
-<form method="post" action="/inputs/providers" class="provs"><span class="mut">Suchen in:</span>
+{% if topic.mode!='animated' %}<form method="post" action="/inputs/providers" class="provs"><span class="mut">Suchen in:</span>
 {% for key, label in providers.items() %}<label><input type="checkbox" name="p" value="{{key}}" {{'checked' if key in topic.inputs.providers}} onchange="this.form.submit()"> {{label}}</label>{% endfor %}
-<label title="YouTube sperrt Downloads von Cloud-Servern meist"><input type="checkbox" name="p" value="youtube" {{'checked' if 'youtube' in topic.inputs.providers}} onchange="this.form.submit()"> YouTube <span class="mut">(vom Server meist gesperrt)</span></label></form>
+<label title="YouTube sperrt Downloads von Cloud-Servern meist"><input type="checkbox" name="p" value="youtube" {{'checked' if 'youtube' in topic.inputs.providers}} onchange="this.form.submit()"> YouTube <span class="mut">(vom Server meist gesperrt)</span></label></form>{% endif %}
 <table>{% for q in topic.inputs.search_queries %}<tr><td>{{q}}</td><td align=right><form class="inline" method="post" action="/inputs/del/query/{{loop.index0}}"><button class="mini sec">Entfernen</button></form></td></tr>{% endfor %}</table><br>
 <form class="row" method="post" action="/inputs/add"><input type="hidden" name="kind" value="query"><input type="text" name="query" placeholder="z. B. robotics lecture"><button>Hinzufügen</button></form></div>
 
-<div class="card"><h2>📺 Kanäle</h2><p class="mut">Nimmt automatisch die beliebtesten Videos eines Kanals. „Eigen/lizenziert“ nur für Kanäle, an deren Videos du die Rechte hast (dein Kanal, Clip-Programm, schriftliche Erlaubnis).</p>
-<table>{% for ch in topic.inputs.channels %}<tr><td>{{ch.url}}</td><td><span class="pill {{'ok' if ch.license=='own'}}">{{'eigen/lizenziert' if ch.license=='own' else 'nur CC'}}</span></td><td class="mut">{{ch.max_videos}} Videos/Lauf</td>
+<div class="card"><h2>📺 Kanäle</h2><p class="mut">{% if topic.mode=='animated' %}Die neuesten, erfolgreichsten Videos dieser Kanäle werden als Ideen genutzt (nur Titel &amp; Beschreibung).{% else %}Nimmt automatisch die beliebtesten Videos eines Kanals. „Eigen/lizenziert“ nur für Kanäle, an deren Videos du die Rechte hast (dein Kanal, Clip-Programm, schriftliche Erlaubnis).{% endif %}</p>
+<table>{% for ch in topic.inputs.channels %}<tr><td>{{ch.url}}</td>{% if topic.mode!='animated' %}<td><span class="pill {{'ok' if ch.license=='own'}}">{{'eigen/lizenziert' if ch.license=='own' else 'nur CC'}}</span></td><td class="mut">{{ch.max_videos}} Videos/Lauf</td>{% endif %}
 <td align=right><form class="inline" method="post" action="/inputs/del/channel/{{loop.index0}}"><button class="mini sec">Entfernen</button></form></td></tr>{% endfor %}</table><br>
 <form class="row" method="post" action="/inputs/add"><input type="hidden" name="kind" value="channel"><input type="text" name="url" placeholder="https://www.youtube.com/@kanalname">
-<select name="license"><option value="cc">nur Creative Commons</option><option value="own">eigen/lizenziert</option></select>
-<input type="number" name="max_videos" value="2" min="1" max="20" style="width:80px" title="Videos pro Lauf"><button>Hinzufügen</button></form></div>
+{% if topic.mode!='animated' %}<select name="license"><option value="cc">nur Creative Commons</option><option value="own">eigen/lizenziert</option></select>
+<input type="number" name="max_videos" value="2" min="1" max="20" style="width:80px" title="Videos pro Lauf">{% endif %}<button>Hinzufügen</button></form></div>
+{% if topic.mode!='animated' %}
 
 <div class="card"><h2>🎞 Einzelne Videos</h2><p class="mut">Eigene Videodatei, ein Link auf <b>archive.org</b> oder <b>Wikimedia Commons</b> (Lizenz wird geprüft)
 oder ein direkter Datei-Link (nur „eigen/lizenziert“). Wird beim nächsten Lauf einmal verarbeitet.</p>
@@ -880,7 +924,7 @@ oder ein direkter Datei-Link (nur „eigen/lizenziert“). Wird beim nächsten L
 <td align=right><form class="inline" method="post" action="/inputs/del/video/{{loop.index0}}"><button class="mini sec">Entfernen</button></form></td></tr>{% endfor %}</table><br>
 <form class="row" method="post" action="/inputs/add"><input type="hidden" name="kind" value="video"><input type="text" name="url" placeholder="https://archive.org/details/… oder Datei-Link">
 <select name="license"><option value="cc">nur Creative Commons</option><option value="own">eigen/lizenziert</option></select><button>Link hinzufügen</button></form><br>
-<form class="row" method="post" action="/inputs/add" enctype="multipart/form-data"><input type="hidden" name="kind" value="video"><input type="file" name="file" accept="video/*"><button class="sec">Eigene Datei hochladen</button></form></div>
+<form class="row" method="post" action="/inputs/add" enctype="multipart/form-data"><input type="hidden" name="kind" value="video"><input type="file" name="file" accept="video/*"><button class="sec">Eigene Datei hochladen</button></form></div>{% endif %}
 
 {% elif tab=='outputs' %}
 <div class="card"><h2>{{'Alle Konten' if tn=='*' else 'Konten für „'~tn~'“'}}</h2><p class="mut">Jedes Konto bekommt die freigegebenen Clips seines Themas (beste zuerst).</p>
@@ -937,6 +981,7 @@ oder ein direkter Datei-Link (nur „eigen/lizenziert“). Wird beim nächsten L
 <div><label class="mut">Länge</label><div class="len">{{'%.0f'|format(k.end-k.start)}} s</div></div></div>
 <p class="mut" style="margin:6px 0 0">Zeiten beziehen sich aufs Originalvideo. Änderungen werden beim Freigeben automatisch übernommen – oder vorher mit „Neu schneiden“ ansehen.</p>
 <button name="action" value="recut" class="mini sec" style="margin-top:8px">✂ Neu schneiden & ansehen</button>
+{% elif (k.src_license or '').startswith('Eigener Inhalt') %}<p class="mut">🎨 Animierter Short – das Skript steht oben. Titel ist änderbar; passt der Inhalt nicht, einfach ablehnen.</p>
 {% else %}<p class="mut">Das Originalvideo wurde schon aufgeräumt – Anfang/Ende lassen sich nicht mehr ändern.</p>{% endif %}
 </details>
 <div class="btns"><button name="action" value="approve" class="okb">✓ Freigeben</button>
@@ -1000,15 +1045,24 @@ oder ein direkter Datei-Link (nur „eigen/lizenziert“). Wird beim nächsten L
 <div class="card"><h2>🩺 Diagnose</h2><p class="mut">Prüft Server, Werkzeuge, YouTube-Zugriff, Konten und Einstellungen. Das Ergebnis erscheint
 unter „Start“ – dort mit „📋 Kopieren“ übernehmen und an Claude schicken. Enthält keine Passwörter oder Zugangsschlüssel.</p>
 <form method="post" action="/run/diag"><button {{'disabled' if job}}>Diagnose starten</button></form></div>
-<div class="card" id="cookies"><h2>🍪 YouTube-Downloads (Cookies)</h2>
-<p class="mut">Nur nötig, wenn YouTube den Server blockiert („YouTube blockiert den Download“). Nimm dafür ein
-<b>Zweit-Google-Konto</b>, nicht dein Hauptkonto: In Chrome/Edge die Erweiterung „Get cookies.txt LOCALLY“ installieren,
-mit dem Zweitkonto auf youtube.com einloggen, Erweiterung öffnen → „Export“ → Datei hier hochladen.</p>
-<p>Status: {% if has_cookies %}<span class="pill ok">Cookies vorhanden</span>{% else %}<span class="pill">keine Cookies</span>{% endif %}
-{% if n_failed %} · <span class="pill warn">{{n_failed}} Video(s) wegen Download-Fehler 7 Tage pausiert</span>{% endif %}</p>
-<form class="row" method="post" action="/cookies" enctype="multipart/form-data"><input type="file" name="file" accept=".txt"><button class="sec">Cookies hochladen</button></form>
+<div class="card" id="animated"><h2>🎨 Animierte Shorts</h2>
+<p class="mut">Einmalig <b>KI-Werkzeuge installieren</b> (lokale KI + Stimme, ca. 5 GB, 5–15 Min.). Für echte Videobilder einen kostenlosen
+<a href="https://www.pexels.com/api/" target="_blank">Pexels-API-Schlüssel</a> holen (Konto anlegen → „Your API Key“) – ohne Schlüssel gibt es animierte Farbverläufe.</p>
+<form method="post" action="/animated/settings" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
+<label>Pexels-API-Schlüssel {% if c.animated.pexels_key %}<span class="pill ok">gespeichert</span>{% endif %}<br><input type="password" name="pexels_key" placeholder="{{'leer lassen = behalten' if c.animated.pexels_key else 'Schlüssel einfügen'}}"></label>
+<label>KI-Modell<br><select name="model">{% for m,l in [('qwen2.5:7b','qwen2.5:7b – gut (Standard)'),('llama3.1:8b','llama3.1:8b – gut'),('qwen2.5:3b','qwen2.5:3b – schneller, einfacher')] %}<option value="{{m}}" {{'selected' if c.animated.model==m}}>{{l}}</option>{% endfor %}</select></label>
+<label>Stimme<br><select name="voice">{% for v,l in voices.items() %}<option value="{{v}}" {{'selected' if c.animated.voice==v}}>{{l}}</option>{% endfor %}</select></label>
+<label>Wörter pro Short (≈ Länge)<br><input type="number" name="words" value="{{c.animated.words}}" min="60" max="200"></label>
+<label>Shorts pro Lauf & Thema<br><input type="number" name="per_run" value="{{c.animated.per_run}}" min="1" max="10"></label>
+<div><br><button>Speichern</button></div></form>
+<div class="btns">{% if c.animated.pexels_key %}<form method="post" action="/animated/settings"><input type="hidden" name="pexels_clear" value="1"><input type="hidden" name="model" value="{{c.animated.model}}"><input type="hidden" name="voice" value="{{c.animated.voice}}"><input type="hidden" name="words" value="{{c.animated.words}}"><input type="hidden" name="per_run" value="{{c.animated.per_run}}"><button class="mini sec">Pexels-Schlüssel löschen</button></form>{% endif %}
+<form method="post" action="/ai/install"><button class="mini" {{'disabled' if job}}>⬇ KI-Werkzeuge installieren / aktualisieren</button></form></div>
+<p class="mut" style="margin-top:8px">Nach Modell- oder Stimmwechsel erneut „installieren“ tippen.</p></div>
+{% if has_cookies or n_failed %}<div class="card" id="cookies"><h2>🍪 YouTube-Downloads</h2>
+<p>{% if has_cookies %}<span class="pill warn">Cookies hinterlegt – nicht empfohlen</span>{% endif %}
+{% if n_failed %} <span class="pill warn">{{n_failed}} Video(s) wegen Download-Fehler 7 Tage pausiert</span>{% endif %}</p>
 <div class="btns">{% if has_cookies %}<form method="post" action="/cookies/delete"><button class="mini sec">Cookies löschen</button></form>{% endif %}
-{% if n_failed %}<form method="post" action="/failed/clear"><button class="mini sec">Pausierte Videos erneut versuchen</button></form>{% endif %}</div></div>
+{% if n_failed %}<form method="post" action="/failed/clear"><button class="mini sec">Pausierte Videos erneut versuchen</button></form>{% endif %}</div></div>{% endif %}
 <div class="card"><h2>🧹 Jetzt aufräumen</h2><p class="mut">Läuft sonst jede Nacht um 3:30 Uhr automatisch. Statistiken bleiben immer erhalten.</p>
 <form method="post" action="/run/cleanup"><button class="sec" {{'disabled' if job}}>Aufräumen starten</button></form></div>
 <div class="card" id="version"><h2>🔄 Version & Updates</h2>

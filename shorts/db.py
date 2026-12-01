@@ -41,6 +41,9 @@ class DB:
         if "status" not in cols:  # Freigabe-Status: suggested | approved | rejected
             self.con.execute("ALTER TABLE clips ADD COLUMN status TEXT DEFAULT 'suggested'")
             self.con.commit()
+        if "hashtags" not in cols:  # z. B. von der KI vorgeschlagene Hashtags (animierte Shorts)
+            self.con.execute("ALTER TABLE clips ADD COLUMN hashtags TEXT")
+            self.con.commit()
         if "hook" not in cols:
             self.con.execute("ALTER TABLE clips ADD COLUMN hook TEXT")
             self.con.commit()

@@ -189,6 +189,9 @@ def run_inputs(cfg, db, only_topic=None):
 def _run_topic(cfg, db, t):
     from . import sources
     inp, name = t["inputs"], t["name"]
+    if t.get("mode") == "animated":
+        from . import animated
+        return animated.run_topic(cfg, db, t, _push_err)
     for v in inp["videos"]:
         if not v.get("done"):
             try:

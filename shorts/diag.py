@@ -124,6 +124,45 @@ def run(cfg, db):
         except Exception as ex:  # noqa: BLE001
             p(f"{label:18} ❌ {str(ex)[:120]}")
 
+    p("\n── Animierte Shorts ──")
+    from . import animated
+    st = animated.settings(cfg)
+    try:
+        import requests as rq
+        tags = rq.get(f"{animated.OLLAMA}/api/tags", timeout=5).json().get("models", [])
+        names = [m.get("name", "") for m in tags]
+        has = any(n == st["model"] or n.startswith(st["model"] + ":") or n.split(":")[0] == st["model"] for n in names)
+        p(f"Ollama (KI):     ✓ läuft · Modelle: {', '.join(names) or '–'}"
+          + ("" if has else f"  ❌ „{st['model']}“ fehlt → KI-Werkzeuge installieren"))
+    except Exception:  # noqa: BLE001
+        p("Ollama (KI):     ❌ nicht erreichbar → Einstellungen → „KI-Werkzeuge installieren“")
+    p(f"Piper (Stimme):  {_pkg('piper-tts')}")
+    vp = animated.voice_path(cfg)
+    p(f"Stimmdatei:      {'✓ ' + vp.name if vp.exists() else '❌ ' + vp.name + ' fehlt → KI-Werkzeuge installieren'}")
+    if st["pexels_key"]:
+        try:
+            import requests as rq
+            r = rq.get("https://api.pexels.com/videos/search", headers={"Authorization": st["pexels_key"]},
+                       params={"query": "robot", "per_page": 1}, timeout=15)
+            p(f"Pexels:          {'✓ Schlüssel gültig' if r.ok else '❌ HTTP ' + str(r.status_code)}")
+        except Exception as ex:  # noqa: BLE001
+            p(f"Pexels:          ❌ {str(ex)[:80]}")
+    else:
+        p("Pexels:          – kein Schlüssel (Farbverläufe statt Videobildern)")
+    try:
+        yt = animated._yt(cfg)
+        r = yt.videos().list(part="id", id="jNQXAC9IVRw").execute()
+        p(f"YouTube-API:     {'✓ Ideensuche möglich' if r.get('items') else '⚠ leere Antwort'}")
+    except Exception as ex:  # noqa: BLE001
+        p(f"YouTube-API:     ❌ {str(ex)[:120]}")
+    try:
+        import requests as rq
+        r = rq.get("https://en.wikipedia.org/w/api.php", params={"action": "query", "format": "json", "meta": "siteinfo"},
+                   headers=animated.UA, timeout=10)
+        p(f"Wikipedia:       {'✓ erreichbar' if r.ok else '❌ HTTP ' + str(r.status_code)}")
+    except Exception as ex:  # noqa: BLE001
+        p(f"Wikipedia:       ❌ {str(ex)[:80]}")
+
     p("\n── Letzte fehlgeschlagene Downloads ──")
     rows = db.q("SELECT video_id, failed_at, reason FROM failed ORDER BY failed_at DESC LIMIT 5")
     for r in rows:

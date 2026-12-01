@@ -4,7 +4,13 @@ Macht aus langen Videos automatisch Shorts/Reels (wie Ssemble / Opus Clip), läd
 YouTube und Instagram hoch und lernt aus den Zahlen, welche Clips ankommen.
 **100 % kostenlos**: alles läuft lokal bzw. über die kostenlosen offiziellen APIs.
 
-## Was passiert
+## Zwei Arten von Themen
+- **🎨 Animierte Shorts (KI):** Die App findet erfolgreiche YouTube-Videos als Ideengeber (offizielle API, kein Download),
+  recherchiert Fakten in Wikipedia, schreibt mit einer lokalen KI ein eigenes englisches Skript, vertont es (Piper)
+  und unterlegt es mit Stock-Videos (Pexels). Einmalig unter *Einstellungen → KI-Werkzeuge installieren*.
+- **✂ Clips aus freien Videos:** schneidet Highlights aus Videos mit freier Lizenz (siehe unten).
+
+## Was passiert (Clips)
 1. **Quellen finden** – sucht passende Videos mit freier Lizenz in **Internet Archive, Wikimedia Commons und NASA** (Download ausdrücklich erlaubt)
    Kanäle oder eigene Videos (alles in der Web-Oberfläche einstellbar).
 2. **Transkribieren** – lokal mit Whisper (faster-whisper), mit Zeitstempel pro Wort.
