@@ -24,7 +24,7 @@ DEFAULTS = {
     "notify": {"ntfy_topic": "", "app_url": ""},   # Push aufs Handy via ntfy.sh (kostenlos)
     "web": {"password": ""},
     "debug": False,
-    "animated": {"pexels_key": "", "model": "qwen2.5:7b", "voice": "en_US-ryan-high",
+    "animated": {"pexels_key": "", "pixabay_key": "", "model": "qwen2.5:7b", "voice": "en_US-ryan-high",
                  "words": 120, "per_run": 2},     # animierte Shorts (Version 2.0)                    # ausführliches Protokoll für die Fehlersuche
     "schedule": {"enabled": False, "times": ["08:00", "18:00"]},   # automatische Komplettläufe           # Passwort für Zugriff vom Handy (WLAN-Modus)
     "outputs": [],                     # {type: youtube|instagram, name, topic, enabled, ...}

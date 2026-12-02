@@ -556,10 +556,13 @@ def animated_settings():
     from shorts import animated
     c, f = cfg(), request.form
     a = c.setdefault("animated", {})
-    if f.get("pexels_key", "").strip():
-        a["pexels_key"] = f["pexels_key"].strip()
+    for k in ("pexels_key", "pixabay_key"):
+        if f.get(k, "").strip():
+            a[k] = f[k].strip()
     if f.get("pexels_clear"):
         a["pexels_key"] = ""
+    if f.get("pixabay_clear"):
+        a["pixabay_key"] = ""
     a["model"] = re.sub(r"[^\w.:-]", "", f.get("model", a.get("model", "qwen2.5:7b")))[:40] or "qwen2.5:7b"
     a["voice"] = f.get("voice") if f.get("voice") in animated.VOICES else a.get("voice", "en_US-ryan-high")
     a["words"] = max(60, min(200, int(f.get("words") or 120)))
@@ -1046,16 +1049,19 @@ oder ein direkter Datei-Link (nur „eigen/lizenziert“). Wird beim nächsten L
 unter „Start“ – dort mit „📋 Kopieren“ übernehmen und an Claude schicken. Enthält keine Passwörter oder Zugangsschlüssel.</p>
 <form method="post" action="/run/diag"><button {{'disabled' if job}}>Diagnose starten</button></form></div>
 <div class="card" id="animated"><h2>🎨 Animierte Shorts</h2>
-<p class="mut">Einmalig <b>KI-Werkzeuge installieren</b> (lokale KI + Stimme, ca. 5 GB, 5–15 Min.). Für echte Videobilder einen kostenlosen
-<a href="https://www.pexels.com/api/" target="_blank">Pexels-API-Schlüssel</a> holen (Konto anlegen → „Your API Key“) – ohne Schlüssel gibt es animierte Farbverläufe.</p>
+<p class="mut">Einmalig <b>KI-Werkzeuge installieren</b> (lokale KI + Stimme, ca. 5 GB, 5–15 Min.). Für echte Videobilder einen kostenlosen Schlüssel
+von <a href="https://pixabay.com/api/docs/" target="_blank">Pixabay</a> (sofort: anmelden → Seite „API-Dokumentation“ → Schlüssel steht unter „Parameters“ bei <i>key</i>)
+oder <a href="https://www.pexels.com/api/" target="_blank">Pexels</a> eintragen – ohne Schlüssel gibt es animierte Farbverläufe.</p>
 <form method="post" action="/animated/settings" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
 <label>Pexels-API-Schlüssel {% if c.animated.pexels_key %}<span class="pill ok">gespeichert</span>{% endif %}<br><input type="password" name="pexels_key" placeholder="{{'leer lassen = behalten' if c.animated.pexels_key else 'Schlüssel einfügen'}}"></label>
+<label>Pixabay-API-Schlüssel {% if c.animated.pixabay_key %}<span class="pill ok">gespeichert</span>{% endif %}<br><input type="password" name="pixabay_key" placeholder="{{'leer lassen = behalten' if c.animated.pixabay_key else 'Schlüssel einfügen'}}"></label>
 <label>KI-Modell<br><select name="model">{% for m,l in [('qwen2.5:7b','qwen2.5:7b – gut (Standard)'),('llama3.1:8b','llama3.1:8b – gut'),('qwen2.5:3b','qwen2.5:3b – schneller, einfacher')] %}<option value="{{m}}" {{'selected' if c.animated.model==m}}>{{l}}</option>{% endfor %}</select></label>
 <label>Stimme<br><select name="voice">{% for v,l in voices.items() %}<option value="{{v}}" {{'selected' if c.animated.voice==v}}>{{l}}</option>{% endfor %}</select></label>
 <label>Wörter pro Short (≈ Länge)<br><input type="number" name="words" value="{{c.animated.words}}" min="60" max="200"></label>
 <label>Shorts pro Lauf & Thema<br><input type="number" name="per_run" value="{{c.animated.per_run}}" min="1" max="10"></label>
 <div><br><button>Speichern</button></div></form>
 <div class="btns">{% if c.animated.pexels_key %}<form method="post" action="/animated/settings"><input type="hidden" name="pexels_clear" value="1"><input type="hidden" name="model" value="{{c.animated.model}}"><input type="hidden" name="voice" value="{{c.animated.voice}}"><input type="hidden" name="words" value="{{c.animated.words}}"><input type="hidden" name="per_run" value="{{c.animated.per_run}}"><button class="mini sec">Pexels-Schlüssel löschen</button></form>{% endif %}
+{% if c.animated.pixabay_key %}<form method="post" action="/animated/settings"><input type="hidden" name="pixabay_clear" value="1"><input type="hidden" name="model" value="{{c.animated.model}}"><input type="hidden" name="voice" value="{{c.animated.voice}}"><input type="hidden" name="words" value="{{c.animated.words}}"><input type="hidden" name="per_run" value="{{c.animated.per_run}}"><button class="mini sec">Pixabay-Schlüssel löschen</button></form>{% endif %}
 <form method="post" action="/ai/install"><button class="mini" {{'disabled' if job}}>⬇ KI-Werkzeuge installieren / aktualisieren</button></form></div>
 <p class="mut" style="margin-top:8px">Nach Modell- oder Stimmwechsel erneut „installieren“ tippen.</p></div>
 {% if has_cookies or n_failed %}<div class="card" id="cookies"><h2>🍪 YouTube-Downloads</h2>

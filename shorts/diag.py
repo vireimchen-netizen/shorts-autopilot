@@ -148,7 +148,19 @@ def run(cfg, db):
         except Exception as ex:  # noqa: BLE001
             p(f"Pexels:          ❌ {str(ex)[:80]}")
     else:
-        p("Pexels:          – kein Schlüssel (Farbverläufe statt Videobildern)")
+        p("Pexels:          – kein Schlüssel")
+    if st["pixabay_key"]:
+        try:
+            import requests as rq
+            r = rq.get("https://pixabay.com/api/videos/", params={"key": st["pixabay_key"], "q": "robot", "per_page": 3},
+                       timeout=15)
+            p(f"Pixabay:         {'✓ Schlüssel gültig, ' + str(r.json().get('totalHits', 0)) + ' Treffer für „robot“' if r.ok else '❌ HTTP ' + str(r.status_code) + ' ' + r.text[:60]}")
+        except Exception as ex:  # noqa: BLE001
+            p(f"Pixabay:         ❌ {str(ex)[:80]}")
+    else:
+        p("Pixabay:         – kein Schlüssel")
+    if not st["pexels_key"] and not st["pixabay_key"]:
+        p("                 → ohne Schlüssel gibt es animierte Farbverläufe statt Videobildern")
     try:
         yt = animated._yt(cfg)
         r = yt.videos().list(part="id", id="jNQXAC9IVRw").execute()

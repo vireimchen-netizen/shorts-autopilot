@@ -37,7 +37,8 @@ W, H, FPS = 1080, 1920, 30
 
 def settings(cfg):
     a = cfg.get("animated") or {}
-    return {"pexels_key": a.get("pexels_key", ""), "model": a.get("model", "qwen2.5:7b"),
+    return {"pexels_key": a.get("pexels_key", ""), "pixabay_key": a.get("pixabay_key", ""),
+            "model": a.get("model", "qwen2.5:7b"),
             "voice": a.get("voice", "en_US-ryan-high"), "words": int(a.get("words", 120)),
             "per_run": int(a.get("per_run", 2))}
 
@@ -209,6 +210,44 @@ def pexels_clip(cfg, query, used):
     return None
 
 
+def pixabay_clip(cfg, query, used):
+    """Stock-Videos von Pixabay (kostenlos, Schlüssel sofort nach Anmeldung). Meist Querformat → wird zugeschnitten."""
+    key = settings(cfg)["pixabay_key"]
+    if not key:
+        return None
+    r = requests.get("https://pixabay.com/api/videos/", headers=UA, timeout=30,
+                     params={"key": key, "q": query[:100], "per_page": 10, "safesearch": "true"})
+    if r.status_code in (400, 401, 403) and "key" in r.text.lower():
+        raise RuntimeError("Pixabay-Schlüssel ungültig (Einstellungen → Animierte Shorts).")
+    r.raise_for_status()
+    for v in r.json().get("hits", []):
+        vid = f"pb{v['id']}"
+        if vid in used:
+            continue
+        sizes = [s for s in (v.get("videos") or {}).values() if s.get("url") and (s.get("height") or 0) >= 720]
+        if not sizes:
+            continue
+        # Hochformat bevorzugen, sonst die Größe, die beim Zuschnitt auf 9:16 am schärfsten bleibt
+        f = sorted(sizes, key=lambda s: (s["height"] < s["width"], abs(s["height"] - 1920)))[0]
+        dst = C.work_dir(cfg) / "broll" / f"pixabay_{v['id']}.mp4"
+        if not dst.exists():
+            from .providers import download_file
+            download_file(f["url"], dst, max_bytes=300 * 1024 ** 2)
+        used.add(vid)
+        return dst
+    return None
+
+
+def stock_clip(cfg, query, used, credits):
+    """Erst Pexels, dann Pixabay – je nachdem, welcher Schlüssel hinterlegt ist."""
+    for name, fn in (("Pexels", pexels_clip), ("Pixabay", pixabay_clip)):
+        c = fn(cfg, query, used)
+        if c:
+            credits.add(name)
+            return c
+    return None
+
+
 PALETTES = [("0x0f172a", "0x7c3aed"), ("0x111827", "0x0ea5e9"), ("0x1e1b4b", "0xdb2777"), ("0x052e16", "0x16a34a")]
 
 
@@ -270,20 +309,21 @@ def make_short(cfg, db, t, idea):
     words, _ = highlights.transcribe(audio, "base")  # Wort-Zeitstempel für die Untertitel
     dur = audio_seconds(audio)
     print(f"  🎙 Sprachaufnahme: {dur:.0f} s")
-    broll, used = [], set()
+    broll, used, credits = [], set(), set()
     n_clips = max(3, min(10, round(dur / 5)))
     for q in (sc["visuals"] * 3)[:n_clips * 2]:
         if len(broll) >= n_clips:
             break
         try:
-            c = pexels_clip(cfg, q, used)
+            c = stock_clip(cfg, q, used, credits)
             if c:
                 broll.append(c)
         except RuntimeError:
             raise
         except Exception as ex:  # noqa: BLE001
-            print(f"  (Pexels „{q}“: {str(ex)[:60]})")
-    print(f"  🎞 Bilder: {len(broll)} Stock-Clips" if broll else "  🎞 Bilder: animierter Farbverlauf (kein Pexels-Schlüssel)")
+            print(f"  (Stock-Video „{q}“: {str(ex)[:60]})")
+    print(f"  🎞 Bilder: {len(broll)} Stock-Clips ({', '.join(sorted(credits))})" if broll
+          else "  🎞 Bilder: animierter Farbverlauf (kein Pexels-/Pixabay-Schlüssel)")
     out = wd / "clips" / re.sub(r"[^\w-]+", "_", name) / f"anim_{idea['id']}.mp4"
     render(cfg, sc["script"], words, audio, broll, out, sc["hook"])
     feats = highlights._features(sc["script"], dur, np.ones(4), np.ones(4), "en")
@@ -291,7 +331,7 @@ def make_short(cfg, db, t, idea):
     if facts:
         lic += " | Fakten: Wikipedia (CC BY-SA): " + ", ".join(f["title"] for f in facts)
     if broll:
-        lic += " | Stock-Videos: Pexels"
+        lic += " | Stock-Videos: " + ", ".join(sorted(credits))
     db.add_source({"id": idea["id"], "title": idea["title"], "channel": idea["channel"],
                    "webpage_url": idea["url"], "view_count": idea["views"]}, lic, None)
     db.add_clip(idea["id"], out, {"start": 0, "end": dur, "title": sc["title"], "text": sc["script"],

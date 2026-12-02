@@ -1,5 +1,9 @@
 # Neuerungen
 
+## 2.0.1
+- Pixabay als zweite Quelle für Stock-Videos (Schlüssel sofort nach Anmeldung) – Pexels optional
+- Diagnose prüft den Pixabay-Schlüssel
+
 ## 2.0.0
 - 🎨 Animierte Shorts: Themen können jetzt eigene, neu erzählte englische Shorts erstellen – ohne fremde Videos herunterzuladen
   - Ideen: erfolgreiche YouTube-Videos zu Suchbegriffen/Kanälen über die offizielle YouTube-API (nur Titel/Beschreibung)
