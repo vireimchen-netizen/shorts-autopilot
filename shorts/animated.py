@@ -52,18 +52,42 @@ def _yt(cfg):
     raise RuntimeError("Für die Ideensuche wird ein verbundener YouTube-Ausgang gebraucht (Ausgänge → YouTube).")
 
 
+STOP = {"the", "and", "for", "with", "how", "what", "why", "this", "that", "from", "explained", "news", "new",
+        "best", "top", "video", "videos", "shorts", "short", "your", "you", "are", "was", "will"}
+
+
+def _keywords(t):
+    """Themenwörter aus Suchbegriffen und Themenname (für die Relevanzprüfung der Ideen)."""
+    words = set()
+    for q in list(t["inputs"]["search_queries"]) + [t["name"]]:
+        for w in re.findall(r"[a-zA-ZäöüÄÖÜß]+", q.lower()):
+            if (len(w) >= 4 or w in ("ai", "ki", "ml", "agi", "llm")) and w not in STOP:
+                words.add(w)
+    if "ki" in words:  # deutsches „KI“ = englisch „AI“ (sonst trifft „ki“ Hindi-Videos)
+        words.discard("ki")
+        words.add("ai")
+    return words
+
+
+def _relevant(idea, kws):
+    if not kws:
+        return True
+    text = " ".join([idea["title"], " ".join(idea["tags"]), idea["description"][:500]]).lower()
+    return any(re.search(rf"\b{re.escape(k)}", text) for k in kws)
+
+
+def _latin(text):
+    letters = [c for c in text if c.isalpha()]
+    return not letters or sum(c.isascii() for c in letters) / len(letters) > 0.8
+
+
 def find_ideas(cfg, db, t, limit=6):
-    """Beliebte Videos zu Suchbegriffen und aus Kanälen – nur Metadaten über die offizielle API."""
+    """Videos zu Suchbegriffen und aus Kanälen – nur Metadaten über die offizielle API.
+    Kanal-Ideen zuerst (vom Nutzer gewählt), dann Suchtreffer; nur Ideen, die zum Thema passen."""
     yt = _yt(cfg)
     inp, name = t["inputs"], t["name"]
-    ids = []
-    after = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 45 * 86400))
-    queries = list(inp["search_queries"])
-    random.shuffle(queries)
-    for q in queries[:2]:  # Suche kostet 100 Kontingent-Einheiten → max. 2 pro Lauf
-        r = yt.search().list(part="id", q=q, type="video", order="viewCount", publishedAfter=after,
-                             relevanceLanguage="en", maxResults=10).execute()
-        ids += [i["id"]["videoId"] for i in r.get("items", []) if i.get("id", {}).get("videoId")]
+    kws = _keywords(t)
+    chan_ids, search_ids = [], []
     for ch in inp["channels"]:
         handle = re.search(r"youtube\.com/(@[\w.-]+)", ch["url"])
         cid = re.search(r"youtube\.com/channel/(UC[\w-]+)", ch["url"])
@@ -76,20 +100,46 @@ def find_ideas(cfg, db, t, limit=6):
             print(f"  ✗ Kanal nicht gefunden: {ch['url']}")
             continue
         pl = items[0]["contentDetails"]["relatedPlaylists"]["uploads"]
-        r = yt.playlistItems().list(part="contentDetails", playlistId=pl, maxResults=15).execute()
-        ids += [i["contentDetails"]["videoId"] for i in r.get("items", [])]
-    ids = [i for i in dict.fromkeys(ids) if not db.source_done(i, name) and not db.recently_failed(i)]
+        r = yt.playlistItems().list(part="contentDetails", playlistId=pl, maxResults=20).execute()
+        chan_ids += [i["contentDetails"]["videoId"] for i in r.get("items", [])]
+    after = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 60 * 86400))
+    queries = [q for q in inp["search_queries"] if q.strip()]
+    random.shuffle(queries)
+    for q in queries[:2]:  # Suche kostet 100 Kontingent-Einheiten → max. 2 pro Lauf
+        q2 = re.sub(r"\bKI\b", "AI", q)
+        r = yt.search().list(part="id", q=q2, type="video", order="relevance", publishedAfter=after,
+                             relevanceLanguage="en", regionCode="US", maxResults=15).execute()
+        search_ids += [i["id"]["videoId"] for i in r.get("items", []) if i.get("id", {}).get("videoId")]
+    seen = set()
+    ids = []
+    for i in chan_ids + search_ids:
+        if i not in seen and not db.source_done(i, name) and not db.recently_failed(i):
+            seen.add(i)
+            ids.append(i)
     if not ids:
         return []
-    ideas = []
+    meta = {}
     for k in range(0, len(ids), 50):
         r = yt.videos().list(part="snippet,statistics", id=",".join(ids[k:k + 50])).execute()
         for v in r.get("items", []):
             sn, st = v["snippet"], v.get("statistics", {})
-            ideas.append({"id": v["id"], "title": sn.get("title", ""), "channel": sn.get("channelTitle", ""),
-                          "description": (sn.get("description") or "")[:1500], "tags": sn.get("tags", [])[:15],
-                          "views": int(st.get("viewCount", 0)), "url": f"https://www.youtube.com/watch?v={v['id']}"})
-    ideas.sort(key=lambda i: -i["views"])
+            meta[v["id"]] = {"id": v["id"], "title": sn.get("title", ""), "channel": sn.get("channelTitle", ""),
+                             "description": (sn.get("description") or "")[:1500], "tags": sn.get("tags", [])[:15],
+                             "views": int(st.get("viewCount", 0)), "url": f"https://www.youtube.com/watch?v={v['id']}",
+                             "from_channel": v["id"] in chan_ids}
+    ideas, skipped = [], 0
+    for i in ids:
+        idea = meta.get(i)
+        if not idea:
+            continue
+        if not _latin(idea["title"]) or (not idea["from_channel"] and not _relevant(idea, kws)):
+            skipped += 1
+            continue
+        ideas.append(idea)
+    if skipped:
+        print(f"  ({skipped} unpassende Treffer aussortiert)")
+    # Kanal-Ideen zuerst, innerhalb jeweils nach Aufrufen
+    ideas.sort(key=lambda i: (not i["from_channel"], -i["views"]))
     return ideas[:limit]
 
 
@@ -107,47 +157,101 @@ def research(idea, n=2):
 
 
 # ---------------------------------------------------------------- 3. Skript (Ollama)
-PROMPT = """You write scripts for viral YouTube Shorts about {topic}.
+SYSTEM = ("You are a scriptwriter for viral, factual YouTube Shorts. You always write original text in your own words "
+          "and you answer only with the requested JSON object.")
 
-TRENDING VIDEO (use ONLY as inspiration for the subject – do NOT copy its wording, structure or claims):
+PROMPT = """Write a YouTube Shorts voice-over script about the topic of this trending video.
+
+TOPIC AREA: {topic}
+TRENDING VIDEO (inspiration for the subject only - do NOT copy its wording or claims):
 Title: {title}
 Description: {desc}
 
 FACTS YOU MAY USE (from Wikipedia):
 {facts}
 
-Write a completely ORIGINAL script in your own words:
-- {words} words (about 40 seconds spoken), simple spoken English, short sentences
-- first sentence = hook, max 12 words, creates curiosity (question or surprising statement)
-- only use facts from the FACTS section or common knowledge; never invent numbers, dates, quotes or names
-- end with a short punchline or question to the viewer
-- no emojis, no hashtags, no stage directions inside the script
+RULES FOR THE SCRIPT:
+- about {words} words (roughly 40 seconds spoken), simple spoken English, short sentences
+- first sentence is the hook: max 12 words, a question or surprising statement
+- only facts from the FACTS section or common knowledge; never invent numbers, dates, quotes or names
+- end with a punchline or a question to the viewer
+- plain text only: no emojis, no hashtags, no stage directions
 
-Answer ONLY as JSON:
-{{"title": "catchy YouTube title, max 70 chars",
-  "hook": "on-screen hook text, max 6 words",
-  "script": "the full voice-over text",
-  "visuals": ["5 to 8 short English stock-footage search terms that match the script in order"],
-  "hashtags": ["#shorts", "3 to 5 more relevant hashtags"]}}"""
+FIELDS OF THE JSON OBJECT:
+- title: catchy YouTube title, max 70 characters
+- hook: on-screen text for the first seconds, max 6 words
+- script: the complete voice-over text (about {words} words)
+- visuals: list of 5 to 8 short English stock-footage search terms matching the script in order
+- hashtags: list of 4 to 6 hashtags, the first one is #shorts"""
+
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "title": {"type": "string"},
+        "hook": {"type": "string"},
+        "script": {"type": "string"},
+        "visuals": {"type": "array", "items": {"type": "string"}},
+        "hashtags": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["title", "hook", "script", "visuals", "hashtags"],
+}
+
+
+def _ask(s, prompt, schema=True):
+    r = requests.post(f"{OLLAMA}/api/chat", timeout=900, json={
+        "model": s["model"], "stream": False, "format": SCHEMA if schema else "json",
+        "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}],
+        "options": {"temperature": 0.7, "num_ctx": 6144, "num_predict": 1200}})
+    if r.status_code == 404:
+        raise RuntimeError(f"KI-Modell „{s['model']}“ fehlt – Einstellungen → „KI-Werkzeuge installieren“.")
+    if r.status_code == 400 and schema:  # ältere Ollama-Version ohne Schema-Unterstützung
+        return _ask(s, prompt, schema=False)
+    r.raise_for_status()
+    return r.json().get("message", {}).get("content", "")
+
+
+def _parse(raw):
+    txt = raw.strip()
+    m = re.search(r"\{.*\}", txt, re.S)
+    j = json.loads(m.group(0) if m else txt)
+    if isinstance(j, dict) and len(j) == 1 and isinstance(next(iter(j.values())), dict):
+        j = next(iter(j.values()))  # z. B. {"response": {...}}
+    j = {str(k).lower().strip(): v for k, v in j.items()}
+    script = j.get("script") or j.get("voiceover") or j.get("voice_over") or j.get("text") or ""
+    if isinstance(script, list):
+        script = " ".join(str(x) for x in script)
+    if len(str(script).split()) < 40:  # Notlösung: längster Text im Objekt
+        longest = max((str(v) for v in j.values() if isinstance(v, str)), key=len, default="")
+        if len(longest.split()) > len(str(script).split()):
+            script = longest
+    j["script"] = re.sub(r"\s+", " ", str(script)).strip()
+    return j
 
 
 def write_script(cfg, idea, facts, topic_name):
     s = settings(cfg)
-    fact_txt = "\n\n".join(f"[{f['title']}] {f['text']}" for f in facts) or "(no extra facts – stay general)"
+    fact_txt = "\n\n".join(f"[{f['title']}] {f['text']}" for f in facts) or "(no extra facts - stay general)"
     prompt = PROMPT.format(topic=topic_name, title=idea["title"], desc=idea["description"][:800],
                            facts=fact_txt[:3500], words=s["words"])
-    r = requests.post(f"{OLLAMA}/api/generate", timeout=900, json={
-        "model": s["model"], "prompt": prompt, "stream": False, "format": "json",
-        "options": {"temperature": 0.7, "num_ctx": 4096}})
-    if r.status_code == 404:
-        raise RuntimeError(f"KI-Modell „{s['model']}“ fehlt – Einstellungen → „KI-Werkzeuge installieren“.")
-    r.raise_for_status()
-    j = json.loads(r.json()["response"])
-    script = re.sub(r"\s+", " ", str(j.get("script", ""))).strip()
+    raw, j = "", {}
+    for attempt in range(2):
+        raw = _ask(s, prompt)
+        try:
+            j = _parse(raw)
+        except (ValueError, AttributeError):
+            j = {}
+        if len(j.get("script", "").split()) >= 40:
+            break
+        prompt += "\n\nIMPORTANT: the script field must contain the full voice-over of about " \
+                  f"{s['words']} words, not a description."
+    script = j.get("script", "")
     if len(script.split()) < 40:
-        raise RuntimeError("Die KI hat kein brauchbares Skript geliefert.")
+        raise RuntimeError("Die KI hat kein brauchbares Skript geliefert. Antwort der KI (Anfang): "
+                           + re.sub(r"\s+", " ", raw)[:300])
+    script = re.sub(r"[#*_]+", "", script)
     vis = [str(v) for v in (j.get("visuals") or []) if str(v).strip()][:8] or [topic_name]
     tags = [h if str(h).startswith("#") else "#" + str(h) for h in (j.get("hashtags") or ["#shorts"])][:6]
+    tags = [re.sub(r"\s+", "", h) for h in tags]
     return {"title": str(j.get("title") or idea["title"])[:95], "hook": str(j.get("hook") or "")[:60],
             "script": script, "visuals": vis, "hashtags": tags}
 

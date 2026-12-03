@@ -1,5 +1,10 @@
 # Neuerungen
 
+## 2.0.2
+- Animierte Shorts: Ideen müssen zum Thema passen (Relevanz-Suche, Themenwörter-Prüfung, „KI“ → „AI“), Kanal-Ideen haben Vorrang
+- KI-Skript zuverlässiger: feste Antwort-Struktur, längere Antworten, zweiter Versuch, Fehlantwort wird im Protokoll gezeigt
+- Kanal-Links mit „?si=…“ werden automatisch gekürzt
+
 ## 2.0.1
 - Pixabay als zweite Quelle für Stock-Videos (Schlüssel sofort nach Anmeldung) – Pexels optional
 - Diagnose prüft den Pixabay-Schlüssel

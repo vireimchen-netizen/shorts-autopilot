@@ -241,7 +241,7 @@ def inputs_add():
     if kind == "query" and f.get("query", "").strip():
         inp["search_queries"].append(f["query"].strip())
     elif kind == "channel" and f.get("url", "").strip():
-        inp["channels"].append({"url": f["url"].strip(), "license": f.get("license", "cc"),
+        inp["channels"].append({"url": f["url"].strip().split("?")[0].rstrip("/"), "license": f.get("license", "cc"),
                                 "max_videos": int(f.get("max_videos") or 2)})
     elif kind == "video":
         file = request.files.get("file")
