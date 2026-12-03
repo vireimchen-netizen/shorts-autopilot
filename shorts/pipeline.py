@@ -71,7 +71,7 @@ def process(cfg, db, src, license_, topic=None, quiet_skip=False):
                                             "channel": "", "webpage_url": src}, "video": video}
     if isinstance(src, dict):
         if src.get("_direct"):
-            inf, video, license_ = src["inf"], src["video"], "own"
+            inf, video, license_ = src["inf"], src["video"], src.get("license", "own")
         else:
             r = _fetch_item(cfg, db, src, topic, quiet_skip)
             if not isinstance(r, tuple):
@@ -227,6 +227,8 @@ def _run_topic(cfg, db, t):
             print(f"✗ Kanal {ch['url']}: {ex}")
             _dbg(cfg)
             _push_err(cfg, f"Kanal {ch['url']} konnte nicht gelesen werden: {str(ex)[:150]}")
+    for m in inp.get("material", []):
+        _run_material(cfg, db, name, m)
     provs = inp.get("providers") or []
     if inp["search_queries"] and any(p != "youtube" for p in provs):
         _search_providers(cfg, db, t)
@@ -239,6 +241,54 @@ def _run_topic(cfg, db, t):
             except Exception as ex:  # noqa: BLE001
                 print(f"✗ {inf.get('title')}: {ex}")
                 _dbg(cfg)
+
+
+def _run_material(cfg, db, topic, m):
+    """Freigegebenes Material eines Clip-Programms: neue Videos aus Drive-Ordner / Dropbox- / Direkt-Link."""
+    from . import providers
+    url, credit = m["url"], (m.get("credit") or "").strip()
+    lic = "Freigegeben" + (f": {credit}" if credit else "")
+    key = (cfg.get("google") or {}).get("api_key", "")
+    print(f"🤝 Material: {m.get('label') or url[:70]}")
+    items = []
+    try:
+        kind, _ = providers.drive_ids(url)
+        if kind:
+            for f in providers.drive_list(url, key):
+                items.append({"id": "gd_" + f["id"], "title": re.sub(r"\.\w+$", "", f.get("name", f["id"])),
+                              "get": (lambda fid=f["id"]: lambda dst: providers.drive_download(fid, key, dst))(),
+                              "ext": Path(f.get("name", "")).suffix.lower() or ".mp4"})
+        else:
+            direct = providers.dropbox_direct(url) or url
+            import hashlib
+            items.append({"id": "url_" + hashlib.sha1(url.encode()).hexdigest()[:12],
+                          "title": Path(url.split("?")[0]).stem or "Video",
+                          "get": (lambda u=direct: lambda dst: providers.download_file(u, dst))(),
+                          "ext": Path(url.split("?")[0]).suffix.lower() or ".mp4"})
+    except Exception as ex:  # noqa: BLE001
+        print(f"  ✗ {str(ex)[:200]}")
+        _dbg(cfg)
+        _push_err(cfg, f"Material-Quelle „{m.get('label') or url[:50]}“: {str(ex)[:150]}")
+        return
+    want, made = int(m.get("per_run") or 2), 0
+    new = [i for i in items if not db.source_done(i["id"], topic) and not db.recently_failed(i["id"])]
+    print(f"  {len(items)} Videos gefunden, {len(new)} neu")
+    for it in new[:want]:
+        ext = it["ext"] if it["ext"] in (".mp4", ".mov", ".mkv", ".webm", ".m4v") else ".mp4"
+        video = C.work_dir(cfg) / "sources" / f"{it['id']}{ext}"
+        try:
+            print(f"⬇ {it['title'][:80]}")
+            it["get"](video)
+            n = process(cfg, db, {"_direct": True, "license": lic, "video": video,
+                                  "inf": {"id": it["id"], "title": it["title"], "channel": credit,
+                                          "webpage_url": m.get("link") or ""}}, "own", topic)
+            if n and m.get("hashtags"):
+                db.exec("UPDATE clips SET hashtags=? WHERE source_id=? AND topic=?", (m["hashtags"], it["id"], topic))
+            made += 1 if n else 0
+        except Exception as ex:  # noqa: BLE001
+            db.add_failed(it["id"], ex)
+            print(f"  ✗ {it['title'][:60]}: {str(ex)[:150]}")
+            _dbg(cfg)
 
 
 def _search_providers(cfg, db, t):

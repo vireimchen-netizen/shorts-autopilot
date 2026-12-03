@@ -114,6 +114,26 @@ def run(cfg, db):
     else:
         p("→ Alle Varianten gesperrt. Lösung: Cookies eines Zweit-Google-Kontos hochladen (Einstellungen).")
 
+    p("\n── Freigegebenes Material ──")
+    key = (cfg.get("google") or {}).get("api_key", "")
+    p(f"Google-API-Schlüssel: {'✓ hinterlegt' if key else '– keiner (nur für Drive-Ordner nötig)'}")
+    any_m = False
+    for t in cfg["topics"]:
+        for m in t["inputs"].get("material", []):
+            any_m = True
+            from . import providers as pv
+            try:
+                if pv.drive_ids(m["url"])[0]:
+                    files = pv.drive_list(m["url"], key)
+                    done = sum(1 for f in files if db.source_done("gd_" + f["id"], t["name"]))
+                    p(f"{(m.get('label') or m['url'])[:40]:40} ✓ {len(files)} Videos, {done} schon verarbeitet")
+                else:
+                    p(f"{(m.get('label') or m['url'])[:40]:40} ✓ Datei-Link")
+            except Exception as ex:  # noqa: BLE001
+                p(f"{(m.get('label') or m['url'])[:40]:40} ❌ {str(ex)[:120]}")
+    if not any_m:
+        p("– keine Material-Quellen eingetragen")
+
     p("\n── Freie Videoquellen ──")
     from . import providers
     for key, label in providers.PROVIDERS.items():

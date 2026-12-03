@@ -238,7 +238,20 @@ def inputs_add():
     if not t:
         return go("topics", msg="Lege zuerst ein Thema an.")
     inp, kind, f = t["inputs"], request.form["kind"], request.form
-    if kind == "example":
+    if kind == "material":
+        from shorts import providers as pv
+        u = f.get("url", "").strip()
+        if not u.startswith("http"):
+            return go("inputs", tn, msg="Bitte einen Link (Google Drive, Dropbox-Datei oder direkter Datei-Link) eintragen.")
+        try:
+            pv.dropbox_direct(u)
+        except RuntimeError as ex:
+            return go("inputs", tn, msg=str(ex))
+        tags = " ".join(h if h.startswith("#") else "#" + h for h in f.get("hashtags", "").split())
+        inp.setdefault("material", []).append({
+            "url": u, "label": f.get("label", "").strip()[:60], "credit": f.get("credit", "").strip()[:200],
+            "hashtags": tags[:200], "link": f.get("link", "").strip()[:300], "per_run": max(1, min(10, int(f.get("per_run") or 2)))})
+    elif kind == "example":
         from shorts.animated import video_id
         if not video_id(f.get("url", "")):
             return go("inputs", tn, msg="Das ist kein gültiger YouTube-Link (z. B. youtube.com/shorts/…).")
@@ -290,7 +303,8 @@ def inputs_del(kind, i):
     c = cfg()
     tn = cur_topic(c)
     inp = C.topic(c, tn)["inputs"]
-    key = {"query": "search_queries", "channel": "channels", "video": "videos", "example": "examples"}[kind]
+    key = {"query": "search_queries", "channel": "channels", "video": "videos", "example": "examples",
+           "material": "material"}[kind]
     if 0 <= i < len(inp[key]):
         inp[key].pop(i)
         C.save(c)
@@ -647,6 +661,8 @@ def settings():
     u["require_approval"] = "require_approval" in f
     c["notify"]["ntfy_topic"] = re.sub(r"[^A-Za-z0-9_-]", "", f.get("ntfy_topic", ""))[:64]
     c["notify"]["app_url"] = f.get("app_url", "").strip()
+    if f.get("google_api_key", "").strip():
+        c.setdefault("google", {})["api_key"] = f["google_api_key"].strip()
     c["debug"] = "debug" in f
     c["schedule"]["enabled"] = "schedule_enabled" in f
     c["schedule"]["times"] = sorted({t if len(t) == 5 else "0" + t
@@ -958,6 +974,21 @@ placeholder="Optional: Transkript des Vorbilds einfügen (YouTube: „… mehr�
 <input type="number" name="max_videos" value="2" min="1" max="20" style="width:80px" title="Videos pro Lauf">{% endif %}<button>Hinzufügen</button></form></div>
 {% if topic.mode!='animated' %}
 
+<div class="card"><h2>🤝 Freigegebenes Material (Clip-Programme)</h2>
+<p class="mut">Für Material, das du clippen <b>darfst</b>: Clip-Programme von Creators, Kampagnen auf Clipping-Plattformen oder eine
+direkte Erlaubnis. Trag den <b>Google-Drive-Ordner</b> (öffentlich freigegeben) ein – die App holt sich neue Videos daraus automatisch.
+Einzelne Dropbox-Dateilinks und direkte Datei-Links gehen auch. Quellenangabe und Pflicht-Hashtags des Programms kommen automatisch in jede Beschreibung.
+{% if not c.google.api_key %}<br><b>Für Drive-Ordner:</b> einmalig einen Google-API-Schlüssel unter Einstellungen eintragen.{% endif %}</p>
+<table>{% for m in topic.inputs.material %}<tr><td style="word-break:break-all"><b>{{m.label or m.url}}</b><br><span class="mut">{{m.credit or 'ohne Quellenangabe'}}{% if m.hashtags %} · {{m.hashtags}}{% endif %} · {{m.per_run}} Videos/Lauf</span></td>
+<td align=right><form class="inline" method="post" action="/inputs/del/material/{{loop.index0}}"><button class="mini sec">Entfernen</button></form></td></tr>{% endfor %}</table><br>
+<form class="row" method="post" action="/inputs/add"><input type="hidden" name="kind" value="material">
+<input type="text" name="url" placeholder="https://drive.google.com/drive/folders/…" required>
+<input type="text" name="label" placeholder="Name, z. B. „Kampagne XY“">
+<input type="text" name="credit" placeholder="Quellenangabe, z. B. „Clip from @creator (official clipping program)“">
+<input type="text" name="hashtags" placeholder="Pflicht-Hashtags, z. B. #creator #ad">
+<input type="text" name="link" placeholder="Link in der Beschreibung (optional, z. B. Kanal des Creators)">
+<input type="number" name="per_run" value="2" min="1" max="10" style="width:80px" title="Videos pro Lauf">
+<button>Hinzufügen</button></form></div>
 <div class="card"><h2>🎞 Einzelne Videos</h2><p class="mut">Eigene Videodatei, ein Link auf <b>archive.org</b> oder <b>Wikimedia Commons</b> (Lizenz wird geprüft)
 oder ein direkter Datei-Link (nur „eigen/lizenziert“). Wird beim nächsten Lauf einmal verarbeitet.</p>
 <table>{% for v in topic.inputs.videos %}<tr><td style="word-break:break-all">{{v.url}}</td><td><span class="pill {{'ok' if v.license=='own'}}">{{'eigen' if v.license=='own' else 'nur CC'}}</span></td>
@@ -1082,6 +1113,11 @@ oder ein direkter Datei-Link (nur „eigen/lizenziert“). Wird beim nächsten L
 <p class="mut">Push bei neuen Vorschlägen: kostenlose App <b>ntfy</b> (Android/iOS) installieren, unten einen geheimen Kanalnamen wählen und in ntfy denselben Namen abonnieren.</p></div>
 <label>ntfy-Kanal (geheim halten)<br><input type="text" name="ntfy_topic" value="{{c.notify.ntfy_topic}}" placeholder="z. B. shorts-{{range(100000,999999)|random}}"></label>
 <label>Adresse der App fürs Handy<br><input type="text" name="app_url" value="{{c.notify.app_url}}" placeholder="http://192.168.x.x:{{port}}"></label>
+<div style="grid-column:1/-1"><h2 style="margin-top:8px">🔑 Google-API-Schlüssel</h2>
+<p class="mut">Nur für Google-Drive-Ordner von Clip-Programmen. In der <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank">Google Cloud Console</a>
+(dasselbe Projekt wie für YouTube) „Google Drive API“ aktivieren → Anmeldedaten → „Anmeldedaten erstellen“ → „API-Schlüssel“ → Schlüssel kopieren.</p></div>
+<label style="grid-column:1/-1">Google-API-Schlüssel {% if c.google.api_key %}<span class="pill ok">gespeichert</span>{% endif %}<br>
+<input type="password" name="google_api_key" placeholder="{{'leer lassen = behalten' if c.google.api_key else 'Schlüssel einfügen'}}" style="width:100%"></label>
 <div style="grid-column:1/-1"><h2 style="margin-top:8px">🩺 Fehlersuche</h2></div>
 <label style="grid-column:1/-1"><input type="checkbox" name="debug" {{'checked' if c.debug}}> Ausführliches Protokoll (zeigt bei Fehlern alle Details – für die Fehlersuche mit Claude)</label>
 <div><br><button>Speichern</button></div></form></div>

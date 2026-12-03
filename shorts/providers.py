@@ -243,3 +243,66 @@ def item_from_link(url):
                 "page": url, "license": lic, "licensed": license_ok(lic), "download": ii.get("url"),
                 "views": 0, "duration": None}
     return None
+
+
+# ---------------------------------------------------------------- Freigegebenes Material (Clip-Programme)
+VIDEO_EXT = (".mp4", ".mov", ".mkv", ".webm", ".m4v")
+
+
+def drive_ids(url):
+    """Ordner- oder Datei-ID aus einem Google-Drive-Link."""
+    m = re.search(r"drive\.google\.com/drive/(?:u/\d+/)?folders/([\w-]+)", url)
+    if m:
+        return "folder", m.group(1)
+    m = re.search(r"drive\.google\.com/(?:file/d/|open\?id=|uc\?(?:export=download&)?id=)([\w-]+)", url)
+    if m:
+        return "file", m.group(1)
+    return None, None
+
+
+def drive_list(url, api_key, limit=50):
+    """Videos in einem öffentlich freigegebenen Drive-Ordner (offizielle Drive-API, nur API-Schlüssel nötig).
+    Unterordner werden eine Ebene tief mit durchsucht. Neueste zuerst."""
+    if not api_key:
+        raise RuntimeError("Für Google-Drive-Links wird ein Google-API-Schlüssel gebraucht (Einstellungen).")
+    kind, fid = drive_ids(url)
+    fields = "files(id,name,mimeType,size,createdTime,videoMediaMetadata(durationMillis))"
+    if kind == "file":
+        f = _get(f"https://www.googleapis.com/drive/v3/files/{fid}", {
+            "key": api_key, "fields": fields[6:-1], "supportsAllDrives": "true"})
+        return [f]
+    if kind != "folder":
+        return []
+    out, folders = [], [fid]
+    for depth in range(2):
+        nxt = []
+        for folder in folders:
+            data = _get("https://www.googleapis.com/drive/v3/files", {
+                "key": api_key, "q": f"'{folder}' in parents and trashed = false", "fields": fields,
+                "orderBy": "createdTime desc", "pageSize": 200, "supportsAllDrives": "true",
+                "includeItemsFromAllDrives": "true"})
+            for f in data.get("files", []):
+                if f.get("mimeType") == "application/vnd.google-apps.folder":
+                    nxt.append(f["id"])
+                elif f.get("mimeType", "").startswith("video/") or f.get("name", "").lower().endswith(VIDEO_EXT):
+                    out.append(f)
+        folders = nxt
+        if not folders:
+            break
+    out.sort(key=lambda f: f.get("createdTime", ""), reverse=True)
+    return out[:limit]
+
+
+def drive_download(file_id, api_key, dst: Path):
+    return download_file(f"https://www.googleapis.com/drive/v3/files/{file_id}?alt=media&key={api_key}"
+                         "&supportsAllDrives=true&acknowledgeAbuse=true", dst)
+
+
+def dropbox_direct(url):
+    """Dropbox-Dateilink → direkter Download. Ordnerlinks werden nicht unterstützt."""
+    if "dropbox.com" not in url:
+        return None
+    if re.search(r"dropbox\.com/(?:scl/fo|sh)/", url):
+        raise RuntimeError("Dropbox-Ordnerlinks gehen nicht – bitte einzelne Dateilinks oder Google Drive nutzen.")
+    u = re.sub(r"([?&])dl=0", r"\1dl=1", url)
+    return u if "dl=1" in u else u + ("&" if "?" in u else "?") + "dl=1"

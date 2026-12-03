@@ -23,6 +23,7 @@ DEFAULTS = {
                 "rejected_days": 3},       # abgelehnte Clip-Dateien nach X Tagen löschen
     "notify": {"ntfy_topic": "", "app_url": ""},   # Push aufs Handy via ntfy.sh (kostenlos)
     "web": {"password": ""},
+    "google": {"api_key": ""},          # Google-API-Schlüssel (Drive-Ordner von Clip-Programmen)
     "debug": False,
     "animated": {"pexels_key": "", "pixabay_key": "", "model": "qwen2.5:7b", "voice": "en_US-ryan-high",
                  "words": 120, "per_run": 2},     # animierte Shorts (Version 2.0)                    # ausführliches Protokoll für die Fehlersuche
@@ -37,6 +38,7 @@ EMPTY_INPUTS = {
     "videos": [],           # Einzelvideos/Dateien {url, license, done}
     "providers": ["archive", "commons", "nasa"],   # wo mit den Suchbegriffen gesucht wird
     "examples": [],         # Vorbild-Shorts {url, note} (animierte Shorts)
+    "material": [],         # Freigegebenes Material {url, label, credit, hashtags, link, per_run}
     "style": "",            # Stil-Beschreibung des Nutzers (animierte Shorts)
 }
 

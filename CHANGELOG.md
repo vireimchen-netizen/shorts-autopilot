@@ -1,5 +1,11 @@
 # Neuerungen
 
+## 2.2.0
+- 🤝 Freigegebenes Material (Clip-Programme): Google-Drive-Ordner (auch Unterordner), Dropbox-Dateilinks und direkte Links
+  als Eingang – neue Videos werden automatisch geholt und geschnitten
+- Pro Quelle: Quellenangabe, Pflicht-Hashtags und Link für die Beschreibung; Videos pro Lauf
+- Google-API-Schlüssel in den Einstellungen (für Drive-Ordner); Diagnose prüft die Material-Quellen
+
 ## 2.1.0
 - ⭐ Vorbilder & Stil (animierte Shorts): Lieblings-Shorts verlinken mit Notiz „Was gefällt dir daran?“ und optionalem
   Transkript; Stil-Beschreibung pro Thema. Die KI übernimmt Ton, Hook-Art, Tempo und Länge – nie den Inhalt.
