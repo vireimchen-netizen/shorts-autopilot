@@ -143,6 +143,74 @@ def find_ideas(cfg, db, t, limit=6):
     return ideas[:limit]
 
 
+# ---------------------------------------------------------------- Vorbilder
+def video_id(url):
+    m = re.search(r"(?:youtube\.com/(?:shorts/|watch\?v=|live/|embed/)|youtu\.be/)([\w-]{11})", url or "")
+    return m.group(1) if m else None
+
+
+def _iso_secs(d):
+    m = re.match(r"P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?", d or "")
+    if not m:
+        return None
+    dd, hh, mm, ss = (int(x or 0) for x in m.groups())
+    return dd * 86400 + hh * 3600 + mm * 60 + ss
+
+
+def load_examples(cfg, t):
+    """Metadaten der Vorbild-Shorts (offizielle API): Titel, Länge, Hashtags, Aufrufe + Notiz des Nutzers."""
+    ex = [e for e in t["inputs"].get("examples", []) if video_id(e.get("url"))]
+    if not ex:
+        return []
+    yt = _yt(cfg)
+    ids = [video_id(e["url"]) for e in ex]
+    r = yt.videos().list(part="snippet,contentDetails,statistics", id=",".join(ids[:50])).execute()
+    meta = {v["id"]: v for v in r.get("items", [])}
+    out = []
+    for e, vid in zip(ex, ids):
+        v = meta.get(vid)
+        if not v:
+            continue
+        sn = v["snippet"]
+        tags = re.findall(r"#\w+", sn.get("description", "")) + ["#" + x.replace(" ", "") for x in sn.get("tags", [])[:5]]
+        out.append({"title": sn.get("title", ""), "channel": sn.get("channelTitle", ""),
+                    "seconds": _iso_secs(v.get("contentDetails", {}).get("duration")),
+                    "views": int(v.get("statistics", {}).get("viewCount", 0)),
+                    "hashtags": list(dict.fromkeys(tags))[:6], "note": (e.get("note") or "").strip(),
+                    "transcript": (e.get("transcript") or "").strip()})
+    return out
+
+
+def examples_block(examples, style):
+    lines = []
+    if style.strip():
+        lines.append(f"STYLE WISHES OF THE CHANNEL OWNER (highest priority, may be German - follow them):\n{style.strip()}")
+    if examples:
+        lines.append("EXAMPLE SHORTS THE OWNER LIKES (match their tone, hook style, title style and pacing - "
+                     "never copy their content):")
+        for e in examples:
+            lines.append(f"- Title: {e['title']} | {e['seconds'] or '?'} s | {e['views']:,} views"
+                         + (f" | hashtags: {' '.join(e['hashtags'])}" if e["hashtags"] else "")
+                         + (f" | what the owner likes about it: {e['note']}" if e["note"] else ""))
+            if e.get("transcript"):
+                tr = " ".join(e["transcript"].split()[:220])
+                lines.append(f"  Transcript of this example (ONLY to learn structure, rhythm, sentence length and hook "
+                             f"technique - do NOT reuse any sentence, phrase or fact from it): \"{tr}\"")
+    return "\n".join(lines)
+
+
+def target_words(cfg, examples):
+    """Ohne Vorbilder: Einstellung. Mit Vorbildern: an deren typische Länge anpassen (~2,6 Wörter/Sekunde)."""
+    counts = sorted(len(e["transcript"].split()) for e in examples if len((e.get("transcript") or "").split()) >= 30)
+    if counts:  # echte Wortzahl der Vorbilder ist am genauesten
+        return max(50, min(200, counts[len(counts) // 2]))
+    secs = sorted(e["seconds"] for e in examples if e.get("seconds") and e["seconds"] <= 180)
+    if not secs:
+        return settings(cfg)["words"]
+    med = secs[len(secs) // 2]
+    return max(50, min(200, round(med * 2.6)))
+
+
 # ---------------------------------------------------------------- 2. Recherche (Wikipedia)
 def _wiki(lang, query, n):
     r = requests.get(f"https://{lang}.wikipedia.org/w/api.php", headers=UA, timeout=30, params={
@@ -188,8 +256,10 @@ Description: {desc}
 FACTS YOU MAY USE (from Wikipedia):
 {facts}
 
+{examples}
+
 RULES FOR THE SCRIPT:
-- about {words} words (roughly 40 seconds spoken), simple spoken English, short sentences
+- about {words} words, simple spoken English, short sentences
 - first sentence is the hook: max 12 words, a question or surprising statement
 - only facts from the FACTS section or common knowledge; never invent numbers, dates, quotes or names
 - end with a punchline or a question to the viewer
@@ -246,11 +316,12 @@ def _parse(raw):
     return j
 
 
-def write_script(cfg, idea, facts, topic_name):
-    s = settings(cfg)
+def write_script(cfg, idea, facts, topic_name, examples=(), style=""):
+    s = dict(settings(cfg))
+    s["words"] = target_words(cfg, examples)
     fact_txt = "\n\n".join(f"[{f['title']}] {f['text']}" for f in facts) or "(no extra facts - stay general)"
     prompt = PROMPT.format(topic=topic_name, title=idea["title"], desc=idea["description"][:800],
-                           facts=fact_txt[:3500], words=s["words"])
+                           facts=fact_txt[:3500], words=s["words"], examples=examples_block(examples, style))
     raw, j = "", {}
     for attempt in range(2):
         raw = _ask(s, prompt)
@@ -427,7 +498,7 @@ def render(cfg, script, words, audio: Path, broll, out: Path, hook=None):
 
 
 # ---------------------------------------------------------------- Gesamtablauf
-def make_short(cfg, db, t, idea):
+def make_short(cfg, db, t, idea, examples=()):
     from . import highlights
     name, wd = t["name"], C.work_dir(cfg)
     print(f"💡 Idee: „{idea['title'][:80]}“ ({idea['views']:,} Aufrufe, {idea['channel']})")
@@ -438,7 +509,7 @@ def make_short(cfg, db, t, idea):
     except Exception as ex:  # noqa: BLE001
         print(f"  (Wikipedia nicht erreichbar: {str(ex)[:80]})")
     print("  ✍ KI schreibt eigenes Skript …")
-    sc = write_script(cfg, idea, facts, name)
+    sc = write_script(cfg, idea, facts, name, examples, t["inputs"].get("style", ""))
     print(f"  „{sc['title']}“ – {len(sc['script'].split())} Wörter")
     work = wd / "animated" / idea["id"]
     audio = tts(cfg, sc["script"], work / "voice.wav")
@@ -485,6 +556,14 @@ def run_topic(cfg, db, t, push_err=None):
     if not t["inputs"]["search_queries"] and not t["inputs"]["channels"]:
         print("  Keine Suchbegriffe/Kanäle als Ideengeber eingetragen.")
         return 0
+    try:
+        examples = load_examples(cfg, t)
+    except Exception as ex:  # noqa: BLE001
+        examples = []
+        print(f"  (Vorbilder konnten nicht geladen werden: {str(ex)[:100]})")
+    if examples or t["inputs"].get("style", "").strip():
+        print(f"⭐ Vorbilder: {len(examples)}" + (" + Stil-Beschreibung" if t["inputs"].get("style", "").strip() else "")
+              + f" → Ziel ca. {target_words(cfg, examples)} Wörter")
     print("🔎 Suche erfolgreiche Videos als Ideengeber (offizielle YouTube-API) …")
     ideas = find_ideas(cfg, db, t)
     if not ideas:
@@ -495,7 +574,7 @@ def run_topic(cfg, db, t, push_err=None):
         if made >= s["per_run"]:
             break
         try:
-            made += make_short(cfg, db, t, idea)
+            made += make_short(cfg, db, t, idea, examples)
         except Exception as ex:  # noqa: BLE001
             db.add_failed(idea["id"], ex)
             print(f"  ✗ {str(ex)[:200]}")

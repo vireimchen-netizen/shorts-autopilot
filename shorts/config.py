@@ -36,6 +36,8 @@ EMPTY_INPUTS = {
     "channels": [],         # {url, license: own|cc, max_videos}
     "videos": [],           # Einzelvideos/Dateien {url, license, done}
     "providers": ["archive", "commons", "nasa"],   # wo mit den Suchbegriffen gesucht wird
+    "examples": [],         # Vorbild-Shorts {url, note} (animierte Shorts)
+    "style": "",            # Stil-Beschreibung des Nutzers (animierte Shorts)
 }
 
 

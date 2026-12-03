@@ -1,5 +1,11 @@
 # Neuerungen
 
+## 2.1.0
+- ⭐ Vorbilder & Stil (animierte Shorts): Lieblings-Shorts verlinken mit Notiz „Was gefällt dir daran?“ und optionalem
+  Transkript; Stil-Beschreibung pro Thema. Die KI übernimmt Ton, Hook-Art, Tempo und Länge – nie den Inhalt.
+- Länge der Shorts richtet sich nach den Vorbildern (Wortzahl des Transkripts bzw. Videolänge)
+- ⬇ Herunterladen-Knopf an jedem Short (z. B. zum Posten von Hand auf TikTok)
+
 ## 2.0.3
 - Spracherkennung repariert (Konflikt mit PyAV 19: „unexpected keyword argument metadata_errors“) – betrifft beide Modi
 - Zu kurze KI-Skripte werden automatisch auf die gewünschte Länge ausgebaut

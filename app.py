@@ -238,7 +238,14 @@ def inputs_add():
     if not t:
         return go("topics", msg="Lege zuerst ein Thema an.")
     inp, kind, f = t["inputs"], request.form["kind"], request.form
-    if kind == "query" and f.get("query", "").strip():
+    if kind == "example":
+        from shorts.animated import video_id
+        if not video_id(f.get("url", "")):
+            return go("inputs", tn, msg="Das ist kein gültiger YouTube-Link (z. B. youtube.com/shorts/…).")
+        inp.setdefault("examples", []).append({"url": f["url"].strip().split("&")[0],
+                                               "note": f.get("note", "").strip()[:300],
+                                               "transcript": re.sub(r"\s+", " ", f.get("transcript", "")).strip()[:2500]})
+    elif kind == "query" and f.get("query", "").strip():
         inp["search_queries"].append(f["query"].strip())
     elif kind == "channel" and f.get("url", "").strip():
         inp["channels"].append({"url": f["url"].strip().split("?")[0].rstrip("/"), "license": f.get("license", "cc"),
@@ -257,6 +264,16 @@ def inputs_add():
     return go("inputs", tn)
 
 
+@app.post("/inputs/style")
+def inputs_style():
+    c = cfg()
+    tn = cur_topic(c)
+    t = C.topic(c, tn) or abort(404)
+    t["inputs"]["style"] = request.form.get("style", "").strip()[:1500]
+    C.save(c)
+    return go("inputs", tn, msg="Stil gespeichert.")
+
+
 @app.post("/inputs/providers")
 def inputs_providers():
     c = cfg()
@@ -273,7 +290,7 @@ def inputs_del(kind, i):
     c = cfg()
     tn = cur_topic(c)
     inp = C.topic(c, tn)["inputs"]
-    key = {"query": "search_queries", "channel": "channels", "video": "videos"}[kind]
+    key = {"query": "search_queries", "channel": "channels", "video": "videos", "example": "examples"}[kind]
     if 0 <= i < len(inp[key]):
         inp[key].pop(i)
         C.save(c)
@@ -653,9 +670,13 @@ def settings():
 @app.get("/clip/<int:cid>")
 def clip_file(cid):
     c = cfg()
-    row = db(c).q("SELECT path FROM clips WHERE id=?", (cid,))
+    row = db(c).q("SELECT path, title FROM clips WHERE id=?", (cid,))
     if not row or not Path(row[0]["path"]).exists():
         abort(404)
+    if request.args.get("dl"):  # „⬇ Herunterladen“: als Datei speichern (z. B. für TikTok von Hand)
+        name = re.sub(r"[^\w\- ]+", "", row[0]["title"] or f"short_{cid}").strip()[:60] or f"short_{cid}"
+        return send_file(Path(row[0]["path"]).resolve(), mimetype="video/mp4", as_attachment=True,
+                         download_name=name.replace(" ", "_") + ".mp4")
     return send_file(Path(row[0]["path"]).resolve(), mimetype="video/mp4")
 
 
@@ -827,6 +848,8 @@ details.edit{margin-top:10px;border:1px solid var(--line);border-radius:10px;pad
 details.edit input[name=hook]{width:100%;margin-bottom:8px}.trim{display:flex;gap:14px;flex-wrap:wrap;align-items:end}
 .step{display:flex;gap:4px;align-items:center}.step input{width:90px;text-align:center}.len{padding:8px 0;font-weight:600}
 .provs{display:flex;gap:6px 16px;flex-wrap:wrap;align-items:center;margin:0 0 12px}.provs label{white-space:nowrap}
+a.dl{display:inline-flex;align-items:center;justify-content:center;padding:8px 14px;border:1px solid var(--line);border-radius:8px;color:var(--fg);text-decoration:none}
+a.dl.mini{padding:4px 10px;font-size:13px}
 .gone{aspect-ratio:9/16;display:grid;place-items:center;background:var(--bg);border:1px dashed var(--line);border-radius:8px;color:var(--mut);font-size:13px}
 .bar{height:8px;background:var(--bg);border-radius:99px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:var(--ok)}
 .bar.warn i{background:var(--warn)}.bar.full i{background:var(--acc)}
@@ -912,6 +935,21 @@ erfolgreiche YouTube-Videos (offizielle Schnittstelle, kein Download), recherchi
 <table>{% for q in topic.inputs.search_queries %}<tr><td>{{q}}</td><td align=right><form class="inline" method="post" action="/inputs/del/query/{{loop.index0}}"><button class="mini sec">Entfernen</button></form></td></tr>{% endfor %}</table><br>
 <form class="row" method="post" action="/inputs/add"><input type="hidden" name="kind" value="query"><input type="text" name="query" placeholder="z. B. robotics lecture"><button>Hinzufügen</button></form></div>
 
+{% if topic.mode=='animated' %}<div class="card"><h2>⭐ Vorbilder & Stil</h2>
+<p class="mut">Verlinke Shorts, die dir gefallen, und schreib dazu, <b>was</b> dir daran gefällt. Die App liest Titel, Länge und Hashtags
+(das Video selbst kann sie nicht ansehen) – deine Beschreibung ist deshalb das Wichtigste. Die Länge deiner Shorts richtet sich nach den Vorbildern.</p>
+<form method="post" action="/inputs/style"><label class="mut">Stil-Beschreibung für dieses Thema (Deutsch ist ok)</label>
+<textarea name="style" rows="4" style="width:100%;margin:6px 0;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit"
+placeholder="z. B. Sehr schnell erzählt, lockerer Ton, beginnt mit einer krassen Behauptung, eine überraschende Zahl in der Mitte, endet mit einer Frage. Keine Fachbegriffe.">{{topic.inputs.style}}</textarea>
+<button class="sec">Stil speichern</button></form><br>
+<table>{% for e in topic.inputs.examples %}<tr><td style="word-break:break-all"><a href="{{e.url}}" target="_blank">{{e.url}}</a>{% if e.note %}<br><span class="mut">„{{e.note}}“</span>{% endif %}{% if e.transcript %}<br><span class="pill ok">Transkript: {{e.transcript.split()|length}} Wörter</span>{% endif %}</td>
+<td align=right><form class="inline" method="post" action="/inputs/del/example/{{loop.index0}}"><button class="mini sec">Entfernen</button></form></td></tr>{% endfor %}</table><br>
+<form class="row" method="post" action="/inputs/add"><input type="hidden" name="kind" value="example">
+<input type="text" name="url" placeholder="https://youtube.com/shorts/…" required>
+<input type="text" name="note" placeholder="Was gefällt dir daran? (Hook, Tempo, Humor, …)">
+<textarea name="transcript" rows="3" style="flex:1 1 100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit"
+placeholder="Optional: Transkript des Vorbilds einfügen (YouTube: „… mehr“ → „Transkript anzeigen“ → kopieren). Die KI lernt daraus Aufbau und Tempo, übernimmt aber keine Formulierungen."></textarea>
+<button>Vorbild hinzufügen</button></form></div>{% endif %}
 <div class="card"><h2>📺 Kanäle</h2><p class="mut">{% if topic.mode=='animated' %}Die neuesten, erfolgreichsten Videos dieser Kanäle werden als Ideen genutzt (nur Titel &amp; Beschreibung).{% else %}Nimmt automatisch die beliebtesten Videos eines Kanals. „Eigen/lizenziert“ nur für Kanäle, an deren Videos du die Rechte hast (dein Kanal, Clip-Programm, schriftliche Erlaubnis).{% endif %}</p>
 <table>{% for ch in topic.inputs.channels %}<tr><td>{{ch.url}}</td>{% if topic.mode!='animated' %}<td><span class="pill {{'ok' if ch.license=='own'}}">{{'eigen/lizenziert' if ch.license=='own' else 'nur CC'}}</span></td><td class="mut">{{ch.max_videos}} Videos/Lauf</td>{% endif %}
 <td align=right><form class="inline" method="post" action="/inputs/del/channel/{{loop.index0}}"><button class="mini sec">Entfernen</button></form></td></tr>{% endfor %}</table><br>
@@ -990,7 +1028,8 @@ oder ein direkter Datei-Link (nur „eigen/lizenziert“). Wird beim nächsten L
 <div class="btns"><button name="action" value="approve" class="okb">✓ Freigeben</button>
 <button name="action" value="post" class="okb" title="An alle aktiven Ausgänge">🚀 Freigeben & jetzt posten</button>
 <button name="action" value="save" class="sec">Titel speichern</button>
-<button name="action" value="reject" class="sec">✗ Ablehnen</button></div></div></form>
+<button name="action" value="reject" class="sec">✗ Ablehnen</button>
+<a href="/clip/{{k.id}}?dl=1" class="dl">⬇ Herunterladen</a></div></div></form>
 {% else %}<p class="mut">Keine offenen Vorschläge. Neue entstehen bei jedem Lauf (Start → ① Eingänge → Clips).</p>{% endfor %}</div>
 
 {% for key,label,undo in [('approved','✅ Freigegeben – wird beim nächsten Lauf gepostet',true),('posted','📤 Gepostet',false),('rejected','🗑 Abgelehnt',true)] %}
@@ -999,7 +1038,8 @@ oder ein direkter Datei-Link (nur „eigen/lizenziert“). Wird beim nächsten L
 <div class="mut">Score {{'%.1f'|format(k.score)}} · {{'%.0f'|format(k.end-k.start)}} s{% if k.posted %}<br>✓ {{k.posted}}{% endif %}</div>
 <div class="btns">{% if undo %}<form method="post" action="/clip/{{k.id}}/review"><button name="action" value="undo" class="mini sec">↩ Zurück zu Vorschlägen</button></form>{% endif %}
 {% if key=='approved' %}<form method="post" action="/clip/{{k.id}}/review"><button name="action" value="post" class="mini okb">🚀 Jetzt posten</button></form>{% endif %}
-{% if key=='rejected' %}<form method="post" action="/clip/{{k.id}}/delete"><button class="mini sec">Datei löschen</button></form>{% endif %}</div></div>{% endfor %}
+{% if key=='rejected' %}<form method="post" action="/clip/{{k.id}}/delete"><button class="mini sec">Datei löschen</button></form>{% endif %}
+{% if k.path|exists %}<a href="/clip/{{k.id}}?dl=1" class="dl mini">⬇</a>{% endif %}</div></div>{% endfor %}
 </div></details></div>{% endif %}{% endfor %}
 
 {% elif tab=='stats' %}
