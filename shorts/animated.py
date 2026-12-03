@@ -144,16 +144,34 @@ def find_ideas(cfg, db, t, limit=6):
 
 
 # ---------------------------------------------------------------- 2. Recherche (Wikipedia)
-def research(idea, n=2):
-    q = re.sub(r"[#|!?:\"“”]+", " ", idea["title"])
-    q = re.sub(r"\s+", " ", q).strip()[:120]
-    r = requests.get("https://en.wikipedia.org/w/api.php", headers=UA, timeout=30, params={
-        "action": "query", "format": "json", "generator": "search", "gsrsearch": q, "gsrlimit": n,
+def _wiki(lang, query, n):
+    r = requests.get(f"https://{lang}.wikipedia.org/w/api.php", headers=UA, timeout=30, params={
+        "action": "query", "format": "json", "generator": "search", "gsrsearch": query, "gsrlimit": n,
         "prop": "extracts", "exintro": 1, "explaintext": 1, "exchars": 1800})
     r.raise_for_status()
     pages = sorted((r.json().get("query", {}).get("pages") or {}).values(), key=lambda p: p.get("index", 99))
-    return [{"title": p["title"], "text": p.get("extract", ""),
-             "url": "https://en.wikipedia.org/wiki/" + p["title"].replace(" ", "_")} for p in pages if p.get("extract")]
+    return [{"title": p["title"], "text": p.get("extract", ""), "lang": lang,
+             "url": f"https://{lang}.wikipedia.org/wiki/" + p["title"].replace(" ", "_")}
+            for p in pages if len(p.get("extract", "")) > 200]
+
+
+def research(idea, n=2, topic_words=()):
+    """Fakten aus Wikipedia: erst Englisch, dann Deutsch (deutsche Titel), dann mit den Themenwörtern."""
+    q = re.sub(r"[#|!?:\"“”„()\[\]]+", " ", idea["title"])
+    q = re.sub(r"\s+", " ", q).strip()[:120]
+    tags = " ".join(idea.get("tags", [])[:4])
+    attempts = [("en", q), ("de", q)]
+    if tags:
+        attempts.append(("en", tags))
+    if topic_words:
+        attempts.append(("en", " ".join(sorted(topic_words))[:100]))
+    for lang, query in attempts:
+        if not query.strip():
+            continue
+        found = _wiki(lang, query, n)
+        if found:
+            return found
+    return []
 
 
 # ---------------------------------------------------------------- 3. Skript (Ollama)
@@ -240,12 +258,26 @@ def write_script(cfg, idea, facts, topic_name):
             j = _parse(raw)
         except (ValueError, AttributeError):
             j = {}
-        if len(j.get("script", "").split()) >= 40:
+        if len(j.get("script", "").split()) >= 35:
             break
         prompt += "\n\nIMPORTANT: the script field must contain the full voice-over of about " \
                   f"{s['words']} words, not a description."
+    target = s["words"]
+    if 0 < len(j.get("script", "").split()) < target * 0.75:  # zu kurz → gezielt ausbauen lassen
+        print(f"  ✍ Skript zu kurz ({len(j['script'].split())} Wörter) – KI baut es aus …")
+        expand = (f"Here is a draft voice-over script:\n\n{j['script']}\n\n"
+                  f"Rewrite and EXPAND it to {target} to {target + 20} words. Keep the hook as the first sentence, "
+                  "add 2 or 3 more interesting explanations or examples (only facts from below or common "
+                  "knowledge), keep short spoken sentences and end with a question to the viewer.\n\n"
+                  f"FACTS:\n{fact_txt[:2500]}\n\nReturn the same JSON object with all fields.")
+        try:
+            j2 = _parse(_ask(s, expand))
+            if len(j2.get("script", "").split()) > len(j["script"].split()):
+                j = {**j, **{k: v for k, v in j2.items() if v}}
+        except (ValueError, AttributeError):
+            pass
     script = j.get("script", "")
-    if len(script.split()) < 40:
+    if len(script.split()) < 35:
         raise RuntimeError("Die KI hat kein brauchbares Skript geliefert. Antwort der KI (Anfang): "
                            + re.sub(r"\s+", " ", raw)[:300])
     script = re.sub(r"[#*_]+", "", script)
@@ -401,8 +433,8 @@ def make_short(cfg, db, t, idea):
     print(f"💡 Idee: „{idea['title'][:80]}“ ({idea['views']:,} Aufrufe, {idea['channel']})")
     facts = []
     try:
-        facts = research(idea)
-        print("  📚 Fakten: " + (", ".join(f["title"] for f in facts) or "– keine passenden Artikel"))
+        facts = research(idea, topic_words=_keywords(t))
+        print("  📚 Fakten: " + (", ".join(f"{f['title']} ({f['lang']})" for f in facts) or "– keine passenden Artikel"))
     except Exception as ex:  # noqa: BLE001
         print(f"  (Wikipedia nicht erreichbar: {str(ex)[:80]})")
     print("  ✍ KI schreibt eigenes Skript …")

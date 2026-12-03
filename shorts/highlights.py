@@ -14,10 +14,17 @@ HOOK_WORDS = {
 }
 
 
+def load_audio(path, sr=16000):
+    """Audio per ffmpeg als 16-kHz-Mono-Array laden (umgeht Versionskonflikte des PyAV-Pakets)."""
+    raw = subprocess.run(["ffmpeg", "-v", "quiet", "-i", str(path), "-ac", "1", "-ar", str(sr),
+                          "-f", "f32le", "-"], capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.float32).copy()
+
+
 def transcribe(video, model_size="small"):
     from faster_whisper import WhisperModel
     model = WhisperModel(model_size, device="auto", compute_type="int8")
-    segs, inf = model.transcribe(str(video), word_timestamps=True, vad_filter=True)
+    segs, inf = model.transcribe(load_audio(video), word_timestamps=True, vad_filter=True)
     words = []
     for s in segs:
         for w in s.words or []:

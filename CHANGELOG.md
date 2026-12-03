@@ -1,5 +1,10 @@
 # Neuerungen
 
+## 2.0.3
+- Spracherkennung repariert (Konflikt mit PyAV 19: „unexpected keyword argument metadata_errors“) – betrifft beide Modi
+- Zu kurze KI-Skripte werden automatisch auf die gewünschte Länge ausgebaut
+- Wikipedia-Recherche auch auf Deutsch (deutsche Videotitel) und mit Themenwörtern
+
 ## 2.0.2
 - Animierte Shorts: Ideen müssen zum Thema passen (Relevanz-Suche, Themenwörter-Prüfung, „KI“ → „AI“), Kanal-Ideen haben Vorrang
 - KI-Skript zuverlässiger: feste Antwort-Struktur, längere Antworten, zweiter Versuch, Fehlantwort wird im Protokoll gezeigt
