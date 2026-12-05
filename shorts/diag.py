@@ -157,8 +157,21 @@ def run(cfg, db):
     except Exception:  # noqa: BLE001
         p("Ollama (KI):     ❌ nicht erreichbar → Einstellungen → „KI-Werkzeuge installieren“")
     p(f"Piper (Stimme):  {_pkg('piper-tts')}")
-    vp = animated.voice_path(cfg)
-    p(f"Stimmdatei:      {'✓ ' + vp.name if vp.exists() else '❌ ' + vp.name + ' fehlt → KI-Werkzeuge installieren'}")
+    p(f"Kokoro:          {_pkg('kokoro-onnx')} · Modelldateien: "
+      + ("✓" if all((animated.kokoro_dir(cfg) / f).exists() for f in animated.KOKORO_FILES.values()) else "❌ fehlen"))
+    p(f"Gewählte Stimme: {animated.VOICES.get(st['voice'], st['voice'])} → "
+      + ("✓ bereit" if animated.tts_ready(cfg) else "❌ fehlt → KI-Werkzeuge installieren"))
+    mus = [f for f in animated.music_dir(cfg).glob('*')] if animated.music_dir(cfg).exists() else []
+    p(f"Musik:           {len(mus)} Stück(e) · Lautstärke {round(st['music_volume'] * 100)} % · Schnitt alle {st['cut_seconds']} s")
+    from . import news
+    for t in cfg["topics"]:
+        for fd in t["inputs"].get("feeds", []):
+            try:
+                items = news.fetch(fd["url"])
+                p(f"Feed {(fd.get('label') or fd['url'])[:34]:34} ✓ {len(items)} Meldungen – neueste: „{items[0]['title'][:40]}“" if items
+                  else f"Feed {(fd.get('label') or fd['url'])[:34]:34} ⚠ leer")
+            except Exception as ex:  # noqa: BLE001
+                p(f"Feed {(fd.get('label') or fd['url'])[:34]:34} ❌ {str(ex)[:80]}")
     if st["pexels_key"]:
         try:
             import requests as rq

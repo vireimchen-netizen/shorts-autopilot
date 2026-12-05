@@ -30,6 +30,22 @@ fi
 echo "==> Piper (Stimme)"
 "$PY" -m pip install -q -U piper-tts && echo "    piper-tts $("$PY" -m pip show piper-tts | awk '/^Version:/{print $2}')"
 
+echo "==> Kokoro (natürlichere Stimmen)"
+"$PY" -m pip install -q -U kokoro-onnx && echo "    kokoro-onnx $("$PY" -m pip show kokoro-onnx | awk '/^Version:/{print $2}')" \
+  || echo "    ⚠ kokoro-onnx konnte nicht installiert werden – Piper-Stimmen gehen weiterhin"
+mkdir -p "$WORK/voices/kokoro"
+KBASE="https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
+for F in kokoro-v1.0.int8.onnx voices-v1.0.bin; do
+  if [ ! -s "$WORK/voices/kokoro/$F" ]; then
+    curl -fsSL -o "$WORK/voices/kokoro/$F.part" "$KBASE/$F" && mv "$WORK/voices/kokoro/$F.part" "$WORK/voices/kokoro/$F" \
+      && echo "    $F heruntergeladen" || { echo "    ⚠ $F: Download fehlgeschlagen"; rm -f "$WORK/voices/kokoro/$F.part"; }
+  else
+    echo "    $F vorhanden"
+  fi
+done
+
+# Piper-Stimme (auch als Ersatz, falls Kokoro nicht läuft)
+case "$VOICE" in kokoro:*) VOICE="en_US-ryan-high";; esac
 echo "==> Stimme $VOICE"
 mkdir -p "$WORK/voices"
 LOC="${VOICE%%-*}"; REST="${VOICE#*-}"; NAME="${REST%-*}"; Q="${REST##*-}"; LANG="${LOC%%_*}"

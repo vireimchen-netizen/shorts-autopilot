@@ -1,5 +1,13 @@
 # Neuerungen
 
+## 2.3.0
+- 📰 News-Feeds (RSS/Atom) als Ideenquelle für animierte Shorts – mit Schnellauswahl (The Verge, TechCrunch, IEEE Spectrum,
+  MIT Technology Review, The Robot Report); Fakten werden neu erzählt, Quelle steht in der Beschreibung
+- 🎙 Kokoro-Stimmen (deutlich natürlicher, lokal & kostenlos) – Piper bleibt als Ersatz
+- 🎵 Hintergrundmusik: eigene lizenzfreie Stücke hochladen, leise und mit Ein-/Ausblendung untergemischt
+- ⚡ Schnellere Schnitte (Standard alle 2,5 s, einstellbar), abwechselnder Zoom, Clips werden mit anderem Ausschnitt wiederverwendet
+- Zahlen in den Untertiteln grün hervorgehoben; Sprechtempo einstellbar
+
 ## 2.2.0
 - 🤝 Freigegebenes Material (Clip-Programme): Google-Drive-Ordner (auch Unterordner), Dropbox-Dateilinks und direkte Links
   als Eingang – neue Videos werden automatisch geholt und geschnitten

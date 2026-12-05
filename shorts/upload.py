@@ -53,7 +53,7 @@ def describe(clip, hashtags):
             tags.append(h)
     lic = clip.get("src_license") or "own"
     if lic.startswith("Eigener Inhalt"):
-        parts = [p.strip() for p in lic.split("|")[1:]]
+        parts = [p.strip() for p in lic.split("|")[1:] if not p.strip().startswith("Quelle")]
         credit = (f"\n\nInspired by: „{clip['src_title']}“ ({clip['src_channel']})\n{clip['src_url']}"
                   + "".join(f"\n{p.replace('Fakten', 'Facts').replace('Stock-Videos', 'Stock footage')}" for p in parts))
     elif lic.startswith("Freigegeben"):

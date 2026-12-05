@@ -238,7 +238,13 @@ def inputs_add():
     if not t:
         return go("topics", msg="Lege zuerst ein Thema an.")
     inp, kind, f = t["inputs"], request.form["kind"], request.form
-    if kind == "material":
+    if kind == "feed":
+        u = f.get("url", "").strip()
+        if not u.startswith("http"):
+            return go("inputs", tn, msg="Bitte die Adresse eines RSS-/Atom-Feeds eintragen.")
+        if not any(x["url"] == u for x in inp.setdefault("feeds", [])):
+            inp["feeds"].append({"url": u, "label": f.get("label", "").strip()[:60]})
+    elif kind == "material":
         from shorts import providers as pv
         u = f.get("url", "").strip()
         if not u.startswith("http"):
@@ -304,7 +310,7 @@ def inputs_del(kind, i):
     tn = cur_topic(c)
     inp = C.topic(c, tn)["inputs"]
     key = {"query": "search_queries", "channel": "channels", "video": "videos", "example": "examples",
-           "material": "material"}[kind]
+           "material": "material", "feed": "feeds"}[kind]
     if 0 <= i < len(inp[key]):
         inp[key].pop(i)
         C.save(c)
@@ -598,8 +604,34 @@ def animated_settings():
     a["voice"] = f.get("voice") if f.get("voice") in animated.VOICES else a.get("voice", "en_US-ryan-high")
     a["words"] = max(60, min(200, int(f.get("words") or 120)))
     a["per_run"] = max(1, min(10, int(f.get("per_run") or 2)))
+    a["cut_seconds"] = max(1.2, min(8.0, float(f.get("cut_seconds") or 2.5)))
+    a["music_volume"] = max(0.02, min(0.5, float(f.get("music_volume") or 12) / 100))
+    a["speed"] = max(0.8, min(1.3, float(f.get("speed") or 100) / 100))
     C.save(c)
     return redirect(url_for("index", tab="settings", msg="Gespeichert.") + "#animated")
+
+
+@app.post("/music/upload")
+def music_upload():
+    from shorts import animated
+    c = cfg()
+    d = animated.music_dir(c)
+    d.mkdir(parents=True, exist_ok=True)
+    n = 0
+    for file in request.files.getlist("files"):
+        name = re.sub(r"[^\w.\- ]+", "", Path(file.filename or "").name).strip()
+        if name and Path(name).suffix.lower() in (".mp3", ".m4a", ".wav", ".ogg", ".aac"):
+            file.save(d / name)
+            n += 1
+    return redirect(url_for("index", tab="settings", msg=f"{n} Musikstück(e) hochgeladen.") + "#animated")
+
+
+@app.post("/music/delete/<path:name>")
+def music_delete(name):
+    from shorts import animated
+    p = animated.music_dir(cfg()) / Path(name).name
+    p.unlink(missing_ok=True)
+    return redirect(url_for("index", tab="settings") + "#animated")
 
 
 @app.post("/ai/install")
@@ -808,7 +840,8 @@ def index():
               "uploads": d.q("SELECT COUNT(*) n FROM uploads")[0]["n"],
               "open": sum(opened.values()), "views": sum(views.values())}
     resp = app.make_response(render_template_string(
-        PAGE, c=c, tab=tab, providers=providers.PROVIDERS, voices=__import__("shorts.animated", fromlist=["VOICES"]).VOICES, msg=request.args.get("msg"), tn=tn, topic=C.topic(c, tn),
+        PAGE, c=c, tab=tab, providers=providers.PROVIDERS, suggested_feeds=__import__("shorts.news", fromlist=["SUGGESTED"]).SUGGESTED,
+        music=sorted(p.name for p in __import__("shorts.animated", fromlist=["music_dir"]).music_dir(c).glob("*") if p.is_file()) if tab == "settings" and __import__("shorts.animated", fromlist=["music_dir"]).music_dir(c).exists() else [], voices=__import__("shorts.animated", fromlist=["VOICES"]).VOICES, msg=request.args.get("msg"), tn=tn, topic=C.topic(c, tn),
         groups=groups, counts=counts, report=learn.report(d, None if tn in (None, "*") else tn),
         job=JOB["name"], port=PORT, now=time.strftime("%H:%M"),
         version=version_info() if tab == "settings" else None, app_version=read_version(),
@@ -951,7 +984,17 @@ erfolgreiche YouTube-Videos (offizielle Schnittstelle, kein Download), recherchi
 <table>{% for q in topic.inputs.search_queries %}<tr><td>{{q}}</td><td align=right><form class="inline" method="post" action="/inputs/del/query/{{loop.index0}}"><button class="mini sec">Entfernen</button></form></td></tr>{% endfor %}</table><br>
 <form class="row" method="post" action="/inputs/add"><input type="hidden" name="kind" value="query"><input type="text" name="query" placeholder="z. B. robotics lecture"><button>Hinzufügen</button></form></div>
 
-{% if topic.mode=='animated' %}<div class="card"><h2>⭐ Vorbilder & Stil</h2>
+{% if topic.mode=='animated' %}<div class="card"><h2>📰 News-Feeds</h2>
+<p class="mut">Aktuelle Tech-Meldungen als Ideen: Die App liest Schlagzeile und Kurztext, die KI erzählt die Fakten in eigenen Worten
+neu, die Quelle steht in der Beschreibung. Ideal für „AI &amp; Robot News in 40 Sekunden“.</p>
+<table>{% for fd in topic.inputs.feeds %}<tr><td style="word-break:break-all"><b>{{fd.label or fd.url}}</b>{% if fd.label %}<br><span class="mut">{{fd.url}}</span>{% endif %}</td>
+<td align=right><form class="inline" method="post" action="/inputs/del/feed/{{loop.index0}}"><button class="mini sec">Entfernen</button></form></td></tr>{% endfor %}</table>
+<p class="mut" style="margin:10px 0 6px">Schnell hinzufügen:</p><div class="btns" style="margin-top:0">
+{% for label, url in suggested_feeds.items() if url not in topic.inputs.feeds|map(attribute='url')|list %}
+<form method="post" action="/inputs/add"><input type="hidden" name="kind" value="feed"><input type="hidden" name="url" value="{{url}}"><input type="hidden" name="label" value="{{label}}"><button class="mini sec">+ {{label}}</button></form>{% endfor %}</div><br>
+<form class="row" method="post" action="/inputs/add"><input type="hidden" name="kind" value="feed">
+<input type="text" name="url" placeholder="Eigener Feed: https://…/feed" required><input type="text" name="label" placeholder="Name (optional)"><button>Feed hinzufügen</button></form></div>
+<div class="card"><h2>⭐ Vorbilder & Stil</h2>
 <p class="mut">Verlinke Shorts, die dir gefallen, und schreib dazu, <b>was</b> dir daran gefällt. Die App liest Titel, Länge und Hashtags
 (das Video selbst kann sie nicht ansehen) – deine Beschreibung ist deshalb das Wichtigste. Die Länge deiner Shorts richtet sich nach den Vorbildern.</p>
 <form method="post" action="/inputs/style"><label class="mut">Stil-Beschreibung für dieses Thema (Deutsch ist ok)</label>
@@ -1135,11 +1178,19 @@ oder <a href="https://www.pexels.com/api/" target="_blank">Pexels</a> eintragen 
 <label>Stimme<br><select name="voice">{% for v,l in voices.items() %}<option value="{{v}}" {{'selected' if c.animated.voice==v}}>{{l}}</option>{% endfor %}</select></label>
 <label>Wörter pro Short (≈ Länge)<br><input type="number" name="words" value="{{c.animated.words}}" min="60" max="200"></label>
 <label>Shorts pro Lauf & Thema<br><input type="number" name="per_run" value="{{c.animated.per_run}}" min="1" max="10"></label>
+<label>Schnitt-Tempo: neues Bild alle … Sekunden<br><input type="number" name="cut_seconds" value="{{c.animated.cut_seconds}}" min="1.2" max="8" step="0.1"></label>
+<label>Sprechtempo (%)<br><input type="number" name="speed" value="{{(c.animated.speed*100)|round|int}}" min="80" max="130" step="5"></label>
+<label>Musik-Lautstärke (%)<br><input type="number" name="music_volume" value="{{(c.animated.music_volume*100)|round|int}}" min="2" max="50"></label>
 <div><br><button>Speichern</button></div></form>
 <div class="btns">{% if c.animated.pexels_key %}<form method="post" action="/animated/settings"><input type="hidden" name="pexels_clear" value="1"><input type="hidden" name="model" value="{{c.animated.model}}"><input type="hidden" name="voice" value="{{c.animated.voice}}"><input type="hidden" name="words" value="{{c.animated.words}}"><input type="hidden" name="per_run" value="{{c.animated.per_run}}"><button class="mini sec">Pexels-Schlüssel löschen</button></form>{% endif %}
 {% if c.animated.pixabay_key %}<form method="post" action="/animated/settings"><input type="hidden" name="pixabay_clear" value="1"><input type="hidden" name="model" value="{{c.animated.model}}"><input type="hidden" name="voice" value="{{c.animated.voice}}"><input type="hidden" name="words" value="{{c.animated.words}}"><input type="hidden" name="per_run" value="{{c.animated.per_run}}"><button class="mini sec">Pixabay-Schlüssel löschen</button></form>{% endif %}
 <form method="post" action="/ai/install"><button class="mini" {{'disabled' if job}}>⬇ KI-Werkzeuge installieren / aktualisieren</button></form></div>
-<p class="mut" style="margin-top:8px">Nach Modell- oder Stimmwechsel erneut „installieren“ tippen.</p></div>
+<p class="mut" style="margin-top:8px">Nach Modell- oder Stimmwechsel erneut „installieren“ tippen. Die ★-Stimmen (Kokoro) klingen am natürlichsten.</p>
+<h2 style="margin-top:16px">🎵 Hintergrundmusik</h2>
+<p class="mut">Lade lizenzfreie Musik hoch, z. B. aus der <a href="https://studio.youtube.com/channel/UC/music" target="_blank">YouTube Audio Library</a>
+(YouTube Studio → Audio-Mediathek; Titel ohne „Namensnennung erforderlich“ sind am einfachsten). Pro Short wird zufällig ein Stück leise untergelegt. Ohne Musik: keine.</p>
+<table>{% for m in music %}<tr><td>🎵 {{m}}</td><td align=right><form class="inline" method="post" action="/music/delete/{{m|urlencode}}"><button class="mini sec">Löschen</button></form></td></tr>{% endfor %}</table>
+<form class="row" method="post" action="/music/upload" enctype="multipart/form-data" style="margin-top:8px"><input type="file" name="files" accept="audio/*" multiple><button class="sec">Musik hochladen</button></form></div>
 {% if has_cookies or n_failed %}<div class="card" id="cookies"><h2>🍪 YouTube-Downloads</h2>
 <p>{% if has_cookies %}<span class="pill warn">Cookies hinterlegt – nicht empfohlen</span>{% endif %}
 {% if n_failed %} <span class="pill warn">{{n_failed}} Video(s) wegen Download-Fehler 7 Tage pausiert</span>{% endif %}</p>

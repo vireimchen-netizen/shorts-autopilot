@@ -82,8 +82,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             s = w["start"] - start
             e = (grp[j + 1]["start"] if j + 1 < len(grp) else grp[-1]["end"]) - start
             txt = " ".join(
-                ("{\\c&H00FFFF&\\fscx115\\fscy115}" + x["word"].strip().upper() + "{\\r}")
-                if x is w else x["word"].strip().upper() for x in grp)
+                ("{\\c&H00FFFF&\\fscx115\\fscy115}" + x["word"].strip().upper() + "{\\r}") if x is w
+                else ("{\\c&H55FF55&}" + x["word"].strip().upper() + "{\\r}") if re.search(r"\d", x["word"])
+                else x["word"].strip().upper() for x in grp)  # Zahlen grün hervorheben
             lines.append(f"Dialogue: 0,{ts(s)},{ts(e)},Default,,0,0,0,,{txt}")
     hook = clean_hook(hook)
     if hook:  # großer Titel oben in den ersten Sekunden, weiße Box, sanftes Ausblenden

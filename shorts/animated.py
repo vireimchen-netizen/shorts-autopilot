@@ -26,6 +26,12 @@ from . import config as C
 UA = {"User-Agent": "ShortsAutopilot/2.0 (self-hosted video tool)"}
 OLLAMA = "http://127.0.0.1:11434"
 VOICES = {
+    "kokoro:af_heart": "Heart (US, weiblich) – Kokoro, sehr natürlich ★",
+    "kokoro:am_michael": "Michael (US, männlich) – Kokoro ★",
+    "kokoro:am_fenrir": "Fenrir (US, männlich, energisch) – Kokoro",
+    "kokoro:af_bella": "Bella (US, weiblich) – Kokoro",
+    "kokoro:bm_george": "George (UK, männlich) – Kokoro",
+    "kokoro:bf_emma": "Emma (UK, weiblich) – Kokoro",
     "en_US-ryan-high": "Ryan (US, männlich)",
     "en_US-lessac-medium": "Lessac (US, weiblich)",
     "en_US-amy-medium": "Amy (US, weiblich)",
@@ -40,7 +46,11 @@ def settings(cfg):
     return {"pexels_key": a.get("pexels_key", ""), "pixabay_key": a.get("pixabay_key", ""),
             "model": a.get("model", "qwen2.5:7b"),
             "voice": a.get("voice", "en_US-ryan-high"), "words": int(a.get("words", 120)),
-            "per_run": int(a.get("per_run", 2))}
+            "per_run": int(a.get("per_run", 2)), "cut_seconds": float(a.get("cut_seconds", 2.5)),
+            "music_volume": float(a.get("music_volume", 0.12)), "speed": float(a.get("speed", 1.0))}
+
+
+KOKORO_FILES = {"model": "kokoro-v1.0.int8.onnx", "voices": "voices-v1.0.bin"}
 
 
 # ---------------------------------------------------------------- 1. Ideen (YouTube Data API)
@@ -246,10 +256,10 @@ def research(idea, n=2, topic_words=()):
 SYSTEM = ("You are a scriptwriter for viral, factual YouTube Shorts. You always write original text in your own words "
           "and you answer only with the requested JSON object.")
 
-PROMPT = """Write a YouTube Shorts voice-over script about the topic of this trending video.
+PROMPT = """Write a YouTube Shorts voice-over script about the subject below.
 
 TOPIC AREA: {topic}
-TRENDING VIDEO (inspiration for the subject only - do NOT copy its wording or claims):
+{source_label}
 Title: {title}
 Description: {desc}
 
@@ -320,8 +330,14 @@ def write_script(cfg, idea, facts, topic_name, examples=(), style=""):
     s = dict(settings(cfg))
     s["words"] = target_words(cfg, examples)
     fact_txt = "\n\n".join(f"[{f['title']}] {f['text']}" for f in facts) or "(no extra facts - stay general)"
+    if idea.get("kind") == "news":
+        label = ("NEWS ARTICLE (the facts in it may be used - retell them accurately in your own words, "
+                 "do not exaggerate, do not copy sentences):")
+    else:
+        label = "TRENDING VIDEO (inspiration for the subject only - do NOT copy its wording or claims):"
     prompt = PROMPT.format(topic=topic_name, title=idea["title"], desc=idea["description"][:800],
-                           facts=fact_txt[:3500], words=s["words"], examples=examples_block(examples, style))
+                           facts=fact_txt[:3500], words=s["words"], examples=examples_block(examples, style),
+                           source_label=label)
     raw, j = "", {}
     for attempt in range(2):
         raw = _ask(s, prompt)
@@ -369,8 +385,51 @@ def voice_url(voice):
     return VOICE_URL.format(lang=loc.split("_")[0], loc=loc, name=name, q=q, voice=voice)
 
 
+def kokoro_dir(cfg):
+    return C.work_dir(cfg) / "voices" / "kokoro"
+
+
+def tts_ready(cfg):
+    v = settings(cfg)["voice"]
+    if v.startswith("kokoro:"):
+        d = kokoro_dir(cfg)
+        return all((d / f).exists() for f in KOKORO_FILES.values())
+    return voice_path(cfg).exists()
+
+
+def _tts_kokoro(cfg, text, out: Path):
+    from kokoro_onnx import Kokoro
+    d = kokoro_dir(cfg)
+    if not all((d / f).exists() for f in KOKORO_FILES.values()):
+        raise RuntimeError("Kokoro-Stimme fehlt – Einstellungen → „KI-Werkzeuge installieren“.")
+    k = Kokoro(str(d / KOKORO_FILES["model"]), str(d / KOKORO_FILES["voices"]))
+    voice = settings(cfg)["voice"].split(":", 1)[1]
+    lang = "en-gb" if voice.startswith("b") else "en-us"
+    samples, sr = k.create(text, voice=voice, speed=settings(cfg)["speed"], lang=lang)
+    pcm = (np.clip(np.asarray(samples, dtype=np.float32), -1, 1) * 32767).astype(np.int16)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(out), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(int(sr))
+        wf.writeframes(pcm.tobytes())
+    return out
+
+
 def tts(cfg, text, out: Path):
-    vp = voice_path(cfg)
+    if settings(cfg)["voice"].startswith("kokoro:"):
+        try:
+            return _tts_kokoro(cfg, text, out)
+        except Exception as ex:  # noqa: BLE001
+            if not voice_path(cfg, "en_US-ryan-high").exists():
+                raise
+            print(f"  (Kokoro nicht verfügbar: {str(ex)[:80]} – nutze Piper „Ryan“)")
+            return _tts_piper(cfg, text, out, "en_US-ryan-high")
+    return _tts_piper(cfg, text, out)
+
+
+def _tts_piper(cfg, text, out: Path, voice=None):
+    vp = voice_path(cfg, voice)
     if not vp.exists():
         raise RuntimeError("Stimme fehlt – Einstellungen → „KI-Werkzeuge installieren“.")
     from piper import PiperVoice
@@ -455,11 +514,28 @@ def stock_clip(cfg, query, used, credits):
     return None
 
 
+def music_dir(cfg):
+    return C.work_dir(cfg) / "music"
+
+
+def pick_music(cfg):
+    d = music_dir(cfg)
+    files = [f for f in d.glob("*") if f.suffix.lower() in (".mp3", ".m4a", ".wav", ".ogg", ".aac")] if d.exists() else []
+    return random.choice(files) if files else None
+
+
 PALETTES = [("0x0f172a", "0x7c3aed"), ("0x111827", "0x0ea5e9"), ("0x1e1b4b", "0xdb2777"), ("0x052e16", "0x16a34a")]
 
 
 # ---------------------------------------------------------------- 6. Schnitt
-def render(cfg, script, words, audio: Path, broll, out: Path, hook=None):
+def _clip_len(path):
+    try:
+        return audio_seconds(path)
+    except Exception:  # noqa: BLE001
+        return 0.0
+
+
+def render(cfg, script, words, audio: Path, broll, out: Path, hook=None, music=None):
     from .render import _ass
     dur = audio_seconds(audio)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -470,14 +546,22 @@ def render(cfg, script, words, audio: Path, broll, out: Path, hook=None):
     ass_arg = str(ass).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
     inputs, chains = [], []
     if broll:
-        seg = dur / len(broll)
-        for i, b in enumerate(broll):
-            inputs += ["-stream_loop", "-1", "-t", f"{seg + 0.05:.3f}", "-i", str(b)]
-            chains.append(f"[{i}:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,"
-                          f"fps={FPS},trim=duration={seg:.3f},setpts=PTS-STARTPTS,"
+        # schnelle Schnitte: alle ~cut_seconds ein neues Bild; Clips werden bei Bedarf mit anderem Ausschnitt wiederverwendet
+        cut = max(1.2, settings(cfg)["cut_seconds"])
+        n = max(len(broll), min(30, int(np.ceil(dur / cut))))
+        seg = dur / n
+        lens = {b: _clip_len(b) for b in broll}
+        for i in range(n):
+            b = broll[i % len(broll)]
+            rnd = (i // len(broll)) * 0.37 % 1  # beim Wiederholen andere Stelle im Clip
+            start = max(0.0, (lens[b] - seg - 0.1)) * rnd
+            inputs += ["-ss", f"{start:.2f}", "-stream_loop", "-1", "-t", f"{seg + 0.05:.3f}", "-i", str(b)]
+            zoom = 1.0 + (0.06 if i % 2 else 0.0)  # abwechselnd leicht reingezoomt → mehr Dynamik
+            chains.append(f"[{i}:v]scale={int(W * zoom)}:{int(H * zoom)}:force_original_aspect_ratio=increase,"
+                          f"crop={W}:{H},setsar=1,fps={FPS},trim=duration={seg:.3f},setpts=PTS-STARTPTS,"
                           f"eq=brightness=-0.06:saturation=1.1[v{i}]")
-        chains.append("".join(f"[v{i}]" for i in range(len(broll))) + f"concat=n={len(broll)}:v=1:a=0[bg]")
-        n_in = len(broll)
+        chains.append("".join(f"[v{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=0[bg]")
+        n_in = n
     else:
         c0, c1 = random.choice(PALETTES)
         inputs += ["-f", "lavfi", "-t", f"{dur:.3f}", "-i",
@@ -485,8 +569,16 @@ def render(cfg, script, words, audio: Path, broll, out: Path, hook=None):
         chains.append("[0:v]setsar=1[bg]")
         n_in = 1
     chains.append(f"[bg]ass='{ass_arg}',drawbox=x=0:y=ih-14:w=iw*t/{dur:.3f}:h=14:color=white@0.85:t=fill[v]")
-    cmd = ["ffmpeg", "-y", "-v", "error", *inputs, "-i", str(audio), "-filter_complex", ";".join(chains),
-           "-map", "[v]", "-map", f"{n_in}:a", "-t", f"{dur:.3f}", "-c:v", "libx264", "-preset", "veryfast",
+    inputs += ["-i", str(audio)]
+    amap = f"{n_in}:a"
+    if music:  # leise Hintergrundmusik, sanft ein- und ausgeblendet
+        vol = max(0.02, min(0.5, settings(cfg)["music_volume"]))
+        inputs += ["-stream_loop", "-1", "-i", str(music)]
+        chains.append(f"[{n_in + 1}:a]volume={vol},afade=t=in:d=1,afade=t=out:st={max(0, dur - 1.5):.2f}:d=1.5,"
+                      f"atrim=duration={dur:.3f}[mus];[{n_in}:a][mus]amix=inputs=2:duration=first:normalize=0[aud]")
+        amap = "[aud]"
+    cmd = ["ffmpeg", "-y", "-v", "error", *inputs, "-filter_complex", ";".join(chains),
+           "-map", "[v]", "-map", amap, "-t", f"{dur:.3f}", "-c:v", "libx264", "-preset", "veryfast",
            "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(tmp)]
     r = subprocess.run(cmd, capture_output=True, text=True)
     ass.unlink(missing_ok=True)
@@ -501,13 +593,18 @@ def render(cfg, script, words, audio: Path, broll, out: Path, hook=None):
 def make_short(cfg, db, t, idea, examples=()):
     from . import highlights
     name, wd = t["name"], C.work_dir(cfg)
-    print(f"💡 Idee: „{idea['title'][:80]}“ ({idea['views']:,} Aufrufe, {idea['channel']})")
+    if idea.get("kind") == "news":
+        print(f"📰 News: „{idea['title'][:80]}“ ({idea['channel']})")
+    else:
+        print(f"💡 Idee: „{idea['title'][:80]}“ ({idea['views']:,} Aufrufe, {idea['channel']})")
     facts = []
     try:
         facts = research(idea, topic_words=_keywords(t))
         print("  📚 Fakten: " + (", ".join(f"{f['title']} ({f['lang']})" for f in facts) or "– keine passenden Artikel"))
     except Exception as ex:  # noqa: BLE001
         print(f"  (Wikipedia nicht erreichbar: {str(ex)[:80]})")
+    if idea.get("kind") == "news" and idea.get("description"):
+        facts.insert(0, {"title": idea["channel"], "text": idea["description"], "lang": "news", "url": idea["url"]})
     print("  ✍ KI schreibt eigenes Skript …")
     sc = write_script(cfg, idea, facts, name, examples, t["inputs"].get("style", ""))
     print(f"  „{sc['title']}“ – {len(sc['script'].split())} Wörter")
@@ -517,7 +614,7 @@ def make_short(cfg, db, t, idea, examples=()):
     dur = audio_seconds(audio)
     print(f"  🎙 Sprachaufnahme: {dur:.0f} s")
     broll, used, credits = [], set(), set()
-    n_clips = max(3, min(10, round(dur / 5)))
+    n_clips = max(3, min(10, round(dur / 4)))
     for q in (sc["visuals"] * 3)[:n_clips * 2]:
         if len(broll) >= n_clips:
             break
@@ -532,11 +629,17 @@ def make_short(cfg, db, t, idea, examples=()):
     print(f"  🎞 Bilder: {len(broll)} Stock-Clips ({', '.join(sorted(credits))})" if broll
           else "  🎞 Bilder: animierter Farbverlauf (kein Pexels-/Pixabay-Schlüssel)")
     out = wd / "clips" / re.sub(r"[^\w-]+", "_", name) / f"anim_{idea['id']}.mp4"
-    render(cfg, sc["script"], words, audio, broll, out, sc["hook"])
+    music = pick_music(cfg)
+    if music:
+        print(f"  🎵 Musik: {music.name}")
+    render(cfg, sc["script"], words, audio, broll, out, sc["hook"], music)
     feats = highlights._features(sc["script"], dur, np.ones(4), np.ones(4), "en")
     lic = "Eigener Inhalt (KI-Skript)"
-    if facts:
-        lic += " | Fakten: Wikipedia (CC BY-SA): " + ", ".join(f["title"] for f in facts)
+    wiki = [f["title"] for f in facts if f.get("lang") != "news"]
+    if idea.get("kind") == "news":
+        lic += f" | Quelle: {idea['channel']} – {idea['url']}"
+    if wiki:
+        lic += " | Fakten: Wikipedia (CC BY-SA): " + ", ".join(wiki)
     if broll:
         lic += " | Stock-Videos: " + ", ".join(sorted(credits))
     db.add_source({"id": idea["id"], "title": idea["title"], "channel": idea["channel"],
@@ -552,9 +655,11 @@ def make_short(cfg, db, t, idea, examples=()):
 
 
 def run_topic(cfg, db, t, push_err=None):
+    from . import news
     s = settings(cfg)
-    if not t["inputs"]["search_queries"] and not t["inputs"]["channels"]:
-        print("  Keine Suchbegriffe/Kanäle als Ideengeber eingetragen.")
+    inp = t["inputs"]
+    if not inp["search_queries"] and not inp["channels"] and not inp.get("feeds"):
+        print("  Keine Ideengeber eingetragen (News-Feeds, Suchbegriffe oder Kanäle).")
         return 0
     try:
         examples = load_examples(cfg, t)
@@ -564,8 +669,23 @@ def run_topic(cfg, db, t, push_err=None):
     if examples or t["inputs"].get("style", "").strip():
         print(f"⭐ Vorbilder: {len(examples)}" + (" + Stil-Beschreibung" if t["inputs"].get("style", "").strip() else "")
               + f" → Ziel ca. {target_words(cfg, examples)} Wörter")
-    print("🔎 Suche erfolgreiche Videos als Ideengeber (offizielle YouTube-API) …")
-    ideas = find_ideas(cfg, db, t)
+    ideas = []
+    if inp.get("feeds"):
+        print(f"📰 Lese {len(inp['feeds'])} News-Feed(s) …")
+        ideas += news.ideas(db, t)
+        print(f"  {len(ideas)} neue Meldungen")
+    if inp["search_queries"] or inp["channels"]:
+        print("🔎 Suche erfolgreiche Videos als Ideengeber (offizielle YouTube-API) …")
+        try:
+            yt_ideas = find_ideas(cfg, db, t)
+        except Exception as ex:  # noqa: BLE001
+            yt_ideas = []
+            print(f"  ✗ {str(ex)[:150]}")
+        # abwechselnd News und Video-Ideen → mehr Abwechslung
+        merged, a, b = [], ideas, yt_ideas
+        for i in range(max(len(a), len(b))):
+            merged += ([a[i]] if i < len(a) else []) + ([b[i]] if i < len(b) else [])
+        ideas = merged
     if not ideas:
         print("  Keine neuen Ideen gefunden.")
         return 0
