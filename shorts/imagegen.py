@@ -17,10 +17,28 @@ def _ok_image(data):
     return data[:3] == b"\xff\xd8\xff" or data[:8] == b"\x89PNG\r\n\x1a\n" or data[:4] == b"RIFF"
 
 
-def pollinations(prompt, out: Path, seed):
+_LAST = {"t": 0.0}
+BLOCKED = {"pollinations": False}  # nach „402/Payment Required“ für den Rest des Laufs überspringen
+
+
+class Unavailable(RuntimeError):
+    pass
+
+
+def pollinations(prompt, out: Path, seed, token=""):
+    if BLOCKED["pollinations"]:
+        raise Unavailable("Pollinations verlangt eine Anmeldung/Bezahlung")
+    wait = (3 if token else 16) - (time.time() - _LAST["t"])  # ohne Anmeldung nur ca. 1 Bild / 15 s
+    if wait > 0:
+        time.sleep(wait)
     url = (f"https://image.pollinations.ai/prompt/{quote(prompt[:900])}"
            f"?width=1080&height=1920&model=flux&nologo=true&safe=true&seed={seed}")
-    r = requests.get(url, headers=UA, timeout=150)
+    headers = {**UA, **({"Authorization": f"Bearer {token}"} if token else {})}
+    r = requests.get(url, headers=headers, timeout=150)
+    _LAST["t"] = time.time()
+    if r.status_code in (401, 402, 403):
+        BLOCKED["pollinations"] = True
+        raise Unavailable(f"Pollinations verlangt eine Anmeldung/Bezahlung (HTTP {r.status_code})")
     r.raise_for_status()
     if not _ok_image(r.content):
         raise RuntimeError("Pollinations lieferte kein Bild")
@@ -57,12 +75,15 @@ def generate(cfg, prompt, cache_dir: Path, seed=None):
     order = []
     if a.get("cf_account") and a.get("cf_token"):
         order.append(("Cloudflare", lambda: cloudflare(full, out, seed, a["cf_account"], a["cf_token"])))
-    order.append(("Pollinations", lambda: pollinations(full, out, seed)))
+    order.append(("Pollinations", lambda: pollinations(full, out, seed, a.get("pollinations_token", ""))))
     errors = []
     for name, fn in order:
         for attempt in range(2):
             try:
                 return fn()
+            except Unavailable as ex:
+                errors.append(f"{name}: {ex}")
+                break
             except RuntimeError as ex:
                 if "ungültig" in str(ex):
                     raise

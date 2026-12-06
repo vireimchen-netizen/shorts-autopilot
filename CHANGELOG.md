@@ -1,5 +1,10 @@
 # Neuerungen
 
+## 2.4.1
+- KI-Bilder: Pollinations verlangt inzwischen oft eine Anmeldung („402“) – wird jetzt sofort erkannt und übersprungen,
+  Pausen zwischen Anfragen, optionaler Pollinations-Token; Cloudflare empfohlen
+- Zu kurze Skripte werden bis zu zweimal ausgebaut
+
 ## 2.4.0
 - 🖼 KI-Bilder pro Szene: Die KI teilt das Skript in Szenen und beschreibt für jede ein passendes Bild; die Bilder werden
   per FLUX erzeugt (kostenlos über Pollinations, optional Cloudflare Workers AI) und mit Zoom/Schwenk animiert

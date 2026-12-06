@@ -359,7 +359,9 @@ def write_script(cfg, idea, facts, topic_name, examples=(), style=""):
         prompt += "\n\nIMPORTANT: the script field must contain the full voice-over of about " \
                   f"{s['words']} words, not a description."
     target = s["words"]
-    if 0 < len(j.get("script", "").split()) < target * 0.75:  # zu kurz → gezielt ausbauen lassen
+    for _round in range(2):  # zu kurz → bis zu zweimal gezielt ausbauen lassen
+        if not (0 < len(j.get("script", "").split()) < target * 0.75):
+            break
         print(f"  ✍ Skript zu kurz ({len(j['script'].split())} Wörter) – KI baut es aus …")
         expand = (f"Here is a draft voice-over script:\n\n{j['script']}\n\n"
                   f"Rewrite and EXPAND it to {target} to {target + 20} words. Keep the hook as the first sentence, "
@@ -672,12 +674,17 @@ def ai_scenes(cfg, sc, words, dur, work, credits):
     cut = max(1.5, settings(cfg)["cut_seconds"])
     print(f"  🖼 Erzeuge {len(scenes)} KI-Bilder …")
     shots, fails, seed0 = [], 0, random.randint(1, 10 ** 6)
+    imagegen.BLOCKED["pollinations"] = False
     for k, s in enumerate(scenes):
         try:
             img = imagegen.generate(cfg, s["image"], C.work_dir(cfg) / "aiimages", seed0 + k)
         except RuntimeError as ex:
             if "ungültig" in str(ex):
                 raise
+            if "Anmeldung" in str(ex) and not (cfg.get("animated") or {}).get("cf_token"):
+                print("    ✗ Pollinations verlangt eine Anmeldung – bitte Cloudflare einrichten "
+                      "(Einstellungen → Animierte Shorts). Nutze für diesen Short Stock-Videos.")
+                return []
             fails += 1
             print(f"    ✗ Szene {k + 1}: {str(ex)[:90]}")
             img = shots[-1]["path"] if shots else None
