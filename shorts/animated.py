@@ -47,7 +47,8 @@ def settings(cfg):
             "model": a.get("model", "qwen2.5:7b"),
             "voice": a.get("voice", "en_US-ryan-high"), "words": int(a.get("words", 120)),
             "per_run": int(a.get("per_run", 2)), "cut_seconds": float(a.get("cut_seconds", 2.5)),
-            "music_volume": float(a.get("music_volume", 0.12)), "speed": float(a.get("speed", 1.0))}
+            "music_volume": float(a.get("music_volume", 0.12)), "speed": float(a.get("speed", 1.0)),
+            "visual_mode": a.get("visual_mode", "ai")}
 
 
 KOKORO_FILES = {"model": "kokoro-v1.0.int8.onnx", "voices": "voices-v1.0.bin"}
@@ -280,6 +281,12 @@ FIELDS OF THE JSON OBJECT:
 - hook: on-screen text for the first seconds, max 6 words
 - script: the complete voice-over text (about {words} words)
 - visuals: list of 5 to 8 short English stock-footage search terms matching the script in order
+- scenes: the script split into 6 to 10 scenes in order. Each scene has
+    "line": the exact sentence(s) of the script spoken in this scene (together all lines = the full script),
+    "image": a vivid, specific English image prompt that shows EXACTLY what the line is about - concrete subject,
+             action, setting, camera angle, mood (e.g. "close-up of a sleek white humanoid robot folding a towel in a
+             modern bright apartment, soft morning light"). Modern and futuristic look. If a real robot, product or
+             company is named, describe its real appearance. Never ask for text, logos or words in the image.
 - hashtags: list of 4 to 6 hashtags, the first one is #shorts"""
 
 SCHEMA = {
@@ -289,9 +296,11 @@ SCHEMA = {
         "hook": {"type": "string"},
         "script": {"type": "string"},
         "visuals": {"type": "array", "items": {"type": "string"}},
+        "scenes": {"type": "array", "items": {"type": "object", "properties": {
+            "line": {"type": "string"}, "image": {"type": "string"}}, "required": ["line", "image"]}},
         "hashtags": {"type": "array", "items": {"type": "string"}},
     },
-    "required": ["title", "hook", "script", "visuals", "hashtags"],
+    "required": ["title", "hook", "script", "visuals", "scenes", "hashtags"],
 }
 
 
@@ -371,8 +380,45 @@ def write_script(cfg, idea, facts, topic_name, examples=(), style=""):
     vis = [str(v) for v in (j.get("visuals") or []) if str(v).strip()][:8] or [topic_name]
     tags = [h if str(h).startswith("#") else "#" + str(h) for h in (j.get("hashtags") or ["#shorts"])][:6]
     tags = [re.sub(r"\s+", "", h) for h in tags]
+    scenes = []
+    for sc_ in j.get("scenes") or []:
+        if isinstance(sc_, dict) and str(sc_.get("line", "")).strip() and str(sc_.get("image", "")).strip():
+            scenes.append({"line": re.sub(r"\s+", " ", str(sc_["line"])).strip(), "image": str(sc_["image"]).strip()[:600]})
+    if len(scenes) < 3:  # Notlösung: Sätze als Szenen, Bild aus Satz + Suchbegriff
+        sents = [x for x in re.split(r"(?<=[.!?])\s+", script) if x.strip()]
+        scenes = [{"line": x, "image": f"{vis[k % len(vis)]}, illustrating: {x}"} for k, x in enumerate(sents)]
     return {"title": str(j.get("title") or idea["title"])[:95], "hook": str(j.get("hook") or "")[:60],
-            "script": script, "visuals": vis, "hashtags": tags}
+            "script": script, "visuals": vis, "hashtags": tags, "scenes": scenes[:12]}
+
+
+def scene_times(scenes, words, dur, min_len=1.3):
+    """Start/Dauer jeder Szene anhand der Wort-Zeitstempel der Sprachaufnahme (Anteil der Wörter)."""
+    counts = [max(1, len(s["line"].split())) for s in scenes]
+    total = sum(counts)
+    starts, acc = [], 0
+    for c in counts:
+        f = acc / total
+        if words:
+            idx = min(len(words) - 1, int(round(f * len(words))))
+            starts.append(0.0 if acc == 0 else float(words[idx]["start"]))
+        else:
+            starts.append(f * dur)
+        acc += c
+    out = []
+    for k, st in enumerate(starts):
+        end = starts[k + 1] if k + 1 < len(starts) else dur
+        out.append([st, max(0.0, end - st)])
+    # zu kurze Szenen mit der vorherigen zusammenlegen
+    merged = []
+    for (st, d), s in zip(out, scenes):
+        if merged and d < min_len:
+            merged[-1][1] += d
+        else:
+            merged.append([st, d, s])
+    if len(merged) > 1 and merged[0][1] < min_len:
+        merged[1][0], merged[1][1] = 0.0, merged[1][1] + merged[0][1]
+        merged.pop(0)
+    return [{"start": st, "dur": d, **s} for st, d, s in merged]
 
 
 # ---------------------------------------------------------------- 4. Stimme (Piper)
@@ -545,7 +591,36 @@ def render(cfg, script, words, audio: Path, broll, out: Path, hook=None, music=N
          hook if cfg["clips"].get("hook_overlay", True) else None, cfg["clips"].get("hook_seconds", 3))
     ass_arg = str(ass).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
     inputs, chains = [], []
-    if broll:
+    if broll and isinstance(broll[0], dict):
+        # Szenen-Modus: jede Szene hat ihre eigene Dauer; Bilder bekommen Kamerafahrt/Zoom (Ken Burns)
+        total = sum(s["dur"] for s in broll)
+        if abs(total - dur) > 0.05:
+            broll[-1]["dur"] += dur - total
+        for i, s in enumerate(broll):
+            d = max(0.3, s["dur"])
+            frames = max(2, int(round(d * FPS)))
+            if s.get("kind") == "image":
+                inputs += ["-i", str(s["path"])]
+                inc = 0.12 / frames
+                motion = i % 4
+                if motion == 0:    # langsam reinzoomen
+                    zp = f"z='min(zoom+{inc:.6f},1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
+                elif motion == 1:  # langsam rauszoomen
+                    zp = f"z='if(eq(on,0),1.12,max(zoom-{inc:.6f},1.0))':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
+                elif motion == 2:  # Schwenk nach rechts
+                    zp = f"z=1.1:x='(iw-iw/zoom)*on/{frames}':y='ih/2-(ih/zoom/2)'"
+                else:              # Schwenk nach oben
+                    zp = f"z=1.1:x='iw/2-(iw/zoom/2)':y='(ih-ih/zoom)*(1-on/{frames})'"
+                chains.append(f"[{i}:v]scale={int(W * 1.5)}:{int(H * 1.5)}:force_original_aspect_ratio=increase,"
+                              f"crop={int(W * 1.5)}:{int(H * 1.5)},zoompan={zp}:d={frames}:s={W}x{H}:fps={FPS},"
+                              f"setsar=1,trim=duration={d:.3f},setpts=PTS-STARTPTS[v{i}]")
+            else:
+                inputs += ["-stream_loop", "-1", "-t", f"{d + 0.05:.3f}", "-i", str(s["path"])]
+                chains.append(f"[{i}:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,"
+                              f"fps={FPS},trim=duration={d:.3f},setpts=PTS-STARTPTS,eq=brightness=-0.06[v{i}]")
+        chains.append("".join(f"[v{i}]" for i in range(len(broll))) + f"concat=n={len(broll)}:v=1:a=0[bg]")
+        n_in = len(broll)
+    elif broll:
         # schnelle Schnitte: alle ~cut_seconds ein neues Bild; Clips werden bei Bedarf mit anderem Ausschnitt wiederverwendet
         cut = max(1.2, settings(cfg)["cut_seconds"])
         n = max(len(broll), min(30, int(np.ceil(dur / cut))))
@@ -590,6 +665,36 @@ def render(cfg, script, words, audio: Path, broll, out: Path, hook=None, music=N
 
 
 # ---------------------------------------------------------------- Gesamtablauf
+def ai_scenes(cfg, sc, words, dur, work, credits):
+    """Pro Szene ein passendes KI-Bild erzeugen. Fallen zu viele aus, wird auf Stock-Videos umgeschaltet."""
+    from . import imagegen
+    scenes = scene_times(sc["scenes"], words, dur)
+    cut = max(1.5, settings(cfg)["cut_seconds"])
+    print(f"  🖼 Erzeuge {len(scenes)} KI-Bilder …")
+    shots, fails, seed0 = [], 0, random.randint(1, 10 ** 6)
+    for k, s in enumerate(scenes):
+        try:
+            img = imagegen.generate(cfg, s["image"], C.work_dir(cfg) / "aiimages", seed0 + k)
+        except RuntimeError as ex:
+            if "ungültig" in str(ex):
+                raise
+            fails += 1
+            print(f"    ✗ Szene {k + 1}: {str(ex)[:90]}")
+            img = shots[-1]["path"] if shots else None
+            if img is None:
+                continue
+        # lange Szenen in zwei Einstellungen mit anderer Kamerabewegung teilen → mehr Tempo
+        parts = 2 if s["dur"] > cut * 1.8 else 1
+        for p in range(parts):
+            shots.append({"kind": "image", "path": img, "dur": s["dur"] / parts})
+    if not shots or fails > len(scenes) / 2:
+        print("  (zu viele Bilder fehlgeschlagen – nutze Stock-Videos)")
+        return []
+    credits.add("KI")
+    print(f"  🎞 Bilder: {len(scenes) - fails} KI-Bilder, {len(shots)} Einstellungen")
+    return shots
+
+
 def make_short(cfg, db, t, idea, examples=()):
     from . import highlights
     name, wd = t["name"], C.work_dir(cfg)
@@ -614,7 +719,9 @@ def make_short(cfg, db, t, idea, examples=()):
     dur = audio_seconds(audio)
     print(f"  🎙 Sprachaufnahme: {dur:.0f} s")
     broll, used, credits = [], set(), set()
-    n_clips = max(3, min(10, round(dur / 4)))
+    if settings(cfg)["visual_mode"] == "ai":
+        broll = ai_scenes(cfg, sc, words, dur, work, credits)
+    n_clips = 0 if broll else max(3, min(10, round(dur / 4)))
     for q in (sc["visuals"] * 3)[:n_clips * 2]:
         if len(broll) >= n_clips:
             break
@@ -626,8 +733,10 @@ def make_short(cfg, db, t, idea, examples=()):
             raise
         except Exception as ex:  # noqa: BLE001
             print(f"  (Stock-Video „{q}“: {str(ex)[:60]})")
-    print(f"  🎞 Bilder: {len(broll)} Stock-Clips ({', '.join(sorted(credits))})" if broll
-          else "  🎞 Bilder: animierter Farbverlauf (kein Pexels-/Pixabay-Schlüssel)")
+    if broll and not isinstance(broll[0], dict):
+        print(f"  🎞 Bilder: {len(broll)} Stock-Clips ({', '.join(sorted(credits))})")
+    elif not broll:
+        print("  🎞 Bilder: animierter Farbverlauf (keine KI-Bilder/Stock-Videos verfügbar)")
     out = wd / "clips" / re.sub(r"[^\w-]+", "_", name) / f"anim_{idea['id']}.mp4"
     music = pick_music(cfg)
     if music:
@@ -641,7 +750,11 @@ def make_short(cfg, db, t, idea, examples=()):
     if wiki:
         lic += " | Fakten: Wikipedia (CC BY-SA): " + ", ".join(wiki)
     if broll:
-        lic += " | Stock-Videos: " + ", ".join(sorted(credits))
+        stock = sorted(c for c in credits if c in ("Pexels", "Pixabay"))
+        if stock:
+            lic += " | Stock-Videos: " + ", ".join(stock)
+        if "KI" in credits:
+            lic += " | Bilder: KI-generiert"
     db.add_source({"id": idea["id"], "title": idea["title"], "channel": idea["channel"],
                    "webpage_url": idea["url"], "view_count": idea["views"]}, lic, None)
     db.add_clip(idea["id"], out, {"start": 0, "end": dur, "title": sc["title"], "text": sc["script"],

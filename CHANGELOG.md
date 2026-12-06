@@ -1,5 +1,12 @@
 # Neuerungen
 
+## 2.4.0
+- 🖼 KI-Bilder pro Szene: Die KI teilt das Skript in Szenen und beschreibt für jede ein passendes Bild; die Bilder werden
+  per FLUX erzeugt (kostenlos über Pollinations, optional Cloudflare Workers AI) und mit Zoom/Schwenk animiert
+- Bildwechsel exakt zum gesprochenen Satz (Wort-Zeitstempel); lange Szenen bekommen zwei Kamerabewegungen
+- Einstellung „Bilder“: KI-Bilder (Standard) oder Stock-Videos; Stock bleibt automatischer Ersatz
+- Diagnose erzeugt ein Testbild und prüft den Cloudflare-Zugang
+
 ## 2.3.0
 - 📰 News-Feeds (RSS/Atom) als Ideenquelle für animierte Shorts – mit Schnellauswahl (The Verge, TechCrunch, IEEE Spectrum,
   MIT Technology Review, The Robot Report); Fakten werden neu erzählt, Quelle steht in der Beschreibung

@@ -605,6 +605,12 @@ def animated_settings():
     a["words"] = max(60, min(200, int(f.get("words") or 120)))
     a["per_run"] = max(1, min(10, int(f.get("per_run") or 2)))
     a["cut_seconds"] = max(1.2, min(8.0, float(f.get("cut_seconds") or 2.5)))
+    a["visual_mode"] = "stock" if f.get("visual_mode") == "stock" else "ai"
+    for k in ("cf_account", "cf_token"):
+        if f.get(k, "").strip():
+            a[k] = f[k].strip()
+    if f.get("cf_clear"):
+        a["cf_account"], a["cf_token"] = "", ""
     a["music_volume"] = max(0.02, min(0.5, float(f.get("music_volume") or 12) / 100))
     a["speed"] = max(0.8, min(1.3, float(f.get("speed") or 100) / 100))
     C.save(c)
@@ -1173,6 +1179,11 @@ von <a href="https://pixabay.com/api/docs/" target="_blank">Pixabay</a> (sofort:
 oder <a href="https://www.pexels.com/api/" target="_blank">Pexels</a> eintragen – ohne Schlüssel gibt es animierte Farbverläufe.</p>
 <form method="post" action="/animated/settings" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
 <label>Pexels-API-Schlüssel {% if c.animated.pexels_key %}<span class="pill ok">gespeichert</span>{% endif %}<br><input type="password" name="pexels_key" placeholder="{{'leer lassen = behalten' if c.animated.pexels_key else 'Schlüssel einfügen'}}"></label>
+<label>Bilder<br><select name="visual_mode">
+<option value="ai" {{'selected' if c.animated.visual_mode!='stock'}}>🖼 KI-Bilder pro Szene (passend, modern) ★</option>
+<option value="stock" {{'selected' if c.animated.visual_mode=='stock'}}>🎞 Stock-Videos (Pixabay/Pexels)</option></select></label>
+<label>Cloudflare Account-ID (optional) {% if c.animated.cf_token %}<span class="pill ok">eingerichtet</span>{% endif %}<br><input type="text" name="cf_account" value="{{c.animated.cf_account or ''}}" placeholder="für zuverlässigere KI-Bilder"></label>
+<label>Cloudflare API-Token (optional)<br><input type="password" name="cf_token" placeholder="{{'leer lassen = behalten' if c.animated.cf_token else 'Token mit „Workers AI“-Recht'}}"></label>
 <label>Pixabay-API-Schlüssel {% if c.animated.pixabay_key %}<span class="pill ok">gespeichert</span>{% endif %}<br><input type="password" name="pixabay_key" placeholder="{{'leer lassen = behalten' if c.animated.pixabay_key else 'Schlüssel einfügen'}}"></label>
 <label>KI-Modell<br><select name="model">{% for m,l in [('qwen2.5:7b','qwen2.5:7b – gut (Standard)'),('llama3.1:8b','llama3.1:8b – gut'),('qwen2.5:3b','qwen2.5:3b – schneller, einfacher')] %}<option value="{{m}}" {{'selected' if c.animated.model==m}}>{{l}}</option>{% endfor %}</select></label>
 <label>Stimme<br><select name="voice">{% for v,l in voices.items() %}<option value="{{v}}" {{'selected' if c.animated.voice==v}}>{{l}}</option>{% endfor %}</select></label>
@@ -1185,7 +1196,10 @@ oder <a href="https://www.pexels.com/api/" target="_blank">Pexels</a> eintragen 
 <div class="btns">{% if c.animated.pexels_key %}<form method="post" action="/animated/settings"><input type="hidden" name="pexels_clear" value="1"><input type="hidden" name="model" value="{{c.animated.model}}"><input type="hidden" name="voice" value="{{c.animated.voice}}"><input type="hidden" name="words" value="{{c.animated.words}}"><input type="hidden" name="per_run" value="{{c.animated.per_run}}"><button class="mini sec">Pexels-Schlüssel löschen</button></form>{% endif %}
 {% if c.animated.pixabay_key %}<form method="post" action="/animated/settings"><input type="hidden" name="pixabay_clear" value="1"><input type="hidden" name="model" value="{{c.animated.model}}"><input type="hidden" name="voice" value="{{c.animated.voice}}"><input type="hidden" name="words" value="{{c.animated.words}}"><input type="hidden" name="per_run" value="{{c.animated.per_run}}"><button class="mini sec">Pixabay-Schlüssel löschen</button></form>{% endif %}
 <form method="post" action="/ai/install"><button class="mini" {{'disabled' if job}}>⬇ KI-Werkzeuge installieren / aktualisieren</button></form></div>
-<p class="mut" style="margin-top:8px">Nach Modell- oder Stimmwechsel erneut „installieren“ tippen. Die ★-Stimmen (Kokoro) klingen am natürlichsten.</p>
+<p class="mut" style="margin-top:8px">Nach Modell- oder Stimmwechsel erneut „installieren“ tippen. Die ★-Stimmen (Kokoro) klingen am natürlichsten.<br>
+<b>KI-Bilder</b> funktionieren ohne Anmeldung (kostenloser Dienst Pollinations). Zuverlässiger: kostenloses
+<a href="https://dash.cloudflare.com/sign-up" target="_blank">Cloudflare-Konto</a> → „Workers AI“ → „REST API“ → Account-ID kopieren und
+„Create a Workers AI API Token“ – beides oben eintragen. Pixabay dient dann als Ersatz.</p>
 <h2 style="margin-top:16px">🎵 Hintergrundmusik</h2>
 <p class="mut">Lade lizenzfreie Musik hoch, z. B. aus der <a href="https://studio.youtube.com/channel/UC/music" target="_blank">YouTube Audio Library</a>
 (YouTube Studio → Audio-Mediathek; Titel ohne „Namensnennung erforderlich“ sind am einfachsten). Pro Short wird zufällig ein Stück leise untergelegt. Ohne Musik: keine.</p>

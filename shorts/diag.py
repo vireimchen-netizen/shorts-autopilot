@@ -161,6 +161,26 @@ def run(cfg, db):
       + ("✓" if all((animated.kokoro_dir(cfg) / f).exists() for f in animated.KOKORO_FILES.values()) else "❌ fehlen"))
     p(f"Gewählte Stimme: {animated.VOICES.get(st['voice'], st['voice'])} → "
       + ("✓ bereit" if animated.tts_ready(cfg) else "❌ fehlt → KI-Werkzeuge installieren"))
+    p(f"Bilder-Modus:    {'KI-Bilder pro Szene' if st['visual_mode'] == 'ai' else 'Stock-Videos'}")
+    try:
+        import requests as rq
+        r = rq.get("https://image.pollinations.ai/prompt/futuristic%20robot?width=64&height=64&nologo=true&seed=1",
+                   timeout=90, headers={"User-Agent": "ShortsAutopilot"})
+        okimg = r.ok and r.content[:3] in (b"\xff\xd8\xff", b"\x89PN")
+        p(f"Pollinations:    {'✓ Testbild erzeugt' if okimg else '❌ HTTP ' + str(r.status_code)}")
+    except Exception as ex:  # noqa: BLE001
+        p(f"Pollinations:    ❌ {str(ex)[:80]}")
+    a_ = cfg.get("animated") or {}
+    if a_.get("cf_token"):
+        try:
+            import requests as rq
+            r = rq.get("https://api.cloudflare.com/client/v4/user/tokens/verify",
+                       headers={"Authorization": f"Bearer {a_['cf_token']}"}, timeout=15).json()
+            p(f"Cloudflare:      {'✓ Token gültig' if r.get('success') else '❌ ' + str(r.get('errors'))[:80]}")
+        except Exception as ex:  # noqa: BLE001
+            p(f"Cloudflare:      ❌ {str(ex)[:80]}")
+    else:
+        p("Cloudflare:      – nicht eingerichtet (optional)")
     mus = [f for f in animated.music_dir(cfg).glob('*')] if animated.music_dir(cfg).exists() else []
     p(f"Musik:           {len(mus)} Stück(e) · Lautstärke {round(st['music_volume'] * 100)} % · Schnitt alle {st['cut_seconds']} s")
     from . import news
