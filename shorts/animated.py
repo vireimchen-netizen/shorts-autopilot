@@ -659,6 +659,8 @@ def render(cfg, script, words, audio: Path, broll, out: Path, hook=None, music=N
          hook if cfg["clips"].get("hook_overlay", True) else None, cfg["clips"].get("hook_seconds", 3))
     ass_arg = str(ass).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
     inputs, chains = [], []
+    from .studio import Camera
+    cam = Camera()
     if broll and isinstance(broll[0], dict):
         # Szenen-Modus: jede Szene hat ihre eigene Dauer; Bilder bekommen Kamerafahrt/Zoom (Ken Burns)
         total = sum(s["dur"] for s in broll)
@@ -669,16 +671,7 @@ def render(cfg, script, words, audio: Path, broll, out: Path, hook=None, music=N
             frames = max(2, int(round(d * FPS)))
             if s.get("kind") == "image":
                 inputs += ["-i", str(s["path"])]
-                inc = 0.12 / frames
-                motion = i % 4
-                if motion == 0:    # langsam reinzoomen
-                    zp = f"z='min(zoom+{inc:.6f},1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
-                elif motion == 1:  # langsam rauszoomen
-                    zp = f"z='if(eq(on,0),1.12,max(zoom-{inc:.6f},1.0))':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
-                elif motion == 2:  # Schwenk nach rechts
-                    zp = f"z=1.1:x='(iw-iw/zoom)*on/{frames}':y='ih/2-(ih/zoom/2)'"
-                else:              # Schwenk nach oben
-                    zp = f"z=1.1:x='iw/2-(iw/zoom/2)':y='(ih-ih/zoom)*(1-on/{frames})'"
+                zp = cam.next(frames)  # wechselnde Kamerabewegung, nie zweimal dieselbe hintereinander
                 chains.append(f"[{i}:v]scale={int(W * 1.5)}:{int(H * 1.5)}:force_original_aspect_ratio=increase,"
                               f"crop={int(W * 1.5)}:{int(H * 1.5)},zoompan={zp}:d={frames}:s={W}x{H}:fps={FPS},"
                               f"setsar=1,trim=duration={d:.3f},setpts=PTS-STARTPTS[v{i}]")
@@ -753,12 +746,19 @@ def ai_scenes(cfg, sc, words, dur, work, credits):
              "image": f"{s0['image']}, {variants[guard % len(variants)]}"}
         scenes[k:k + 1] = [a, b]
     cut = max(1.5, settings(cfg)["cut_seconds"])
-    print(f"  🖼 Erzeuge {len(scenes)} KI-Bilder …")
-    shots, fails, seed0 = [], 0, random.randint(1, 10 ** 6)
-    imagegen.BLOCKED["pollinations"] = False
+    # lange Szenen bekommen ein ZWEITES, eigenes Motiv (statt dasselbe Bild zweimal)
+    shots_plan = []
     for k, s in enumerate(scenes):
+        parts = 2 if s["dur"] > cut * 1.8 else 1
+        for p in range(parts):
+            prompt = s["image"] if p == 0 else f"{s['image']}, {SHOT_VARIANTS[(k + p) % len(SHOT_VARIANTS)]}"
+            shots_plan.append({"prompt": prompt, "dur": s["dur"] / parts})
+    print(f"  🖼 Erzeuge {len(shots_plan)} KI-Bilder …")
+    shots, fails, seed0, seen = [], 0, random.randint(1, 10 ** 6), set()
+    imagegen.BLOCKED["pollinations"] = False
+    for k, sp in enumerate(shots_plan):
         try:
-            img = imagegen.generate(cfg, s["image"], C.work_dir(cfg) / "aiimages", seed0 + k)
+            img = unique_image(cfg, sp["prompt"], seed0 + k, seen)
         except RuntimeError as ex:
             if "ungültig" in str(ex):
                 raise
@@ -767,20 +767,35 @@ def ai_scenes(cfg, sc, words, dur, work, credits):
                       "(Einstellungen → Animierte Shorts). Nutze für diesen Short Stock-Videos.")
                 return []
             fails += 1
-            print(f"    ✗ Szene {k + 1}: {str(ex)[:90]}")
-            img = shots[-1]["path"] if shots else None
-            if img is None:
-                continue
-        # lange Szenen in zwei Einstellungen mit anderer Kamerabewegung teilen → mehr Tempo
-        parts = 2 if s["dur"] > cut * 1.8 else 1
-        for p in range(parts):
-            shots.append({"kind": "image", "path": img, "dur": s["dur"] / parts})
-    if not shots or fails > len(scenes) / 2:
+            print(f"    ✗ Bild {k + 1}: {str(ex)[:90]}")
+            if shots:  # kein Ersatz durch ein Wiederholungsbild – vorheriges Bild läuft einfach länger
+                shots[-1]["dur"] += sp["dur"]
+            continue
+        shots.append({"kind": "image", "path": img, "dur": sp["dur"]})
+    if not shots or fails > len(shots_plan) / 2:
         print("  (zu viele Bilder fehlgeschlagen – nutze Stock-Videos)")
         return []
     credits.add("KI")
-    print(f"  🎞 Bilder: {len(scenes) - fails} KI-Bilder, {len(shots)} Einstellungen")
+    print(f"  🎞 Bilder: {len(shots)} verschiedene KI-Bilder")
     return shots
+
+
+SHOT_VARIANTS = ["wide establishing shot", "dramatic close-up detail", "low angle shot, dynamic composition",
+                 "top-down view", "over-the-shoulder perspective", "side view, cinematic depth"]
+
+
+def unique_image(cfg, prompt, seed, seen):
+    """KI-Bild erzeugen und sicherstellen, dass es im selben Short nicht doppelt vorkommt."""
+    import hashlib
+    from . import imagegen
+    for attempt in range(3):
+        p = prompt if attempt == 0 else f"{prompt}, {SHOT_VARIANTS[(seed + attempt) % len(SHOT_VARIANTS)]}"
+        img = imagegen.generate(cfg, p, C.work_dir(cfg) / "aiimages", seed + attempt * 7919)
+        h = hashlib.md5(Path(img).read_bytes()).hexdigest()
+        if h not in seen:
+            seen.add(h)
+            return img
+    raise RuntimeError("nur doppelte Bilder erhalten")
 
 
 def presenter_segments(cfg, sc, words, dur, credits, used, scenes=None, speaker=1, duo=False):
@@ -796,17 +811,18 @@ def presenter_segments(cfg, sc, words, dur, credits, used, scenes=None, speaker=
     for s, r in zip(scenes, roles):
         if r == "A" and s["dur"] > 5.5 and s is not scenes[-1]:  # langer Moderator-Teil → danach ein Zwischenbild
             segs += [{**s, "role": "A", "dur": 3.2}, {**s, "role": "B", "start": s["start"] + 3.2, "dur": s["dur"] - 3.2}]
-        elif r == "B" and s["dur"] > 6.0:                          # langes Zwischenbild → zwei Motive
+        elif r == "B" and s["dur"] > 4.5:                          # langes Zwischenbild → zwei Motive
             h = s["dur"] / 2
             segs += [{**s, "role": "B", "dur": h},
-                     {**s, "role": "B", "start": s["start"] + h, "dur": h, "image": s["image"] + ", different camera angle"}]
+                     {**s, "role": "B", "start": s["start"] + h, "dur": h,
+                      "image": f"{s['image']}, {SHOT_VARIANTS[len(segs) % len(SHOT_VARIANTS)]}"}]
         else:
             segs.append({**s, "role": r})
     n_b = sum(1 for s in segs if s["role"] == "B")
     print(f"  🎥 YouTuber-Layout{' (Duo)' if duo else ''}: {len(segs) - n_b} Moderator-Abschnitte, {n_b} Zwischenbilder")
     mix = settings(cfg)["mix_video"]
     imagegen.BLOCKED["pollinations"] = False
-    seed0, ok_img = random.randint(1, 10 ** 6), 0
+    seed0, ok_img, seen = random.randint(1, 10 ** 6), 0, set()
     for k, sg in enumerate(segs):
         if sg["role"] != "B":
             continue
@@ -819,7 +835,7 @@ def presenter_segments(cfg, sc, words, dur, credits, used, scenes=None, speaker=
                 path = None
         if not path:
             try:
-                path = imagegen.generate(cfg, sg["image"], C.work_dir(cfg) / "aiimages", seed0 + k)
+                path = unique_image(cfg, sg["image"], seed0 + k, seen)
                 kind, ok_img = "image", ok_img + 1
                 credits.add("KI")
             except RuntimeError as ex:

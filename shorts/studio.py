@@ -66,6 +66,43 @@ def _rounded_mask(w, h, r):
     return m
 
 
+MOTIONS = ["zoom_in", "zoom_out", "pan_right", "pan_left", "pan_up", "pan_down", "push_tl", "push_br"]
+
+
+class Camera:
+    """Kamerabewegungen für Standbilder: alle Arten gemischt, nie zweimal hintereinander dieselbe,
+    unterschiedlich stark – damit es nicht eintönig wirkt (Empfehlung: alle 2–4 s eine Veränderung)."""
+
+    def __init__(self, seed=None, strength=(0.08, 0.18), moves=None):
+        self.rng = random.Random(seed)
+        self.moves = list(moves or MOTIONS)
+        self.strength = strength
+        self.bag, self.last = [], None
+
+    def next(self, frames):
+        if not self.bag:
+            self.bag = self.moves[:]
+            self.rng.shuffle(self.bag)
+            if self.bag[0] == self.last and len(self.bag) > 1:
+                self.bag.append(self.bag.pop(0))
+        m = self.bag.pop(0)
+        self.last = m
+        a = self.rng.uniform(*self.strength)
+        f = max(1, frames - 1)
+        cx, cy = "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
+        z_in, z_out, z_fix = f"z='1+{a:.3f}*on/{f}'", f"z='{1 + a:.3f}-{a:.3f}*on/{f}'", f"z={1 + a:.3f}"
+        return {
+            "zoom_in": f"{z_in}:x='{cx}':y='{cy}'",
+            "zoom_out": f"{z_out}:x='{cx}':y='{cy}'",
+            "pan_right": f"{z_fix}:x='(iw-iw/zoom)*on/{f}':y='{cy}'",
+            "pan_left": f"{z_fix}:x='(iw-iw/zoom)*(1-on/{f})':y='{cy}'",
+            "pan_up": f"{z_fix}:x='{cx}':y='(ih-ih/zoom)*(1-on/{f})'",
+            "pan_down": f"{z_fix}:x='{cx}':y='(ih-ih/zoom)*on/{f}'",
+            "push_tl": f"{z_in}:x='(iw-iw/zoom)*0.3':y='(ih-ih/zoom)*0.3'",
+            "push_br": f"{z_in}:x='(iw-iw/zoom)*0.7':y='(ih-ih/zoom)*0.7'",
+        }[m]
+
+
 def procedural_background(path: Path):
     """Dunkles Neon-Studio ohne KI: Verlauf, Perspektiv-Gitter, Lichtpunkte, Vignette."""
     y = np.linspace(0, 1, H)[:, None]
@@ -469,17 +506,13 @@ def render(cfg, words, audio: Path, shots, out: Path, hook=None, music=None, log
         shots[-1]["dur"] += dur - total
     if not shots:
         shots = [{"kind": "color", "dur": dur}]
-    seg = []
+    seg, cam = [], Camera()
     for i, s in enumerate(shots):
         d = max(0.3, s["dur"])
         fr = max(2, int(round(d * FPS)))
         if s["kind"] == "image":
             k = add("-i", str(s["path"]))
-            inc = 0.12 / fr
-            zp = [f"z='min(zoom+{inc:.6f},1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
-                  f"z='if(eq(on,0),1.12,max(zoom-{inc:.6f},1.0))':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
-                  f"z=1.1:x='(iw-iw/zoom)*on/{fr}':y='ih/2-(ih/zoom/2)'",
-                  f"z=1.1:x='iw/2-(iw/zoom/2)':y='(ih-ih/zoom)*(1-on/{fr})'"][i % 4]
+            zp = cam.next(fr)
             ch.append(f"[{k}:v]scale={int(pw * 1.5)}:{int(ph * 1.5)}:force_original_aspect_ratio=increase,"
                       f"crop={int(pw * 1.5)}:{int(ph * 1.5)},zoompan={zp}:d={fr}:s={pw}x{ph}:fps={FPS},setsar=1,"
                       f"trim=duration={d:.3f},setpts=PTS-STARTPTS[s{i}]")
@@ -568,24 +601,77 @@ def _soft_alpha(img, top=220, side=140):
     return img
 
 
-def presenter_assets(cfg, slot=1):
-    """Moderator in Vollbild, Nahaufnahme, halber Breite (Duo-Bild) + rundes Eckbild. Mit Cache."""
-    d = sdir(cfg)
-    src = source_path(cfg, slot)
-    if not src.exists():
+MOUTH_LEVELS = (0.0, 0.25, 0.5, 0.75, 1.0)   # Mundöffnung je Stufe (0 = geschlossen)
+
+
+def detect_mouth(img):
+    """Gesicht suchen (OpenCV) → geschätzte Mundmitte und -breite, relativ zur Bildgröße. None, wenn kein Gesicht."""
+    g = cv2.cvtColor(img[..., :3] if img.ndim == 3 else img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
+    h, w = g.shape[:2]
+    s = 640 / max(h, w)
+    small = cv2.resize(g, (int(w * s), int(h * s)))
+    cas = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+    faces = cas.detectMultiScale(small, 1.1, 4, minSize=(40, 40))
+    if not len(faces):
         return None
-    meta_p = d / f"presenter{slot}.json"
-    stamp = int(src.stat().st_mtime)
-    keys = ("full", "close", "half", "pip")
-    if meta_p.exists():
-        meta = json.loads(meta_p.read_text())
-        if meta.get("stamp") == stamp and all((d / meta.get(k, "-")).exists() for k in keys):
-            return {k: (d / v if k in keys else v) for k, v in meta.items()}
-    img = cv2.imread(str(src), cv2.IMREAD_UNCHANGED)
+    x, y, fw, fh = max(faces, key=lambda f: f[2] * f[3])
+    return {"x": float((x + fw / 2) / s / w), "y": float((y + fh * 0.79) / s / h), "w": float(fw * 0.40 / s / w),
+            "auto": True}
+
+
+def mouth_cfg(cfg, slot, img=None):
+    """Mund-Einstellung eines Moderators: manuell gesetzt, sonst automatisch erkannt. Modus: auto|mouth|glow."""
+    a = cfg.get("animated") or {}
+    mode = a.get(f"speak{slot}", "auto")
+    if mode == "glow":
+        return None
+    m = a.get(f"mouth{slot}")
+    if m and all(k in m for k in ("x", "y", "w")):
+        return {**m, "auto": False}
     if img is None:
-        return None
-    if img.ndim == 2:
-        img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
+        src = source_path(cfg, slot)
+        img = cv2.imread(str(src), cv2.IMREAD_UNCHANGED) if src.exists() else None
+    return detect_mouth(img) if img is not None else None
+
+
+def open_mouth(img, m, level):
+    """Mund öffnen: Unterkiefer nach unten verschieben (Warp) und Mundinnenraum dunkel einzeichnen."""
+    if level <= 0:
+        return img
+    h, w = img.shape[:2]
+    mx, my, mw = m["x"] * w, m["y"] * h, max(8.0, m["w"] * w)
+    d = level * 0.38 * mw                        # Öffnung in Pixeln
+    R = mw * 1.7                                 # Einflussbereich nach unten (Kinn)
+    x0, x1 = int(max(0, mx - 1.6 * mw)), int(min(w, mx + 1.6 * mw))
+    y0, y1 = int(max(0, my - 2)), int(min(h, my + R * 1.4))
+    if x1 <= x0 or y1 <= y0:
+        return img
+    yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+    fx = np.exp(-((xx - mx) / (0.85 * mw)) ** 2)
+    rel = np.clip((yy - my) / R, 0, 1.4)
+    fall = np.where(rel < 1.0, 1.0, np.clip(1 - (rel - 1.0) / 0.4, 0, 1))
+    shift = d * fx * fall * (yy >= my)
+    out = img.copy()
+    out[y0:y1, x0:x1] = cv2.remap(img, xx, (yy - shift).astype(np.float32), cv2.INTER_LINEAR,
+                                  borderMode=cv2.BORDER_REPLICATE)
+    # Mundinnenraum: dunkles Oval mit weichem Rand, oben eine helle Zahnkante
+    mask = np.zeros((h, w), np.float32)
+    cv2.ellipse(mask, (int(mx), int(my + d * 0.5)), (int(mw * 0.42), max(1, int(d * 0.5))), 0, 0, 360, 1.0, -1, cv2.LINE_AA)
+    mask = cv2.GaussianBlur(mask, (0, 0), max(1.0, mw * 0.03))
+    inner = np.zeros_like(out[..., :3], dtype=np.float32)
+    inner[:] = (35, 18, 45)
+    teeth = np.zeros((h, w), np.float32)
+    cv2.ellipse(teeth, (int(mx), int(my + d * 0.18)), (int(mw * 0.30), max(1, int(d * 0.16))), 0, 180, 360, 1.0, -1, cv2.LINE_AA)
+    teeth = cv2.GaussianBlur(teeth, (0, 0), max(1.0, mw * 0.02)) * mask * 0.85
+    rgb = out[..., :3].astype(np.float32)
+    rgb = rgb * (1 - mask[..., None]) + inner * mask[..., None]
+    rgb = rgb * (1 - teeth[..., None]) + 235 * teeth[..., None]
+    out[..., :3] = np.clip(rgb, 0, 255).astype(np.uint8)
+    return out
+
+
+def _derive(img, slot, d, suffix=""):
+    """Aus einem Moderator-Bild die vier Darstellungen erzeugen (Vollbild, nah, Duo-Hälfte, Eckbild)."""
     out = {}
     for name, tw, cw in (("full", int(W * 1.15), W), ("close", int(W * 1.6), W), ("half", 1020, 620)):
         th = int(img.shape[0] * tw / img.shape[1])
@@ -595,7 +681,7 @@ def presenter_assets(cfg, slot=1):
         if th > H:
             big, th = big[:H], H
         big = _soft_alpha(big, top=220 if name != "half" else 160, side=140 if name != "half" else 90)
-        p = d / f"pres{slot}_{name}.png"
+        p = d / f"pres{slot}_{name}{suffix}.png"
         cv2.imwrite(str(p), big)
         out[name], out[f"{name}_y"] = p.name, H - th
     h, w = img.shape[:2]
@@ -613,10 +699,88 @@ def presenter_assets(cfg, slot=1):
     pip[..., 3] = mask
     ring = (255, 229, 0, 255) if slot == 1 else (220, 80, 255, 255)  # Farbe je Moderator
     cv2.circle(pip, (PIP // 2, PIP // 2), PIP // 2 - 6, ring, 8, cv2.LINE_AA)
-    cv2.imwrite(str(d / f"pres{slot}_pip.png"), pip)
-    out["pip"], out["stamp"] = f"pres{slot}_pip.png", stamp
+    cv2.imwrite(str(d / f"pres{slot}_pip{suffix}.png"), pip)
+    out["pip"] = f"pres{slot}_pip{suffix}.png"
+    return out
+
+
+def presenter_assets(cfg, slot=1):
+    """Moderator in Vollbild, Nahaufnahme, Duo-Hälfte + rundes Eckbild – bei Gesichtern zusätzlich in
+    mehreren Mundstellungen („levels“: Liste je Darstellung). Mit Cache."""
+    d = sdir(cfg)
+    src = source_path(cfg, slot)
+    if not src.exists():
+        return None
+    img = None
+    meta_p = d / f"presenter{slot}.json"
+    a = cfg.get("animated") or {}
+    sig = json.dumps([int(src.stat().st_mtime), a.get(f"speak{slot}", "auto"), a.get(f"mouth{slot}")], sort_keys=True)
+    keys = ("full", "close", "half", "pip")
+    if meta_p.exists():
+        meta = json.loads(meta_p.read_text())
+        if meta.get("sig") == sig and all((d / meta.get(k, "-")).exists() for k in keys):
+            return _resolve(meta, d)
+    img = cv2.imread(str(src), cv2.IMREAD_UNCHANGED)
+    if img is None:
+        return None
+    if img.ndim == 2:
+        img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
+    out = _derive(img, slot, d)
+    m = mouth_cfg(cfg, slot, img)
+    out["mouth"] = m
+    out["levels"] = {}
+    if m:  # Mundstellungen vorberechnen
+        lv = {k: [out[k]] for k in keys}
+        for i, lev in enumerate(MOUTH_LEVELS[1:], 1):
+            o = _derive(open_mouth(img, m, lev), slot, d, f"_m{i}")
+            for k in keys:
+                lv[k].append(o[k])
+        out["levels"] = lv
+    out["sig"] = sig
     meta_p.write_text(json.dumps(out))
-    return {k: (d / v if k in keys else v) for k, v in out.items()}
+    return _resolve(out, d)
+
+
+def _resolve(meta, d):
+    keys = ("full", "close", "half", "pip")
+    r = {k: (d / v if k in keys else v) for k, v in meta.items()}
+    r["levels"] = {k: [d / x for x in v] for k, v in (meta.get("levels") or {}).items()}
+    return r
+
+
+def mouth_timeline(audio: Path, spans=None, fps=FPS):
+    """Mundstufe pro Bild aus der Lautstärke (nur innerhalb der Sprech-Abschnitte dieses Moderators)."""
+    from .highlights import load_audio
+    a = load_audio(audio, 16000)
+    n = int(16000 / fps)
+    frames = max(1, len(a) // n)
+    env = np.sqrt((a[: frames * n].reshape(frames, n) ** 2).mean(1)) if len(a) >= n else np.zeros(1)
+    ref = np.percentile(env, 92) or 1.0
+    lvl = np.clip(env / ref, 0, 1)
+    lvl = np.convolve(lvl, [0.25, 0.5, 0.25], mode="same")  # weicher, aber nicht träge
+    steps = np.round(lvl * (len(MOUTH_LEVELS) - 1)).astype(int)
+    steps[lvl < 0.12] = 0
+    if spans is not None:
+        t = np.arange(len(steps)) / fps
+        on = np.zeros(len(steps), bool)
+        for a_, b_ in spans:
+            on |= (t >= a_) & (t < b_)
+        steps[~on] = 0
+    return steps
+
+
+def mouth_concat(files, steps, path: Path, fps=FPS):
+    """Concat-Liste (ffmpeg) aus Mundstufen: gleiche Stufen hintereinander werden zusammengefasst."""
+    lines, i = [], 0
+    while i < len(steps):
+        j = i
+        while j < len(steps) and steps[j] == steps[i]:
+            j += 1
+        lines.append(f"file '{files[int(steps[i])]}'\nduration {(j - i) / fps:.4f}\n")
+        i = j
+    lines.append(f"file '{files[int(steps[-1])]}'\n")
+    path.write_text("".join(lines))
+    return path
 
 
 def plan_roles(n):
@@ -668,7 +832,13 @@ def render_presenter(cfg, words, audio: Path, segs, out: Path, hook=None, music=
         sp, sl = (t, t + s["dur"]), int(s.get("speaker", 1))
         spans[sl]["talk"].append(sp)
         if s["role"] == "A":
-            spans[sl]["close" if a_idx % 2 == 0 else "full"].append(sp)  # Hook nah, dann abwechselnd
+            first, second = ("close", "full") if a_idx % 2 == 0 else ("full", "close")  # Hook nah, dann abwechselnd
+            if s["dur"] > 3.5:  # langer Abschnitt → Zoom-Schnitt in der Mitte (Empfehlung: alle 2–4 s etwas Neues)
+                mid = t + s["dur"] / 2
+                spans[sl][first].append((t, mid))
+                spans[sl][second].append((mid, t + s["dur"]))
+            else:
+                spans[sl][first].append(sp)
             a_idx += 1
         elif s["role"] == "T":
             for x in slots:
@@ -677,26 +847,41 @@ def render_presenter(cfg, words, audio: Path, segs, out: Path, hook=None, music=
             spans[sl]["pip"].append(sp)
             b_spans.append(sp)
         t += s["dur"]
-    # Leuchten: nur der jeweils Sprechende
+    # Leuchten nur bei Moderatoren ohne Mund (Helm/Visier); mit Gesicht bewegt sich stattdessen der Mund
     targets, talk = [], {}
     for sl in slots:
+        if assets[sl].get("levels"):
+            continue
         for v in ("full", "close", "pip", "half"):
             targets.append(f"eq@{v}{sl}")
             talk[f"eq@{v}{sl}"] = spans[sl]["talk"]
-    voice_commands(audio, cmds, targets=tuple(targets), spans=talk)
+    voice_commands(audio, cmds, targets=tuple(targets) or ("eq@none",), spans=talk)
+    steps = {sl: mouth_timeline(audio, spans[sl]["talk"]) for sl in slots if assets[sl].get("levels")}
+    work = out.with_suffix("")  # Hilfsdateien (Concat-Listen) neben dem Ausgabe-Video
+    lists = []
+
+    def avatar_input(sl, v):
+        """Moderator-Darstellung als Eingang: mit Mundbewegung (Bildfolge) oder als Standbild."""
+        lv = assets[sl].get("levels", {}).get(v)
+        if lv and sl in steps:
+            lp = mouth_concat([str(x) for x in lv], steps[sl], Path(f"{work}_m{sl}{v}.txt"))
+            lists.append(lp)
+            return add("-f", "concat", "-safe", "0", "-i", str(lp)), "fps=%d," % FPS
+        return add("-loop", "1", "-t", f"{dur:.3f}", "-i", str(assets[sl][v])), ""
     # Hintergrund: Kameraschnitte – bei jedem Moderator-/Duo-Abschnitt das nächste Studio-Bild
     bgs = backgrounds(cfg)
-    lbls, cam = [], 0
+    lbls, cam_i = [], 0
+    cam = Camera()                                        # Zwischenbilder: kräftige, wechselnde Bewegungen
+    bgcam = Camera(strength=(0.03, 0.06), moves=["zoom_in", "zoom_out", "pan_left", "pan_right"])
     for i, s in enumerate(segs):
         d = max(0.1, s["dur"])
         fr = max(2, int(round(d * FPS)))
-        img = bgs[cam % len(bgs)]
+        img = bgs[cam_i % len(bgs)]
         if s["role"] != "B":
-            cam += 1
+            cam_i += 1
         k = add("-i", str(img))
-        drift = ["z='1+0.05*on/%d'" % fr, "z='1.05-0.05*on/%d'" % fr][i % 2]
         ch.append(f"[{k}:v]scale={int(W * 1.1)}:{int(H * 1.1)}:force_original_aspect_ratio=increase,"
-                  f"crop={int(W * 1.1)}:{int(H * 1.1)},zoompan={drift}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+                  f"crop={int(W * 1.1)}:{int(H * 1.1)},zoompan={bgcam.next(fr)}:"
                   f"d={fr}:s={W}x{H}:fps={FPS},setsar=1,trim=duration={d:.3f},setpts=PTS-STARTPTS[g{i}]")
         lbls.append(f"[g{i}]")
     ch.append("".join(lbls) + f"concat=n={len(lbls)}:v=1:a=0,sendcmd=f='{esc(cmds)}'[bg]")
@@ -706,14 +891,14 @@ def render_presenter(cfg, words, audio: Path, segs, out: Path, hook=None, music=
         for v in ("full", "close"):
             if not spans[sl][v]:
                 continue
-            k = add("-loop", "1", "-t", f"{dur:.3f}", "-i", str(a[v]))
-            ch.append(f"[{k}:v]format=yuva420p,eq@{v}{sl}=contrast=1[{v}{sl}];"
+            k, pre = avatar_input(sl, v)
+            ch.append(f"[{k}:v]{pre}format=yuva420p,eq@{v}{sl}=contrast=1[{v}{sl}];"
                       f"[{cur}][{v}{sl}]overlay=x=0:y='{a[v + '_y']}+{bob}':enable='{_enable(spans[sl][v])}'[c_{v}{sl}]")
             cur = f"c_{v}{sl}"
         if spans[sl]["half"]:  # Duo-Bild: Moderator 1 links, Moderator 2 rechts
-            k = add("-loop", "1", "-t", f"{dur:.3f}", "-i", str(a["half"]))
+            k, pre = avatar_input(sl, "half")
             x = -50 if sl == 1 else W - 570
-            ch.append(f"[{k}:v]format=yuva420p,eq@half{sl}=contrast=1[half{sl}];"
+            ch.append(f"[{k}:v]{pre}format=yuva420p,eq@half{sl}=contrast=1[half{sl}];"
                       f"[{cur}][half{sl}]overlay=x={x}:y='{a['half_y']}+{bob}':enable='{_enable(spans[sl]['half'])}'[c_half{sl}]")
             cur = f"c_half{sl}"
     if b_spans:  # Zwischenbilder über die ganze Länge (sonst schwarz und ausgeblendet)
@@ -723,11 +908,7 @@ def render_presenter(cfg, words, audio: Path, segs, out: Path, hook=None, music=
             fr = max(2, int(round(d * FPS)))
             if s["role"] == "B" and s.get("kind") == "image":
                 k = add("-i", str(s["path"]))
-                inc = 0.12 / fr
-                zp = [f"z='min(zoom+{inc:.6f},1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
-                      f"z='if(eq(on,0),1.12,max(zoom-{inc:.6f},1.0))':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
-                      f"z=1.1:x='(iw-iw/zoom)*on/{fr}':y='ih/2-(ih/zoom/2)'",
-                      f"z=1.1:x='iw/2-(iw/zoom/2)':y='(ih-ih/zoom)*(1-on/{fr})'"][i % 4]
+                zp = cam.next(fr)
                 ch.append(f"[{k}:v]scale={int(W * 1.5)}:{int(H * 1.5)}:force_original_aspect_ratio=increase,"
                           f"crop={int(W * 1.5)}:{int(H * 1.5)},zoompan={zp}:d={fr}:s={W}x{H}:fps={FPS},setsar=1,"
                           f"trim=duration={d:.3f},setpts=PTS-STARTPTS[t{i}]")
@@ -745,8 +926,8 @@ def render_presenter(cfg, words, audio: Path, segs, out: Path, hook=None, music=
         for sl in slots:
             if not spans[sl]["pip"]:
                 continue
-            k = add("-loop", "1", "-t", f"{dur:.3f}", "-i", str(assets[sl]["pip"]))
-            ch.append(f"[{k}:v]format=yuva420p,eq@pip{sl}=contrast=1[pip{sl}];"
+            k, pre = avatar_input(sl, "pip")
+            ch.append(f"[{k}:v]{pre}format=yuva420p,eq@pip{sl}=contrast=1[pip{sl}];"
                       f"[{cur}][pip{sl}]overlay=x={PIP_POS[0]}:y='{PIP_POS[1]}+4*sin(2*PI*t/2.6)':"
                       f"enable='{_enable(spans[sl]['pip'])}'[c_pip{sl}]")
             cur = f"c_pip{sl}"
@@ -770,7 +951,7 @@ def render_presenter(cfg, words, audio: Path, segs, out: Path, hook=None, music=
            "-t", f"{dur:.3f}", "-r", str(FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(tmp)]
     r = subprocess.run(cmd, capture_output=True, text=True)
-    for f in (ass, cmds):
+    for f in (ass, cmds, *lists):
         f.unlink(missing_ok=True)
     if r.returncode != 0:
         tmp.unlink(missing_ok=True)

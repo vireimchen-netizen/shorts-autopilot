@@ -1,5 +1,15 @@
 # Neuerungen
 
+## 2.9.0
+- 👄 Sprechender Mund: Gesicht wird automatisch erkannt, der Mund öffnet sich Bild für Bild im Takt der Stimme
+  (im Duo nur beim Sprechenden); Mundstelle per Tipp aufs Bild korrigierbar, Mundbreite per Regler
+- Pro Moderator wählbar: automatisch / Mund bewegt sich / Visier leuchtet (für Helm-Roboter)
+- 🎥 Kamera: 8 Bewegungsarten (Zoom rein/raus, Schwenks in alle Richtungen, Schub in Ecken) in zufälliger Reihenfolge,
+  nie zweimal hintereinander dieselbe, unterschiedlich stark; Studio-Hintergrund bewegt sich ebenfalls abwechselnd
+- Lange Moderator-Abschnitte bekommen in der Mitte einen Zoom-Schnitt (alle 2–4 s eine Veränderung)
+- 🖼 Keine doppelten Bilder mehr: jede Einstellung bekommt ein eigenes Motiv (anderer Blickwinkel), identische Bilder
+  werden erkannt und neu erzeugt, fehlgeschlagene Bilder werden nicht durch Wiederholungen ersetzt
+
 ## 2.8.0
 - 🎥 YouTuber-Layout (neuer Standard im Studio): Moderator spricht groß im Bild, Zoom-Schnitte (normal ↔ nah),
   dazwischen bildschirmfüllende KI-Bilder bzw. optional Pixabay-Videoausschnitte mit Moderator im Eckbild

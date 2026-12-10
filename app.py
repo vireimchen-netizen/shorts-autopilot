@@ -830,6 +830,33 @@ def avatar_hosts():
     return go("avatar", msg="✓ Gespeichert.")
 
 
+@app.post("/avatar/mouth/<int:slot>")
+def avatar_mouth(slot):
+    """Sprechart (auto/mouth/glow) und Mundstelle (Tipp aufs Bild) eines Moderators speichern."""
+    c, f = cfg(), request.form
+    a = c.setdefault("animated", {})
+    if slot not in (1, 2):
+        abort(404)
+    if f.get("speak") in ("auto", "mouth", "glow"):
+        a[f"speak{slot}"] = f["speak"]
+    if f.get("reset"):
+        a.pop(f"mouth{slot}", None)
+    elif f.get("x") and f.get("y"):
+        try:
+            x, y = float(f["x"]), float(f["y"])
+            prev = a.get(f"mouth{slot}") or _mouth_info(c, slot) and (_mouth_info(c, slot) or {}).get("m") or {}
+            w_ = float(f.get("w") or prev.get("w") or 0.12)
+            a[f"mouth{slot}"] = {"x": min(1, max(0, x)), "y": min(1, max(0, y)), "w": min(0.5, max(0.02, w_))}
+            if a.get(f"speak{slot}", "auto") == "glow":
+                a[f"speak{slot}"] = "mouth"
+        except ValueError:
+            pass
+    elif f.get("w") and a.get(f"mouth{slot}"):
+        a[f"mouth{slot}"]["w"] = min(0.5, max(0.02, float(f["w"])))
+    C.save(c)
+    return go("avatar", msg=f"✓ Moderator {slot}: gespeichert – „▶ Vorschau-Video“ (Einstellungen) zeigt den Mund in Bewegung.")
+
+
 @app.post("/avatar/remove/<int:slot>")
 def avatar_remove(slot):
     from shorts import studio
@@ -1146,11 +1173,27 @@ def clip_delete(cid):
     return redirect(url_for("index", tab="clips"))
 
 
+def _mouth_info(c, slot):
+    from shorts import studio
+    if not studio.source_path(c, slot).exists():
+        return None
+    a = c.get("animated") or {}
+    mode = a.get(f"speak{slot}", "auto")
+    m = a.get(f"mouth{slot}")
+    if not m and mode != "glow":
+        try:
+            m = studio.mouth_cfg({**c, "animated": {**a, f"speak{slot}": "auto"}}, slot)
+        except Exception:  # noqa: BLE001
+            m = None
+    return {"mode": mode, "m": m, "manual": bool(a.get(f"mouth{slot}"))}
+
+
 def _avatar_info(c):
     from shorts import animated, studio
     d = studio.sdir(c)
     return {"current": (d / "avatar_source.png").exists() and (d / "avatar_rgba.png").exists(),
             "has2": (d / "avatar2_source.png").exists(), "voices": animated.VOICES,
+            "mouth": {sl: _mouth_info(c, sl) for sl in (1, 2)},
             "locked": studio.locked(c), "gallery": studio.gallery(c), "presets": list(studio.PRESETS),
             "external": studio.external_prompt((c.get("animated") or {}).get("avatar_look")), "v": int(time.time())}
 
@@ -1514,7 +1557,18 @@ oder ein direkter Datei-Link (nur „eigen/lizenziert“). Wird beim nächsten L
 <div class="grid" style="grid-template-columns:repeat(2,1fr);gap:14px">
 {% for slot, ok, img, nm in [(1, av.current, 'avatar_source.png', c.animated.host1_name or 'Nova'), (2, av.has2, 'avatar2_source.png', c.animated.host2_name or 'Max')] %}
 <div><b>Moderator {{slot}}</b> <span class="mut">„{{nm}}“</span>
-{% if ok %}<img src="/studio/img/{{img}}?{{av.v}}" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;background:#0b1e3f;margin-top:6px">
+{% if ok %}{% set mi = av.mouth[slot] %}
+<div class="mouthpick" data-slot="{{slot}}" style="position:relative;margin-top:6px;cursor:crosshair" onclick="pickMouth(event,this)">
+<img src="/studio/img/{{img}}?{{av.v}}" style="width:100%;display:block;border-radius:12px;background:#0b1e3f">
+{% if mi and mi.m and mi.mode!='glow' %}<span style="position:absolute;left:{{(mi.m.x*100)|round(1)}}%;top:{{(mi.m.y*100)|round(1)}}%;width:{{(mi.m.w*100)|round(1)}}%;height:10px;transform:translate(-50%,-50%);border:3px solid #ff2d55;border-radius:50%;box-shadow:0 0 8px #ff2d55;pointer-events:none"></span>{% endif %}</div>
+<form method="post" action="/avatar/mouth/{{slot}}" style="margin-top:6px">
+<select name="speak" onchange="this.form.submit()" style="width:100%">
+<option value="auto" {{'selected' if mi.mode=='auto'}}>🤖 Automatisch</option>
+<option value="mouth" {{'selected' if mi.mode=='mouth'}}>👄 Mund bewegt sich</option>
+<option value="glow" {{'selected' if mi.mode=='glow'}}>💡 Visier leuchtet</option></select>
+{% if mi.mode!='glow' %}<p class="mut" style="margin:6px 0">{% if mi.m %}👄 Mund {{'markiert' if mi.manual else 'automatisch erkannt'}} (roter Kreis). Falsch? Auf die Mundmitte im Bild tippen.{% else %}Kein Gesicht erkannt – auf die Mundmitte im Bild tippen oder „Visier leuchtet“ wählen.{% endif %}</p>
+{% if mi.m %}<label class="mut">Mundbreite <input type="range" name="w" min="0.03" max="0.35" step="0.005" value="{{mi.m.w}}" onchange="this.form.submit()" style="width:100%"></label>{% endif %}
+{% if mi.manual %}<button name="reset" value="1" class="mini sec">Automatisch erkennen</button>{% endif %}{% endif %}</form>
 {% if not av.locked %}<form method="post" action="/avatar/remove/{{slot}}" onsubmit="return confirm('Moderator {{slot}} entfernen?')"><button class="mini sec">Entfernen</button></form>{% endif %}
 {% else %}<div class="gone" style="aspect-ratio:1;margin-top:6px">{{'noch keiner' if slot==1 else 'optional'}}</div>{% endif %}</div>{% endfor %}</div>
 <div class="btns" style="margin-top:10px"><form method="post" action="/avatar/lock"><button class="{{'sec' if av.locked else ''}}">{{'🔓 Entsperren' if av.locked else '🔒 Fixieren'}}</button></form>
@@ -1695,7 +1749,10 @@ er sieht also immer gleich aus. Neu erzeugt werden nur die Bilder auf dem Bildsc
 <button formaction="/update/install" onclick="return confirm('Update installieren? Die App startet dabei kurz neu.')" {{'disabled' if job}}>Update installieren</button></form>
 {% else %}<p class="mut">Diese Installation stammt aus einer ZIP-Datei. Für Updates per Knopf einmalig auf GitHub umstellen (siehe CLOUD.md).</p>{% endif %}</div>
 {% endif %}
-</main><script>function nudge(b,d){var i=b.parentNode.querySelector('input');i.value=Math.max(0,(parseFloat(i.value)||0)+d).toFixed(1);
+</main><script>function pickMouth(e,el){var r=el.getBoundingClientRect();var f=document.createElement('form');f.method='post';
+f.action='/avatar/mouth/'+el.dataset.slot;[['x',(e.clientX-r.left)/r.width],['y',(e.clientY-r.top)/r.height]].forEach(function(p){
+var i=document.createElement('input');i.type='hidden';i.name=p[0];i.value=p[1].toFixed(4);f.appendChild(i)});document.body.appendChild(f);f.submit()}
+function nudge(b,d){var i=b.parentNode.querySelector('input');i.value=Math.max(0,(parseFloat(i.value)||0)+d).toFixed(1);
 var f=b.closest('form'),s=parseFloat(f.start.value),e=parseFloat(f.end.value);f.querySelector('.len').textContent=Math.round(e-s)+' s';}
 document.addEventListener('input',function(ev){var f=ev.target.form;if(f&&f.start&&(ev.target.name=='start'||ev.target.name=='end'))f.querySelector('.len').textContent=Math.round(f.end.value-f.start.value)+' s';});
 var on=document.querySelector('nav a.on');if(on)on.scrollIntoView({inline:'center',block:'nearest'});</script></body></html>"""
