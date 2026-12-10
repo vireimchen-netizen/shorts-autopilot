@@ -28,6 +28,7 @@ DEFAULTS = {
     "animated": {"pexels_key": "", "pixabay_key": "", "model": "qwen2.5:7b", "voice": "en_US-ryan-high",
                  "words": 120, "per_run": 2, "cut_seconds": 2.5, "music_volume": 0.12,
                  "speed": 1.0, "visual_mode": "studio", "cf_account": "", "cf_token": "", "tag": "", "avatar_look": "",
+                 "trend_check": True, "min_heat": 0, "yt_trend_checks": 3,
                  "pollinations_token": ""},  # animierte Shorts                    # ausführliches Protokoll für die Fehlersuche
     "schedule": {"enabled": False, "times": ["08:00", "18:00"]},   # automatische Komplettläufe           # Passwort für Zugriff vom Handy (WLAN-Modus)
     "outputs": [],                     # {type: youtube|instagram, name, topic, enabled, ...}

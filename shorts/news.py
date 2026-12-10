@@ -76,10 +76,14 @@ def fetch(url, timeout=20):
     return items
 
 
+ALL_ITEMS = []  # alle frischen Meldungen des letzten Abrufs (für den Trend-Check: Wer berichtet noch darüber?)
+
+
 def ideas(db, t, max_age_days=4, limit=10):
     """Frische, noch nicht verarbeitete Meldungen aller Feeds eines Themas, neueste zuerst."""
     out = []
     now = time.time()
+    ALL_ITEMS.clear()
     for f in t["inputs"].get("feeds", []):
         try:
             items = fetch(f["url"])
@@ -91,6 +95,7 @@ def ideas(db, t, max_age_days=4, limit=10):
                 continue
             if it["published"] and now - it["published"] > max_age_days * 86400:
                 continue
+            ALL_ITEMS.append({**it, "feed": f.get("label") or it["feed"]})
             iid = "rss_" + hashlib.sha1(it["link"].encode()).hexdigest()[:12]
             if db.source_done(iid, t["name"]) or db.recently_failed(iid):
                 continue

@@ -1,5 +1,12 @@
 # Neuerungen
 
+## 2.7.0
+- 🔥 Trend-Check: jede Idee wird vor dem Erstellen bewertet (YouTube-Aufrufe/Stunde der letzten 7 Tage, Hacker-News-
+  Diskussion, Anzahl weiterer News-Quellen, Wikipedia-Aufrufe) → Score 0–100, die heißesten Themen zuerst
+- Rangliste im Protokoll, „🔥 Trend xx/100“ mit Begründung an jedem Vorschlag
+- Einstellungen: Trend-Check an/aus, Mindest-Score, Anzahl YouTube-Prüfungen (Kontingent)
+- Behoben: Teil-Formulare (z. B. „Schlüssel löschen“) setzen andere Einstellungen nicht mehr zurück
+
 ## 2.6.4
 - 🔊 Hörprobe: gewählte Stimme vorher anhören (Einstellungen → Animierte Shorts)
 - 10 weitere Kokoro-Stimmen (u. a. Onyx tief, Adam ruhig, Puck locker, Nova, Sarah, Lewis UK tief)

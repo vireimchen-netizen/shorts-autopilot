@@ -58,7 +58,9 @@ def settings(cfg):
             "voice": a.get("voice", "en_US-ryan-high"), "words": int(a.get("words", 120)),
             "per_run": int(a.get("per_run", 2)), "cut_seconds": float(a.get("cut_seconds", 2.5)),
             "music_volume": float(a.get("music_volume", 0.12)), "speed": float(a.get("speed", 1.0)),
-            "visual_mode": a.get("visual_mode", "studio")}
+            "visual_mode": a.get("visual_mode", "studio"),
+            "trend_check": bool(a.get("trend_check", True)), "min_heat": int(a.get("min_heat", 0)),
+            "yt_trend_checks": int(a.get("yt_trend_checks", 3))}
 
 
 KOKORO_FILES = {"model": "kokoro-v1.0.int8.onnx", "voices": "voices-v1.0.bin"}
@@ -100,6 +102,13 @@ def _relevant(idea, kws):
 def _latin(text):
     letters = [c for c in text if c.isalpha()]
     return not letters or sum(c.isascii() for c in letters) / len(letters) > 0.8
+
+
+def _ts(iso):
+    try:
+        return time.mktime(time.strptime(iso[:19], "%Y-%m-%dT%H:%M:%S")) - time.timezone
+    except ValueError:
+        return 0.0
 
 
 def find_ideas(cfg, db, t, limit=6):
@@ -147,7 +156,8 @@ def find_ideas(cfg, db, t, limit=6):
             meta[v["id"]] = {"id": v["id"], "title": sn.get("title", ""), "channel": sn.get("channelTitle", ""),
                              "description": (sn.get("description") or "")[:1500], "tags": sn.get("tags", [])[:15],
                              "views": int(st.get("viewCount", 0)), "url": f"https://www.youtube.com/watch?v={v['id']}",
-                             "from_channel": v["id"] in chan_ids}
+                             "from_channel": v["id"] in chan_ids,
+                             "published": _ts(sn.get("publishedAt", ""))}
     ideas, skipped = [], 0
     for i in ids:
         idea = meta.get(i)
@@ -791,6 +801,8 @@ def make_short(cfg, db, t, idea, examples=()):
     else:
         render(cfg, sc["script"], words, audio, broll, out, sc["hook"], music)
     feats = highlights._features(sc["script"], dur, np.ones(4), np.ones(4), "en")
+    if "heat" in idea:
+        feats["heat"], feats["heat_why"] = idea["heat"], idea.get("heat_why", "")
     lic = "Eigener Inhalt (KI-Skript)"
     wiki = [f["title"] for f in facts if f.get("lang") != "news"]
     if idea.get("kind") == "news":
@@ -850,6 +862,23 @@ def run_topic(cfg, db, t, push_err=None):
     if not ideas:
         print("  Keine neuen Ideen gefunden.")
         return 0
+    if s["trend_check"]:
+        from . import trends
+        print(f"🔥 Trend-Check für {len(ideas)} Ideen (YouTube, Hacker News, News-Quellen, Wikipedia) …")
+        try:
+            yt = _yt(cfg) if s["yt_trend_checks"] > 0 else None
+        except Exception:  # noqa: BLE001
+            yt = None
+        trends.score(cfg, ideas, news.ALL_ITEMS, yt, s["yt_trend_checks"])
+        for i, idea in enumerate(ideas[:8], 1):
+            print(f"  {i}. 🔥 {idea['heat']:3d}  {idea['title'][:60]}  ({idea['heat_why']})")
+        hot = [i for i in ideas if i["heat"] >= s["min_heat"]]
+        if s["min_heat"] and len(hot) < len(ideas):
+            print(f"  {len(ideas) - len(hot)} Ideen unter Mindest-Score {s['min_heat']} übersprungen")
+        ideas = hot
+        if not ideas:
+            print("  Gerade kein Thema heiß genug – nächster Versuch beim nächsten Lauf.")
+            return 0
     made = 0
     for idea in ideas:
         if made >= s["per_run"]:

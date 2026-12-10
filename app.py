@@ -53,6 +53,15 @@ def _mtime(path):
         return 0
 
 
+@app.template_filter("fromjson")
+def _fromjson(s):
+    import json as _j
+    try:
+        return _j.loads(s or "{}")
+    except ValueError:
+        return {}
+
+
 @app.template_filter("exists")
 def _exists(path):
     return bool(path) and Path(path).exists()
@@ -647,12 +656,23 @@ def animated_settings():
         a["pexels_key"] = ""
     if f.get("pixabay_clear"):
         a["pixabay_key"] = ""
-    a["model"] = re.sub(r"[^\w.:-]", "", f.get("model", a.get("model", "qwen2.5:7b")))[:40] or "qwen2.5:7b"
-    a["voice"] = f.get("voice") if f.get("voice") in animated.VOICES else a.get("voice", "en_US-ryan-high")
-    a["words"] = max(60, min(200, int(f.get("words") or 120)))
-    a["per_run"] = max(1, min(10, int(f.get("per_run") or 2)))
-    a["cut_seconds"] = max(1.2, min(8.0, float(f.get("cut_seconds") or 2.5)))
-    a["visual_mode"] = f.get("visual_mode") if f.get("visual_mode") in ("studio", "ai", "stock") else "studio"
+    # nur Felder übernehmen, die das jeweilige Formular wirklich mitschickt (Teil-Formulare setzen nichts zurück)
+    if "model" in f:
+        a["model"] = re.sub(r"[^\w.:-]", "", f["model"])[:40] or "qwen2.5:7b"
+    if f.get("voice") in animated.VOICES:
+        a["voice"] = f["voice"]
+    if "words" in f:
+        a["words"] = max(60, min(200, int(f.get("words") or 120)))
+    if "per_run" in f:
+        a["per_run"] = max(1, min(10, int(f.get("per_run") or 2)))
+    if "min_heat" in f:
+        a["trend_check"] = "trend_check" in f
+        a["min_heat"] = max(0, min(90, int(f.get("min_heat") or 0)))
+        a["yt_trend_checks"] = max(0, min(10, int(f.get("yt_trend_checks") or 0)))
+    if "cut_seconds" in f:
+        a["cut_seconds"] = max(1.2, min(8.0, float(f.get("cut_seconds") or 2.5)))
+    if f.get("visual_mode") in ("studio", "ai", "stock"):
+        a["visual_mode"] = f["visual_mode"]
     if "tag" in f:
         a["tag"] = f.get("tag", "").strip()[:40]
     if "avatar_look" in f:
@@ -662,8 +682,10 @@ def animated_settings():
             a[k] = f[k].strip()
     if f.get("cf_clear"):
         a["cf_account"], a["cf_token"] = "", ""
-    a["music_volume"] = max(0.02, min(0.5, float(f.get("music_volume") or 12) / 100))
-    a["speed"] = max(0.8, min(1.3, float(f.get("speed") or 100) / 100))
+    if "music_volume" in f:
+        a["music_volume"] = max(0.02, min(0.5, float(f.get("music_volume") or 12) / 100))
+    if "speed" in f:
+        a["speed"] = max(0.8, min(1.3, float(f.get("speed") or 100) / 100))
     C.save(c)
     return redirect(url_for("index", tab="settings", msg="Gespeichert.") + "#animated")
 
@@ -1384,6 +1406,8 @@ oder ein direkter Datei-Link (nur „eigen/lizenziert“). Wird beim nächsten L
 {% for k in groups.suggested %}<form class="sugg" id="c{{k.id}}" method="post" action="/clip/{{k.id}}/review">
 <video src="/clip/{{k.id}}?v={{k.path|mtime}}#t=1" controls preload="metadata"></video>
 <div><label class="mut">Titel (für YouTube/Instagram)</label><input type="text" name="title" value="{{k.title}}" maxlength="95" onkeydown="if(event.key==='Enter')event.preventDefault()">
+{% set ft = k.features|fromjson %}{% if ft.heat is defined %}<p style="margin:8px 0 0"><span class="pill {{'ok' if ft.heat>=60 else 'warn' if ft.heat>=30 else ''}}">🔥 Trend {{ft.heat}}/100</span>
+<span class="mut" style="font-size:12px">{{ft.heat_why}}</span></p>{% endif %}
 <p class="mut" style="margin:8px 0 4px">{% if tn=='*' %}<span class="pill">{{k.topic or '–'}}</span> {% endif %}⭐ Score {{'%.1f'|format(k.score)}} · {{'%.0f'|format(k.end-k.start)}} s · aus „{{k.src_title}}“ ({{'%d:%02d'|format(k.start//60, k.start%60)}})</p>
 <textarea readonly>{{k.text}}</textarea>
 <details class="edit" {{'open' if loop.first}}><summary>✂ Bearbeiten: Anfang, Ende, Hook-Text</summary>
@@ -1529,6 +1553,12 @@ oder <a href="https://www.pexels.com/api/" target="_blank">Pexels</a> eintragen 
 {% if sample %}<audio src="/studio/img/voice_sample.wav?{{sample}}" controls style="width:100%;margin-top:6px"></audio>{% endif %}</label>
 <label>Wörter pro Short (≈ Länge)<br><input type="number" name="words" value="{{c.animated.words}}" min="60" max="200"></label>
 <label>Shorts pro Lauf & Thema<br><input type="number" name="per_run" value="{{c.animated.per_run}}" min="1" max="10"></label>
+<div style="grid-column:1/-1"><h2 style="margin-top:8px">🔥 Trend-Check</h2>
+<p class="mut">Bewertet jede Idee vor dem Erstellen (YouTube-Aufrufe/Stunde, Hacker News, andere News-Quellen, Wikipedia-Aufrufe)
+und nimmt die heißesten zuerst. Jede YouTube-Prüfung kostet 100 von 10.000 täglichen Einheiten (≈ 1/16 Upload).</p></div>
+<label><br><input type="checkbox" name="trend_check" {{'checked' if c.animated.trend_check is not defined or c.animated.trend_check}}> Trend-Check aktiv</label>
+<label>Mindest-Score (0 = nur sortieren)<br><input type="number" name="min_heat" value="{{c.animated.min_heat or 0}}" min="0" max="90"></label>
+<label>YouTube-Prüfungen pro Lauf<br><input type="number" name="yt_trend_checks" value="{{c.animated.yt_trend_checks if c.animated.yt_trend_checks is defined else 3}}" min="0" max="10"></label>
 <label>Schnitt-Tempo: neues Bild alle … Sekunden<br><input type="number" name="cut_seconds" value="{{c.animated.cut_seconds}}" min="1.2" max="8" step="0.1"></label>
 <label>Sprechtempo (%)<br><input type="number" name="speed" value="{{(c.animated.speed*100)|round|int}}" min="80" max="130" step="5"></label>
 <label>Musik-Lautstärke (%)<br><input type="number" name="music_volume" value="{{(c.animated.music_volume*100)|round|int}}" min="2" max="50"></label>
