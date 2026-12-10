@@ -1,5 +1,12 @@
 # Neuerungen
 
+## 2.6.0
+- 🤖 Neuer Reiter „Avatar“: Moderator erstellen (eigene Beschreibung oder 6 Stilvorlagen → 4 KI-Vorschläge),
+  Prompt zum Kopieren für ChatGPT/Gemini/Midjourney, Upload eigener Bilder
+- Galerie: alle Vorschläge und Uploads bleiben erhalten, antippen = als Moderator festlegen, herunterladen, löschen
+- 🔒 Fixieren: der Moderator kann nicht versehentlich ersetzt werden
+- Download als Original und als quadratisches Profilbild (z. B. Kanalbild)
+
 ## 2.5.1
 - Feld „Aussehen des Moderators“: Moderator-Vorschläge werden nach deiner Beschreibung erzeugt
 - Hinweis: Der gewählte Moderator ist ein festes Bild und sieht in jedem Short identisch aus

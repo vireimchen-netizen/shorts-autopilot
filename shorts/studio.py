@@ -162,39 +162,110 @@ def make_avatar_rgba(cfg, src: Path):
     return out
 
 
-def generate_candidates(cfg, kind="avatar", n=4):
-    """4 Vorschläge per KI (Cloudflare/Pollinations) – Auswahl in den Einstellungen."""
-    from . import imagegen
-    d = sdir(cfg) / f"{kind}_candidates"
+PRESETS = {
+    "Klassisch weiß/cyan": "sleek glossy white and chrome armor, glowing cyan visor eyes, smooth rounded head, friendly",
+    "Schwarz/rot": "matte black armor with red accent lines, glowing red visor, sharp angular futuristic design",
+    "Weiß/gold": "white and gold armor, warm glowing golden visor, elegant premium design, small antenna",
+    "Cyberpunk neon": "dark metallic armor with magenta and cyan neon strips, holographic visor, cyberpunk style",
+    "Freundlich/cartoon": "cute friendly cartoon robot, big round glowing eyes, soft pastel blue body, 3D render, Pixar style",
+    "Chrom realistisch": "highly realistic polished chrome humanoid robot, human-like face shape, blue glowing eyes",
+}
+
+
+def avatar_prompt(look):
+    look = (look or "").strip()
+    if not look:
+        return AVATAR_PROMPT
+    return (f"upper body portrait of a humanoid robot news anchor: {look}. facing the camera, centered, head and "
+            "shoulders visible, dark navy background with soft rim light, cinematic studio lighting, high detail, "
+            "no text, no logo")
+
+
+def external_prompt(look):
+    """Prompt zum Kopieren für ChatGPT, Gemini, Midjourney & Co."""
+    return (f"Create a picture: {avatar_prompt(look)}. Square format, high resolution, the robot fills most of the "
+            "frame, plain dark background so it can be cut out easily.")
+
+
+def gallery_dir(cfg):
+    d = sdir(cfg) / "avatar_gallery"
     d.mkdir(parents=True, exist_ok=True)
-    for f in d.glob("*.jpg"):
-        f.unlink()
-    look = ((cfg.get("animated") or {}).get("avatar_look") or "").strip()
+    return d
+
+
+def gallery(cfg):
+    return sorted((p.name for p in gallery_dir(cfg).glob("*") if p.suffix.lower() in (".jpg", ".png", ".webp")),
+                  reverse=True)
+
+
+def locked(cfg):
+    return bool((cfg.get("animated") or {}).get("avatar_locked"))
+
+
+def generate_candidates(cfg, kind="avatar", n=4):
+    """4 Vorschläge per KI (Cloudflare/Pollinations). Moderator → Galerie (bleibt erhalten), Studio → Vorschläge."""
+    import time as _t
+    from . import imagegen
     if kind == "avatar":
-        # eigene Beschreibung des Aussehens (beliebige Sprache) + feste Vorgaben für Bildausschnitt/Licht
-        prompt = (f"upper body portrait of a humanoid robot news anchor: {look}. facing the camera, centered, shoulders "
-                  "visible, dark navy background with soft rim light, cinematic studio lighting, high detail") if look \
-            else AVATAR_PROMPT
+        d = gallery_dir(cfg)
+        prompt = avatar_prompt((cfg.get("animated") or {}).get("avatar_look"))
     else:
+        d = sdir(cfg) / f"{kind}_candidates"
+        d.mkdir(parents=True, exist_ok=True)
+        for f in d.glob("*.jpg"):
+            f.unlink()
         prompt = STUDIO_PROMPT
-    made = 0
+    made, stamp = 0, _t.strftime("%Y%m%d-%H%M%S")
     for k in range(n):
         try:
             seed = random.randint(1, 10 ** 6)
             src = imagegen.generate(cfg, prompt, sdir(cfg) / "cache", seed)
-            (d / f"{k + 1}.jpg").write_bytes(Path(src).read_bytes())
+            name = f"{stamp}_{k + 1}.jpg" if kind == "avatar" else f"{k + 1}.jpg"
+            (d / name).write_bytes(Path(src).read_bytes())
             made += 1
             print(f"  ✓ Vorschlag {k + 1}")
         except RuntimeError as ex:
             print(f"  ✗ Vorschlag {k + 1}: {str(ex)[:120]}")
+    if kind == "avatar":  # Galerie begrenzen (älteste zuerst löschen)
+        for old in gallery(cfg)[48:]:
+            (d / old).unlink(missing_ok=True)
     if not made:
         raise RuntimeError("Keine Vorschläge erzeugt – bitte Cloudflare in den Einstellungen einrichten.")
+    if kind == "avatar":
+        print("Fertig – im Reiter „Avatar“ den Favoriten antippen.")
     return made
+
+
+def profile_square(cfg, size=800):
+    """Quadratisches Profilbild (Kopf & Schultern) aus dem gewählten Moderator."""
+    src = sdir(cfg) / "avatar_source.png"
+    if not src.exists():
+        return None
+    img = cv2.imread(str(src), cv2.IMREAD_UNCHANGED)
+    h, w = img.shape[:2]
+    side = min(w, h)
+    y0 = 0 if h > w else 0
+    x0 = (w - side) // 2
+    sq = img[y0:y0 + side, x0:x0 + side]
+    if sq.ndim == 3 and sq.shape[2] == 4:  # Transparenz auf dunklen Hintergrund legen
+        a = sq[..., 3:4] / 255.0
+        sq = (sq[..., :3] * a + np.array([60, 25, 8]) * (1 - a)).astype(np.uint8)
+    out = sdir(cfg) / "profile.png"
+    cv2.imwrite(str(out), cv2.resize(sq, (size, size), interpolation=cv2.INTER_AREA))
+    return out
 
 
 def choose(cfg, kind, src: Path):
     if kind == "avatar":
-        return make_avatar_rgba(cfg, src)
+        if locked(cfg):
+            raise RuntimeError("Der Moderator ist fixiert – erst im Reiter „Avatar“ entsperren.")
+        img = cv2.imread(str(src), cv2.IMREAD_UNCHANGED)
+        if img is None:
+            raise RuntimeError("Bild konnte nicht gelesen werden")
+        cv2.imwrite(str(sdir(cfg) / "avatar_source.png"), img)  # Original für Download/Profilbild
+        out = make_avatar_rgba(cfg, src)
+        profile_square(cfg)
+        return out
     img = cv2.imread(str(src))
     h, w = img.shape[:2]
     s = max(W / w, H / h)
