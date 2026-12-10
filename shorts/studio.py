@@ -93,15 +93,28 @@ def procedural_background(path: Path):
     return path
 
 
-def background(cfg):
-    d = sdir(cfg)
-    custom = d / "background.png"
-    if custom.exists():
-        return custom
-    p = d / "background_default.png"
+def bg_dir(cfg):
+    d = sdir(cfg) / "backgrounds"
+    d.mkdir(parents=True, exist_ok=True)
+    legacy = sdir(cfg) / "background.png"  # früheres Einzelbild übernehmen
+    if legacy.exists():
+        legacy.replace(d / "bg_00000000-000000.png")
+    return d
+
+
+def backgrounds(cfg):
+    """Alle Studio-Bilder (für Kameraschnitte). Leer → Standard-Neonstudio."""
+    files = sorted(p for p in bg_dir(cfg).glob("*.png"))
+    if files:
+        return files
+    p = sdir(cfg) / "background_default.png"
     if not p.exists():
         procedural_background(p)
-    return p
+    return [p]
+
+
+def background(cfg):
+    return backgrounds(cfg)[0]
 
 
 def panel_assets(cfg):
@@ -255,13 +268,24 @@ def profile_square(cfg, size=800):
     return out
 
 
-def choose(cfg, kind, src: Path):
+def source_path(cfg, slot=1):
+    d = sdir(cfg)
+    if slot == 2:
+        return d / "avatar2_source.png"
+    return d / "avatar_source.png" if (d / "avatar_source.png").exists() else d / "avatar_rgba.png"
+
+
+def choose(cfg, kind, src: Path, slot=1):
     if kind == "avatar":
         if locked(cfg):
-            raise RuntimeError("Der Moderator ist fixiert – erst im Reiter „Avatar“ entsperren.")
+            raise RuntimeError("Die Moderatoren sind fixiert – erst im Reiter „Avatar“ entsperren.")
         img = cv2.imread(str(src), cv2.IMREAD_UNCHANGED)
         if img is None:
             raise RuntimeError("Bild konnte nicht gelesen werden")
+        if slot == 2:
+            out = sdir(cfg) / "avatar2_source.png"
+            cv2.imwrite(str(out), img)
+            return out
         cv2.imwrite(str(sdir(cfg) / "avatar_source.png"), img)  # Original für Download/Profilbild
         out = make_avatar_rgba(cfg, src)
         profile_square(cfg)
@@ -272,7 +296,8 @@ def choose(cfg, kind, src: Path):
     img = cv2.resize(img, (int(w * s) + 1, int(h * s) + 1))
     y0, x0 = (img.shape[0] - H) // 2, (img.shape[1] - W) // 2
     img = (img[y0:y0 + H, x0:x0 + W] * 0.7).astype(np.uint8)  # etwas abdunkeln → Untertitel gut lesbar
-    out = sdir(cfg) / "background.png"
+    import time as _t
+    out = bg_dir(cfg) / f"bg_{_t.strftime('%Y%m%d-%H%M%S')}_{random.randint(100, 999)}.png"
     cv2.imwrite(str(out), img)
     return out
 
@@ -322,6 +347,7 @@ def fetch_logo(cfg, name):
 def logo_card(cfg, name, logo: Path):
     """Logo auf eine weiße Karte mit runden Ecken und Schatten setzen (RGBA)."""
     out = sdir(cfg) / "logos" / f"card_{_slug(name)}.png"
+    out.parent.mkdir(parents=True, exist_ok=True)
     if out.exists():
         return out
     lg = cv2.imread(str(logo), cv2.IMREAD_UNCHANGED)
@@ -385,13 +411,13 @@ def logo_events(cfg, entities, script, words, dur, max_logos=3, show=2.8):
 
 
 # ---------------------------------------------------------------- Stimme → Moderator-Animation
-def voice_commands(audio: Path, path: Path, step=1 / 15):
+def voice_commands(audio: Path, path: Path, step=1 / 15, targets=("eq@av",), spans=None):
     """Lautstärke der Stimme → Helligkeit des Moderators (sendcmd-Datei für ffmpeg)."""
     from .highlights import load_audio
     a = load_audio(audio, 16000)
     n = int(16000 * step)
     if len(a) < n:
-        path.write_text("0 eq@av contrast 1;\n")
+        path.write_text("0 " + ", ".join(f"{t} contrast 1" for t in targets) + ";\n")
         return path
     frames = a[: len(a) // n * n].reshape(-1, n)
     rms = np.sqrt((frames ** 2).mean(1))
@@ -399,7 +425,16 @@ def voice_commands(audio: Path, path: Path, step=1 / 15):
     level = np.clip(rms / ref, 0, 1)
     smooth = np.convolve(level, np.ones(2) / 2, mode="same")
     # Kontrast statt Helligkeit: Visier/Rüstung leuchten auf, dunkler Hintergrund bleibt dunkel
-    path.write_text("".join(f"{k * step:.3f} eq@av contrast {1 + 0.45 * v:.3f};\n" for k, v in enumerate(smooth)))
+    def lines():
+        for k, v in enumerate(smooth):
+            tt = k * step
+            parts = []
+            for tg in targets:
+                # spans: pro Ziel nur in seinen Sprech-Abschnitten leuchten (Duo-Modus); sonst immer
+                on = spans is None or tg not in spans or any(a <= tt < b for a, b in spans[tg])
+                parts.append(f"{tg} contrast {1 + 0.45 * v * on:.3f}")
+            yield f"{tt:.3f} " + ", ".join(parts) + ";\n"
+    path.write_text("".join(lines()))
     return path
 
 
@@ -505,3 +540,240 @@ def entities_json(sc):
     """Firmen/Produkte aus der KI-Antwort (Feld „entities“)."""
     ents = sc.get("entities") or []
     return [str(e) for e in ents if str(e).strip()][:6] if isinstance(ents, list) else []
+
+
+# ---------------------------------------------------------------- 🎥 YouTuber-Layout
+# Moderator spricht groß im Bild (A), dazwischen bildschirmfüllende Zwischenbilder/-videos (B) mit kleinem
+# Moderator in der Ecke, Zoom-Schnitte (normal ↔ nah). Duo: zwei Moderatoren im Wechsel, Einstieg mit beiden (T).
+# Mehrere Studio-Bilder → bei jedem Moderator-Abschnitt ein anderes (wirkt wie Kameraschnitte).
+PIP = 300
+PIP_POS = (W - PIP - 36, 1560)
+PRES_CAPTION_Y = 1480
+
+
+def _soft_alpha(img, top=220, side=140):
+    """BGRA mit weichen Rändern oben/seitlich (für Bilder ohne Transparenz)."""
+    if img.ndim == 2:
+        img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGRA)
+    if img.shape[2] == 4:
+        return img
+    img = cv2.cvtColor(img, cv2.COLOR_BGR2BGRA)
+    h, w = img.shape[:2]
+    a = np.ones((h, w), np.float32)
+    top, side = min(top, h // 3), min(side, w // 4)
+    a[:top] *= np.linspace(0, 1, top)[:, None]
+    a[:, :side] *= np.linspace(0, 1, side)[None, :]
+    a[:, -side:] *= np.linspace(1, 0, side)[None, :]
+    img[..., 3] = (a * 255).astype(np.uint8)
+    return img
+
+
+def presenter_assets(cfg, slot=1):
+    """Moderator in Vollbild, Nahaufnahme, halber Breite (Duo-Bild) + rundes Eckbild. Mit Cache."""
+    d = sdir(cfg)
+    src = source_path(cfg, slot)
+    if not src.exists():
+        return None
+    meta_p = d / f"presenter{slot}.json"
+    stamp = int(src.stat().st_mtime)
+    keys = ("full", "close", "half", "pip")
+    if meta_p.exists():
+        meta = json.loads(meta_p.read_text())
+        if meta.get("stamp") == stamp and all((d / meta.get(k, "-")).exists() for k in keys):
+            return {k: (d / v if k in keys else v) for k, v in meta.items()}
+    img = cv2.imread(str(src), cv2.IMREAD_UNCHANGED)
+    if img is None:
+        return None
+    if img.ndim == 2:
+        img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
+    out = {}
+    for name, tw, cw in (("full", int(W * 1.15), W), ("close", int(W * 1.6), W), ("half", 1020, 620)):
+        th = int(img.shape[0] * tw / img.shape[1])
+        big = cv2.resize(img, (tw, th), interpolation=cv2.INTER_AREA)
+        x0 = (tw - cw) // 2
+        big = big[:, x0:x0 + cw]
+        if th > H:
+            big, th = big[:H], H
+        big = _soft_alpha(big, top=220 if name != "half" else 160, side=140 if name != "half" else 90)
+        p = d / f"pres{slot}_{name}.png"
+        cv2.imwrite(str(p), big)
+        out[name], out[f"{name}_y"] = p.name, H - th
+    h, w = img.shape[:2]
+    side = int(min(w, h) * 0.62)
+    x0, y0 = (w - side) // 2, int(h * 0.04)
+    sq = img[y0:y0 + side, x0:x0 + side]
+    if sq.shape[2] == 4:
+        a = sq[..., 3:4] / 255.0
+        sq = (sq[..., :3] * a + np.array([60, 25, 8]) * (1 - a)).astype(np.uint8)
+    sq = cv2.resize(sq, (PIP, PIP), interpolation=cv2.INTER_AREA)
+    pip = np.zeros((PIP, PIP, 4), np.uint8)
+    pip[..., :3] = sq
+    mask = np.zeros((PIP, PIP), np.uint8)
+    cv2.circle(mask, (PIP // 2, PIP // 2), PIP // 2 - 8, 255, -1, cv2.LINE_AA)
+    pip[..., 3] = mask
+    ring = (255, 229, 0, 255) if slot == 1 else (220, 80, 255, 255)  # Farbe je Moderator
+    cv2.circle(pip, (PIP // 2, PIP // 2), PIP // 2 - 6, ring, 8, cv2.LINE_AA)
+    cv2.imwrite(str(d / f"pres{slot}_pip.png"), pip)
+    out["pip"], out["stamp"] = f"pres{slot}_pip.png", stamp
+    meta_p.write_text(json.dumps(out))
+    return {k: (d / v if k in keys else v) for k, v in out.items()}
+
+
+def plan_roles(n):
+    """Rhythmus: Moderator (Hook) → 2 Zwischenbilder → Moderator → … → Moderator (Schlussfrage)."""
+    if n <= 1:
+        return ["A"] * n
+    if n == 2:
+        return ["A", "B"]
+    roles, pattern = ["A"], ["B", "B", "A"]
+    for i in range(1, n - 1):
+        roles.append(pattern[(i - 1) % 3])
+    roles.append("A" if n >= 4 else "B")
+    return roles
+
+
+def _enable(spans):
+    return "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in spans) or "0"
+
+
+def render_presenter(cfg, words, audio: Path, segs, out: Path, hook=None, music=None, logos=(), tag=None):
+    """segs: [{"role": "A"|"B"|"T", "dur", "speaker": 1|2, "kind": "image"|"video", "path"}] (zeitlich geordnet).
+    A = Sprecher groß, B = Zwischenbild mit Sprecher im Eckbild, T = beide Moderatoren zusammen (Duo)."""
+    from .animated import audio_seconds, settings
+    from .render import _ass
+    slots = sorted({int(s.get("speaker", 1)) for s in segs} | ({1, 2} if any(s["role"] == "T" for s in segs) else set()))
+    assets = {sl: presenter_assets(cfg, sl) for sl in slots}
+    if not all(assets.values()):
+        raise RuntimeError("Moderator fehlt (Reiter „Avatar“).")
+    dur = audio_seconds(audio)
+    total = sum(s["dur"] for s in segs)
+    if segs and abs(total - dur) > 0.05:
+        segs[-1]["dur"] += dur - total
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp, ass, cmds = out.with_name(out.stem + ".tmp.mp4"), out.with_suffix(".ass"), out.with_suffix(".cmd")
+    _ass(words, 0, dur, ass, cfg["clips"].get("subtitle_style", "bold"),
+         hook if cfg["clips"].get("hook_overlay", True) else None, cfg["clips"].get("hook_seconds", 3),
+         margin_v=H - PRES_CAPTION_Y, tag=tag)
+    esc = lambda p: str(p).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")  # noqa: E731
+    inputs, ch = [], []
+
+    def add(*args):
+        inputs.extend(args)
+        return sum(1 for x in inputs if x == "-i") - 1
+
+    # Zeitspannen je Darstellung
+    spans = {sl: {"full": [], "close": [], "pip": [], "half": [], "talk": []} for sl in slots}
+    b_spans, t, a_idx = [], 0.0, 0
+    for s in segs:
+        sp, sl = (t, t + s["dur"]), int(s.get("speaker", 1))
+        spans[sl]["talk"].append(sp)
+        if s["role"] == "A":
+            spans[sl]["close" if a_idx % 2 == 0 else "full"].append(sp)  # Hook nah, dann abwechselnd
+            a_idx += 1
+        elif s["role"] == "T":
+            for x in slots:
+                spans[x]["half"].append(sp)
+        else:
+            spans[sl]["pip"].append(sp)
+            b_spans.append(sp)
+        t += s["dur"]
+    # Leuchten: nur der jeweils Sprechende
+    targets, talk = [], {}
+    for sl in slots:
+        for v in ("full", "close", "pip", "half"):
+            targets.append(f"eq@{v}{sl}")
+            talk[f"eq@{v}{sl}"] = spans[sl]["talk"]
+    voice_commands(audio, cmds, targets=tuple(targets), spans=talk)
+    # Hintergrund: Kameraschnitte – bei jedem Moderator-/Duo-Abschnitt das nächste Studio-Bild
+    bgs = backgrounds(cfg)
+    lbls, cam = [], 0
+    for i, s in enumerate(segs):
+        d = max(0.1, s["dur"])
+        fr = max(2, int(round(d * FPS)))
+        img = bgs[cam % len(bgs)]
+        if s["role"] != "B":
+            cam += 1
+        k = add("-i", str(img))
+        drift = ["z='1+0.05*on/%d'" % fr, "z='1.05-0.05*on/%d'" % fr][i % 2]
+        ch.append(f"[{k}:v]scale={int(W * 1.1)}:{int(H * 1.1)}:force_original_aspect_ratio=increase,"
+                  f"crop={int(W * 1.1)}:{int(H * 1.1)},zoompan={drift}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+                  f"d={fr}:s={W}x{H}:fps={FPS},setsar=1,trim=duration={d:.3f},setpts=PTS-STARTPTS[g{i}]")
+        lbls.append(f"[g{i}]")
+    ch.append("".join(lbls) + f"concat=n={len(lbls)}:v=1:a=0,sendcmd=f='{esc(cmds)}'[bg]")
+    cur, bob = "bg", "6*sin(2*PI*t/2.6)"
+    for sl in slots:
+        a = assets[sl]
+        for v in ("full", "close"):
+            if not spans[sl][v]:
+                continue
+            k = add("-loop", "1", "-t", f"{dur:.3f}", "-i", str(a[v]))
+            ch.append(f"[{k}:v]format=yuva420p,eq@{v}{sl}=contrast=1[{v}{sl}];"
+                      f"[{cur}][{v}{sl}]overlay=x=0:y='{a[v + '_y']}+{bob}':enable='{_enable(spans[sl][v])}'[c_{v}{sl}]")
+            cur = f"c_{v}{sl}"
+        if spans[sl]["half"]:  # Duo-Bild: Moderator 1 links, Moderator 2 rechts
+            k = add("-loop", "1", "-t", f"{dur:.3f}", "-i", str(a["half"]))
+            x = -50 if sl == 1 else W - 570
+            ch.append(f"[{k}:v]format=yuva420p,eq@half{sl}=contrast=1[half{sl}];"
+                      f"[{cur}][half{sl}]overlay=x={x}:y='{a['half_y']}+{bob}':enable='{_enable(spans[sl]['half'])}'[c_half{sl}]")
+            cur = f"c_half{sl}"
+    if b_spans:  # Zwischenbilder über die ganze Länge (sonst schwarz und ausgeblendet)
+        seg_lbls = []
+        for i, s in enumerate(segs):
+            d = max(0.1, s["dur"])
+            fr = max(2, int(round(d * FPS)))
+            if s["role"] == "B" and s.get("kind") == "image":
+                k = add("-i", str(s["path"]))
+                inc = 0.12 / fr
+                zp = [f"z='min(zoom+{inc:.6f},1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
+                      f"z='if(eq(on,0),1.12,max(zoom-{inc:.6f},1.0))':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
+                      f"z=1.1:x='(iw-iw/zoom)*on/{fr}':y='ih/2-(ih/zoom/2)'",
+                      f"z=1.1:x='iw/2-(iw/zoom/2)':y='(ih-ih/zoom)*(1-on/{fr})'"][i % 4]
+                ch.append(f"[{k}:v]scale={int(W * 1.5)}:{int(H * 1.5)}:force_original_aspect_ratio=increase,"
+                          f"crop={int(W * 1.5)}:{int(H * 1.5)},zoompan={zp}:d={fr}:s={W}x{H}:fps={FPS},setsar=1,"
+                          f"trim=duration={d:.3f},setpts=PTS-STARTPTS[t{i}]")
+            elif s["role"] == "B" and s.get("kind") == "video":
+                k = add("-stream_loop", "-1", "-t", f"{d + 0.05:.3f}", "-i", str(s["path"]))
+                ch.append(f"[{k}:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,"
+                          f"fps={FPS},trim=duration={d:.3f},setpts=PTS-STARTPTS[t{i}]")
+            else:
+                k = add("-f", "lavfi", "-t", f"{d:.3f}", "-i", f"color=c=black:s={W}x{H}:r={FPS}")
+                ch.append(f"[{k}:v]setsar=1[t{i}]")
+            seg_lbls.append(f"[t{i}]")
+        ch.append("".join(seg_lbls) + f"concat=n={len(seg_lbls)}:v=1:a=0[btr]")
+        ch.append(f"[{cur}][btr]overlay=0:0:enable='{_enable(b_spans)}'[c_b]")
+        cur = "c_b"
+        for sl in slots:
+            if not spans[sl]["pip"]:
+                continue
+            k = add("-loop", "1", "-t", f"{dur:.3f}", "-i", str(assets[sl]["pip"]))
+            ch.append(f"[{k}:v]format=yuva420p,eq@pip{sl}=contrast=1[pip{sl}];"
+                      f"[{cur}][pip{sl}]overlay=x={PIP_POS[0]}:y='{PIP_POS[1]}+4*sin(2*PI*t/2.6)':"
+                      f"enable='{_enable(spans[sl]['pip'])}'[c_pip{sl}]")
+            cur = f"c_pip{sl}"
+    for j, ev in enumerate(logos):
+        k = add("-loop", "1", "-t", f"{dur:.3f}", "-i", str(ev["card"]))
+        st, en = ev["start"], ev["end"]
+        ch.append(f"[{k}:v]format=rgba,fade=t=in:st={st:.2f}:d=0.25:alpha=1,"
+                  f"fade=t=out:st={max(st, en - 0.3):.2f}:d=0.3:alpha=1[lg{j}];"
+                  f"[{cur}][lg{j}]overlay=x=(W-w)/2:y=470:enable='between(t,{st:.2f},{en:.2f})'[l{j}]")
+        cur = f"l{j}"
+    ch.append(f"[{cur}]ass='{esc(ass)}',drawbox=x=0:y=ih-14:w=iw*t/{dur:.3f}:h=14:color=0x00e5ff@0.9:t=fill[v]")
+    vi = add("-i", str(audio))
+    amap = f"{vi}:a"
+    if music:
+        vol = max(0.02, min(0.5, settings(cfg)["music_volume"]))
+        mi = add("-stream_loop", "-1", "-i", str(music))
+        ch.append(f"[{mi}:a]volume={vol},afade=t=in:d=1,afade=t=out:st={max(0, dur - 1.5):.2f}:d=1.5,"
+                  f"atrim=duration={dur:.3f}[mus];[{vi}:a][mus]amix=inputs=2:duration=first:normalize=0[aud]")
+        amap = "[aud]"
+    cmd = ["ffmpeg", "-y", "-v", "error", *inputs, "-filter_complex", ";".join(ch), "-map", "[v]", "-map", amap,
+           "-t", f"{dur:.3f}", "-r", str(FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
+           "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(tmp)]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    for f in (ass, cmds):
+        f.unlink(missing_ok=True)
+    if r.returncode != 0:
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError("Rendern (YouTuber-Layout) fehlgeschlagen: " + r.stderr.strip()[-400:])
+    tmp.replace(out)
+    return out, dur

@@ -1,5 +1,14 @@
 # Neuerungen
 
+## 2.8.0
+- 🎥 YouTuber-Layout (neuer Standard im Studio): Moderator spricht groß im Bild, Zoom-Schnitte (normal ↔ nah),
+  dazwischen bildschirmfüllende KI-Bilder bzw. optional Pixabay-Videoausschnitte mit Moderator im Eckbild
+- 👩‍🚀👨‍🚀 Zwei Moderatoren: Moderator 1 + 2 mit eigenem Namen und eigener Stimme; Modus „nur 1“, „abwechselnd pro
+  Short“ oder „Duo“ – die KI schreibt einen Dialog, im Video sieht man immer den Sprechenden, Einstieg mit beiden
+- 🎬 Mehrere Studio-Bilder: bei jedem Moderator-Abschnitt ein anderes (wirkt wie Kameraschnitte); mehrere auf einmal hochladbar
+- Galerie: Bilder mit „→ 1“ / „→ 2“ zuweisen; Upload direkt als Moderator 1 oder 2
+- Vorschau-Video zeigt das gewählte Layout (inkl. Duo)
+
 ## 2.7.0
 - 🔥 Trend-Check: jede Idee wird vor dem Erstellen bewertet (YouTube-Aufrufe/Stunde der letzten 7 Tage, Hacker-News-
   Diskussion, Anzahl weiterer News-Quellen, Wikipedia-Aufrufe) → Score 0–100, die heißesten Themen zuerst

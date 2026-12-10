@@ -59,6 +59,9 @@ def settings(cfg):
             "per_run": int(a.get("per_run", 2)), "cut_seconds": float(a.get("cut_seconds", 2.5)),
             "music_volume": float(a.get("music_volume", 0.12)), "speed": float(a.get("speed", 1.0)),
             "visual_mode": a.get("visual_mode", "studio"),
+            "host_mode": a.get("host_mode", "single"), "voice2": a.get("voice2", "kokoro:am_michael"),
+            "host1_name": a.get("host1_name", "Nova"), "host2_name": a.get("host2_name", "Max"),
+            "layout": a.get("layout", "youtuber"), "mix_video": bool(a.get("mix_video", False)),
             "trend_check": bool(a.get("trend_check", True)), "min_heat": int(a.get("min_heat", 0)),
             "yt_trend_checks": int(a.get("yt_trend_checks", 3))}
 
@@ -319,7 +322,8 @@ SCHEMA = {
         "script": {"type": "string"},
         "visuals": {"type": "array", "items": {"type": "string"}},
         "scenes": {"type": "array", "items": {"type": "object", "properties": {
-            "line": {"type": "string"}, "image": {"type": "string"}}, "required": ["line", "image"]}},
+            "line": {"type": "string"}, "image": {"type": "string"}, "speaker": {"type": "integer"}},
+            "required": ["line", "image"]}},
         "entities": {"type": "array", "items": {"type": "string"}},
         "hashtags": {"type": "array", "items": {"type": "string"}},
     },
@@ -358,7 +362,17 @@ def _parse(raw):
     return j
 
 
-def write_script(cfg, idea, facts, topic_name, examples=(), style=""):
+DUO = """
+
+TWO HOSTS: this Short is presented by two robot news anchors together: {n1} (host 1) and {n2} (host 2).
+- write it as a lively dialogue: they take turns every 1-2 sentences and react to each other naturally
+  (short reactions like "Wait, seriously?" or "Exactly!" are great), no names in brackets inside the text
+- host 1 says the hook, both end together with a question to the viewers
+- in "scenes", give every scene a "speaker" field: 1 for {n1}, 2 for {n2}; each scene = one turn of one host
+- the "script" field is all lines in order (without speaker names)"""
+
+
+def write_script(cfg, idea, facts, topic_name, examples=(), style="", duo=None):
     s = dict(settings(cfg))
     s["words"] = target_words(cfg, examples)
     fact_txt = "\n\n".join(f"[{f['title']}] {f['text']}" for f in facts) or "(no extra facts - stay general)"
@@ -370,6 +384,8 @@ def write_script(cfg, idea, facts, topic_name, examples=(), style=""):
     prompt = PROMPT.format(topic=topic_name, title=idea["title"], desc=idea["description"][:800],
                            facts=fact_txt[:3500], words=s["words"], examples=examples_block(examples, style),
                            source_label=label)
+    if duo:
+        prompt += DUO.format(n1=duo[0], n2=duo[1])
     raw, j = "", {}
     for attempt in range(2):
         raw = _ask(s, prompt)
@@ -408,10 +424,13 @@ def write_script(cfg, idea, facts, topic_name, examples=(), style=""):
     scenes = []
     for sc_ in j.get("scenes") or []:
         if isinstance(sc_, dict) and str(sc_.get("line", "")).strip() and str(sc_.get("image", "")).strip():
-            scenes.append({"line": re.sub(r"\s+", " ", str(sc_["line"])).strip(), "image": str(sc_["image"]).strip()[:600]})
+            sp = sc_.get("speaker")
+            scenes.append({"line": re.sub(r"\s+", " ", str(sc_["line"])).strip(), "image": str(sc_["image"]).strip()[:600],
+                           "speaker": 2 if str(sp).strip() in ("2", "B", "b") else 1})
     if len(scenes) < 3:  # Notlösung: Sätze als Szenen, Bild aus Satz + Suchbegriff
         sents = [x for x in re.split(r"(?<=[.!?])\s+", script) if x.strip()]
-        scenes = [{"line": x, "image": f"{vis[k % len(vis)]}, illustrating: {x}"} for k, x in enumerate(sents)]
+        scenes = [{"line": x, "image": f"{vis[k % len(vis)]}, illustrating: {x}", "speaker": 1 + (k % 2 if duo else 0)}
+                  for k, x in enumerate(sents)]
     return {"title": str(j.get("title") or idea["title"])[:95], "hook": str(j.get("hook") or "")[:60],
             "script": script, "visuals": vis, "hashtags": tags, "scenes": scenes[:12],
             "entities": [str(e) for e in (j.get("entities") or []) if str(e).strip()][:6]
@@ -470,13 +489,13 @@ def tts_ready(cfg):
     return voice_path(cfg).exists()
 
 
-def _tts_kokoro(cfg, text, out: Path):
+def _tts_kokoro(cfg, text, out: Path, voice=None):
     from kokoro_onnx import Kokoro
     d = kokoro_dir(cfg)
     if not all((d / f).exists() for f in KOKORO_FILES.values()):
         raise RuntimeError("Kokoro-Stimme fehlt – Einstellungen → „KI-Werkzeuge installieren“.")
     k = Kokoro(str(d / KOKORO_FILES["model"]), str(d / KOKORO_FILES["voices"]))
-    voice = settings(cfg)["voice"].split(":", 1)[1]
+    voice = (voice or settings(cfg)["voice"]).split(":", 1)[1]
     lang = "en-gb" if voice.startswith("b") else "en-us"
     samples, sr = k.create(text, voice=voice, speed=settings(cfg)["speed"], lang=lang)
     pcm = (np.clip(np.asarray(samples, dtype=np.float32), -1, 1) * 32767).astype(np.int16)
@@ -489,16 +508,38 @@ def _tts_kokoro(cfg, text, out: Path):
     return out
 
 
-def tts(cfg, text, out: Path):
-    if settings(cfg)["voice"].startswith("kokoro:"):
+def tts(cfg, text, out: Path, voice=None):
+    voice = voice or settings(cfg)["voice"]
+    if voice.startswith("kokoro:"):
         try:
-            return _tts_kokoro(cfg, text, out)
+            return _tts_kokoro(cfg, text, out, voice)
         except Exception as ex:  # noqa: BLE001
             if not voice_path(cfg, "en_US-ryan-high").exists():
                 raise
             print(f"  (Kokoro nicht verfügbar: {str(ex)[:80]} – nutze Piper „Ryan“)")
             return _tts_piper(cfg, text, out, "en_US-ryan-high")
-    return _tts_piper(cfg, text, out)
+    return _tts_piper(cfg, text, out, voice)
+
+
+def tts_dialog(cfg, scenes, voices, out: Path, gap=0.15):
+    """Duo: jede Szene mit der Stimme ihres Sprechers, aneinandergehängt. Liefert exakte Szenen-Zeiten."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    parts, timed, t = [], [], 0.0
+    for k, s in enumerate(scenes):
+        raw = out.with_name(f"part{k}.wav")
+        tts(cfg, s["line"], raw, voices[int(s.get("speaker", 1))])
+        norm = out.with_name(f"part{k}_n.wav")  # gleiche Abtastrate für alle Stimmen + kurze Pause
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(raw), "-ar", "24000", "-ac", "1",
+                        "-af", f"apad=pad_dur={gap}", str(norm)], check=True)
+        d = audio_seconds(norm)
+        timed.append({**s, "start": t, "dur": d})
+        parts.append(norm)
+        t += d
+    lst = out.with_name("parts.txt")
+    lst.write_text("".join(f"file '{p.name}'\n" for p in parts))
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy",
+                    str(out)], check=True)
+    return out, timed
 
 
 def _tts_piper(cfg, text, out: Path, voice=None):
@@ -742,6 +783,61 @@ def ai_scenes(cfg, sc, words, dur, work, credits):
     return shots
 
 
+def presenter_segments(cfg, sc, words, dur, credits, used, scenes=None, speaker=1, duo=False):
+    """YouTuber-Layout: Abschnitte festlegen (A = Moderator spricht, B = Zwischenbild/-video, T = Duo-Bild) und
+    B-Bilder erzeugen. Duo: Einstieg mit beiden, danach wechseln Sprecher-Bild und Zwischenbilder."""
+    from . import imagegen, studio
+    scenes = scenes or [{**s, "speaker": speaker} for s in scene_times(sc["scenes"], words, dur)]
+    if duo:
+        roles = ["T"] + [("A" if i % 2 == 0 else "B") for i in range(len(scenes) - 2)] + (["A"] if len(scenes) > 1 else [])
+    else:
+        roles = studio.plan_roles(len(scenes))
+    segs = []
+    for s, r in zip(scenes, roles):
+        if r == "A" and s["dur"] > 5.5 and s is not scenes[-1]:  # langer Moderator-Teil → danach ein Zwischenbild
+            segs += [{**s, "role": "A", "dur": 3.2}, {**s, "role": "B", "start": s["start"] + 3.2, "dur": s["dur"] - 3.2}]
+        elif r == "B" and s["dur"] > 6.0:                          # langes Zwischenbild → zwei Motive
+            h = s["dur"] / 2
+            segs += [{**s, "role": "B", "dur": h},
+                     {**s, "role": "B", "start": s["start"] + h, "dur": h, "image": s["image"] + ", different camera angle"}]
+        else:
+            segs.append({**s, "role": r})
+    n_b = sum(1 for s in segs if s["role"] == "B")
+    print(f"  🎥 YouTuber-Layout{' (Duo)' if duo else ''}: {len(segs) - n_b} Moderator-Abschnitte, {n_b} Zwischenbilder")
+    mix = settings(cfg)["mix_video"]
+    imagegen.BLOCKED["pollinations"] = False
+    seed0, ok_img = random.randint(1, 10 ** 6), 0
+    for k, sg in enumerate(segs):
+        if sg["role"] != "B":
+            continue
+        path, kind = None, "image"
+        if mix and k % 3 == 2:  # jedes dritte Zwischenbild als kurzer Videoausschnitt
+            try:
+                path = stock_clip(cfg, sc["visuals"][k % len(sc["visuals"])], used, credits)
+                kind = "video" if path else "image"
+            except Exception:  # noqa: BLE001
+                path = None
+        if not path:
+            try:
+                path = imagegen.generate(cfg, sg["image"], C.work_dir(cfg) / "aiimages", seed0 + k)
+                kind, ok_img = "image", ok_img + 1
+                credits.add("KI")
+            except RuntimeError as ex:
+                if "ungültig" in str(ex):
+                    raise
+                print(f"    ✗ Zwischenbild {k + 1}: {str(ex)[:90]}")
+                try:  # Ersatz: Stock-Video
+                    path = stock_clip(cfg, sc["visuals"][k % len(sc["visuals"])], used, credits)
+                    kind = "video"
+                except Exception:  # noqa: BLE001
+                    path = None
+        if path:
+            sg.update(kind=kind, path=path)
+        else:
+            sg["role"] = "A"  # kein Bild → Moderator spricht weiter
+    return segs
+
+
 def make_short(cfg, db, t, idea, examples=()):
     from . import highlights
     name, wd = t["name"], C.work_dir(cfg)
@@ -757,19 +853,38 @@ def make_short(cfg, db, t, idea, examples=()):
         print(f"  (Wikipedia nicht erreichbar: {str(ex)[:80]})")
     if idea.get("kind") == "news" and idea.get("description"):
         facts.insert(0, {"title": idea["channel"], "text": idea["description"], "lang": "news", "url": idea["url"]})
-    print("  ✍ KI schreibt eigenes Skript …")
-    sc = write_script(cfg, idea, facts, name, examples, t["inputs"].get("style", ""))
+    st_ = settings(cfg)
+    from . import studio as _st
+    youtuber = st_["visual_mode"] == "studio" and st_["layout"] == "youtuber"
+    has2 = _st.source_path(cfg, 2).exists()
+    duo = youtuber and st_["host_mode"] == "duo" and has2 and _st.source_path(cfg, 1).exists()
+    host = 1
+    if st_["host_mode"] == "alternate" and has2:  # abwechselnd pro Short
+        host = 1 + db.q("SELECT COUNT(*) n FROM clips WHERE topic=?", (name,))[0]["n"] % 2
+    voices = {1: st_["voice"], 2: st_["voice2"]}
+    print("  ✍ KI schreibt eigenes Skript" + (f" (Duo: {st_['host1_name']} & {st_['host2_name']})" if duo else "") + " …")
+    sc = write_script(cfg, idea, facts, name, examples, t["inputs"].get("style", ""),
+                      duo=(st_["host1_name"], st_["host2_name"]) if duo else None)
     print(f"  „{sc['title']}“ – {len(sc['script'].split())} Wörter")
     work = wd / "animated" / idea["id"]
-    audio = tts(cfg, sc["script"], work / "voice.wav")
+    timed = None
+    if duo:
+        audio, timed = tts_dialog(cfg, sc["scenes"], voices, work / "voice.wav")
+    else:
+        audio = tts(cfg, sc["script"], work / "voice.wav", voices[host])
     words, _ = highlights.transcribe(audio, "base")  # Wort-Zeitstempel für die Untertitel
     dur = audio_seconds(audio)
     print(f"  🎙 Sprachaufnahme: {dur:.0f} s")
     broll, used, credits = [], set(), set()
     mode = settings(cfg)["visual_mode"]
-    if mode in ("ai", "studio"):
+    segs = None
+    if youtuber and _st.presenter_assets(cfg, host):
+        segs = presenter_segments(cfg, sc, words, dur, credits, used, scenes=timed, speaker=host, duo=duo)
+    if segs is not None:
+        pass
+    elif mode in ("ai", "studio"):
         broll = ai_scenes(cfg, sc, words, dur, work, credits)
-    n_clips = 0 if broll else max(3, min(10, round(dur / 4)))
+    n_clips = 0 if (broll or segs is not None) else max(3, min(10, round(dur / 4)))
     for q in (sc["visuals"] * 3)[:n_clips * 2]:
         if len(broll) >= n_clips:
             break
@@ -783,13 +898,19 @@ def make_short(cfg, db, t, idea, examples=()):
             print(f"  (Stock-Video „{q}“: {str(ex)[:60]})")
     if broll and not isinstance(broll[0], dict):
         print(f"  🎞 Bilder: {len(broll)} Stock-Clips ({', '.join(sorted(credits))})")
-    elif not broll:
+    elif not broll and segs is None:
         print("  🎞 Bilder: animierter Farbverlauf (keine KI-Bilder/Stock-Videos verfügbar)")
     out = wd / "clips" / re.sub(r"[^\w-]+", "_", name) / f"anim_{idea['id']}.mp4"
     music = pick_music(cfg)
     if music:
         print(f"  🎵 Musik: {music.name}")
-    if mode == "studio":
+    if segs is not None:
+        from . import studio
+        logos = studio.logo_events(cfg, sc.get("entities"), sc["script"], words, dur)
+        if logos:
+            print("  🏷 Logos: " + ", ".join(e["name"] for e in logos))
+        studio.render_presenter(cfg, words, audio, segs, out, sc["hook"], music, logos, studio.tag_text(cfg, name))
+    elif mode == "studio":
         from . import studio
         shots = broll if broll and isinstance(broll[0], dict) else \
             [{"kind": "video", "path": b, "dur": dur / len(broll)} for b in broll]

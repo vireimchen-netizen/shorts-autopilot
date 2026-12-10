@@ -673,6 +673,9 @@ def animated_settings():
         a["cut_seconds"] = max(1.2, min(8.0, float(f.get("cut_seconds") or 2.5)))
     if f.get("visual_mode") in ("studio", "ai", "stock"):
         a["visual_mode"] = f["visual_mode"]
+    if f.get("layout") in ("youtuber", "panel"):
+        a["layout"] = f["layout"]
+        a["mix_video"] = bool(f.get("mix_video"))
     if "tag" in f:
         a["tag"] = f.get("tag", "").strip()[:40]
     if "avatar_look" in f:
@@ -751,16 +754,29 @@ def studio_pick(kind, n):
 @app.post("/studio/upload/<kind>")
 def studio_upload(kind):
     from shorts import studio
-    c, file = cfg(), request.files.get("file")
-    if kind not in ("avatar", "background") or not file or not file.filename:
+    c = cfg()
+    files = [f for f in request.files.getlist("file") if f and f.filename]
+    if kind not in ("avatar", "background") or not files:
         return redirect(url_for("index", tab="settings", msg="Keine Datei gewählt.") + "#studio")
-    tmp = studio.sdir(c) / f"upload_{kind}{Path(file.filename).suffix.lower() or '.png'}"
-    file.save(tmp)
-    try:
-        studio.choose(c, kind, tmp)
-    except Exception as ex:  # noqa: BLE001
-        return redirect(url_for("index", tab="settings", msg=f"Bild nicht verwendbar: {ex}") + "#studio")
-    return redirect(url_for("index", tab="settings", msg="Übernommen.") + "#studio")
+    n = 0
+    for i, file in enumerate(files[:20]):  # Studio: mehrere Bilder auf einmal (Kameraschnitte)
+        tmp = studio.sdir(c) / f"upload_{kind}_{i}{Path(file.filename).suffix.lower() or '.png'}"
+        file.save(tmp)
+        try:
+            studio.choose(c, kind, tmp)
+            n += 1
+        except Exception as ex:  # noqa: BLE001
+            return redirect(url_for("index", tab="settings", msg=f"Bild nicht verwendbar: {ex}") + "#studio")
+        finally:
+            tmp.unlink(missing_ok=True)
+    return redirect(url_for("index", tab="settings", msg=f"{n} Bild(er) übernommen.") + "#studio")
+
+
+@app.post("/studio/bg/delete/<name>")
+def studio_bg_delete(name):
+    from shorts import studio
+    (studio.bg_dir(cfg()) / Path(name).name).unlink(missing_ok=True)
+    return redirect(url_for("index", tab="settings") + "#studio")
 
 
 @app.post("/avatar/generate")
@@ -787,13 +803,44 @@ def avatar_set(name):
     from shorts import studio
     c = cfg()
     src = studio.gallery_dir(c) / Path(name).name
+    slot = 2 if request.values.get("slot") == "2" else 1
     if not src.exists():
         abort(404)
     try:
-        studio.choose(c, "avatar", src)
+        studio.choose(c, "avatar", src, slot)
     except RuntimeError as ex:
         return go("avatar", msg=str(ex))
-    return go("avatar", msg="✓ Als Moderator festgelegt" + _ensure_studio(c) + ". Tipp: jetzt 🔒 fixieren.")
+    return go("avatar", msg=f"✓ Als Moderator {slot} festgelegt" + _ensure_studio(c) + ". Tipp: jetzt 🔒 fixieren.")
+
+
+@app.post("/avatar/hosts")
+def avatar_hosts():
+    from shorts import animated
+    c, f = cfg(), request.form
+    a = c.setdefault("animated", {})
+    if f.get("host_mode") in ("single", "alternate", "duo"):
+        a["host_mode"] = f["host_mode"]
+    for k in ("host1_name", "host2_name"):
+        if f.get(k, "").strip():
+            a[k] = re.sub(r"[^\w .'-]", "", f[k]).strip()[:20]
+    for k in ("voice", "voice2"):
+        if f.get(k) in animated.VOICES:
+            a[k] = f[k]
+    C.save(c)
+    return go("avatar", msg="✓ Gespeichert.")
+
+
+@app.post("/avatar/remove/<int:slot>")
+def avatar_remove(slot):
+    from shorts import studio
+    c = cfg()
+    if studio.locked(c):
+        return go("avatar", msg="Die Moderatoren sind fixiert – erst entsperren.")
+    d = studio.sdir(c)
+    names = ["avatar_rgba.png", "avatar_source.png"] if slot == 1 else ["avatar2_source.png"]
+    for n in names + [f"presenter{slot}.json"]:
+        (d / n).unlink(missing_ok=True)
+    return go("avatar", msg=f"Moderator {slot} entfernt.")
 
 
 def _ensure_studio(c):
@@ -824,10 +871,11 @@ def avatar_upload():
         return go("avatar", msg="Bitte ein JPG-, PNG- oder WebP-Bild hochladen.")
     dst = studio.gallery_dir(c) / f"{time.strftime('%Y%m%d-%H%M%S')}_upload{'.jpg' if ext == '.jpeg' else ext}"
     file.save(dst)
-    if request.form.get("use") and not studio.locked(c):
+    use = request.form.get("use")
+    if use in ("1", "2") and not studio.locked(c):
         try:
-            studio.choose(c, "avatar", dst)
-            return go("avatar", msg="✓ Hochgeladen und als Moderator festgelegt" + _ensure_studio(c) + ".")
+            studio.choose(c, "avatar", dst, int(use))
+            return go("avatar", msg=f"✓ Hochgeladen und als Moderator {use} festgelegt" + _ensure_studio(c) + ".")
         except RuntimeError as ex:
             return go("avatar", msg=f"Hochgeladen, aber: {ex}")
     return go("avatar", msg="✓ In die Galerie hochgeladen.")
@@ -883,8 +931,20 @@ def studio_preview():
                 "volume='if(lt(mod(t,0.6),0.35),0.6,0.03)':eval=frame", "-ar", "16000", str(voice)], check=True)
         words = [{"start": 0.3 + i * 0.5, "end": 0.7 + i * 0.5, "word": " " + w}
                  for i, w in enumerate("This is your new AI news studio preview".split())]
-        studio.render(c, words, voice, [], studio.sdir(c) / "preview.mp4", "Studio preview", None, [],
-                      studio.tag_text(c, "AI & Robotics"))
+        from shorts import animated
+        st = animated.settings(c)
+        if st["layout"] == "youtuber" and studio.presenter_assets(c, 1):
+            two = studio.presenter_assets(c, 2) is not None and st["host_mode"] in ("duo", "alternate")
+            bimg = studio.backgrounds(c)[0]
+            segs = [{"role": "T" if two and st["host_mode"] == "duo" else "A", "dur": 1.5, "speaker": 1},
+                    {"role": "A", "dur": 1.5, "speaker": 2 if two else 1},
+                    {"role": "B", "dur": 1.5, "speaker": 1, "kind": "image", "path": bimg},
+                    {"role": "A", "dur": 1.5, "speaker": 1}]
+            studio.render_presenter(c, words, voice, segs, studio.sdir(c) / "preview.mp4", "Studio preview", None, [],
+                                    studio.tag_text(c, "AI & Robotics"))
+        else:
+            studio.render(c, words, voice, [], studio.sdir(c) / "preview.mp4", "Studio preview", None, [],
+                          studio.tag_text(c, "AI & Robotics"))
         print("Vorschau fertig – unter Einstellungen → Moderator & Studio ansehen.")
     ok = start_job("Studio-Vorschau", job)
     return go("start" if ok else "settings", msg=None if ok else "Es läuft gerade ein anderer Job.")
@@ -1087,9 +1147,10 @@ def clip_delete(cid):
 
 
 def _avatar_info(c):
-    from shorts import studio
+    from shorts import animated, studio
     d = studio.sdir(c)
     return {"current": (d / "avatar_source.png").exists() and (d / "avatar_rgba.png").exists(),
+            "has2": (d / "avatar2_source.png").exists(), "voices": animated.VOICES,
             "locked": studio.locked(c), "gallery": studio.gallery(c), "presets": list(studio.PRESETS),
             "external": studio.external_prompt((c.get("animated") or {}).get("avatar_look")), "v": int(time.time())}
 
@@ -1101,7 +1162,8 @@ def _studio_info(c):
              for k in ("avatar", "background") if (d / f"{k}_candidates").exists()}
     studio.background(c)
     return {"avatar": (d / "avatar_rgba.png").exists(),
-            "bg": "background.png" if (d / "background.png").exists() else "background_default.png",
+            "bgs": [p.name for p in sorted(studio.bg_dir(c).glob("*.png"))],
+            "bg": "background_default.png",
             "preview": (d / "preview.mp4").exists(), "v": int(time.time()),
             "cands": {"avatar": cands.get("avatar", []), "background": cands.get("background", [])}}
 
@@ -1448,16 +1510,28 @@ oder ein direkter Datei-Link (nur „eigen/lizenziert“). Wird beim nächsten L
 {% if c.animated.visual_mode in ('ai','stock') %}<div class="msg" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
 <span>⚠️ Der <b>Studio-Look ist aus</b> (Einstellung „Bilder“) – der Moderator erscheint deshalb nicht in den Shorts.</span>
 <form method="post" action="/avatar/studio_on"><button class="mini">🤖 Studio einschalten</button></form></div>{% endif %}
-<div class="card"><h2>🤖 Dein Moderator</h2>
-{% if av.current %}<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
-<img src="/studio/img/avatar_source.png?{{av.v}}" style="width:min(260px,100%);border-radius:14px;background:#0b1e3f">
-<div style="flex:1;min-width:200px"><p>{% if av.locked %}<span class="pill ok">🔒 fixiert</span> – wird in jedem Short unverändert verwendet.
-{% else %}<span class="pill warn">🔓 nicht fixiert</span> – kann durch einen anderen ersetzt werden.{% endif %}</p>
-<div class="btns"><form method="post" action="/avatar/lock"><button class="{{'sec' if av.locked else ''}}">{{'🔓 Entsperren' if av.locked else '🔒 Fixieren'}}</button></form>
-<a class="dl" href="/avatar/download/original">⬇ Original</a><a class="dl" href="/avatar/download/profile">⬇ Profilbild (quadratisch)</a>
-{% if not av.locked %}<form method="post" action="/studio/reset/avatar" onsubmit="return confirm('Moderator entfernen?')"><button class="sec">Entfernen</button></form>{% endif %}</div>
-<p class="mut" style="margin-top:10px">Das Profilbild kannst du auch für YouTube/Instagram als Kanalbild nutzen.</p></div></div>
-{% else %}<p class="mut">Noch kein Moderator gewählt. Erzeuge unten Vorschläge oder lade ein Bild hoch – dann den Favoriten antippen.</p>{% endif %}</div>
+<div class="card"><h2>🤖 Deine Moderatoren</h2>
+<div class="grid" style="grid-template-columns:repeat(2,1fr);gap:14px">
+{% for slot, ok, img, nm in [(1, av.current, 'avatar_source.png', c.animated.host1_name or 'Nova'), (2, av.has2, 'avatar2_source.png', c.animated.host2_name or 'Max')] %}
+<div><b>Moderator {{slot}}</b> <span class="mut">„{{nm}}“</span>
+{% if ok %}<img src="/studio/img/{{img}}?{{av.v}}" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;background:#0b1e3f;margin-top:6px">
+{% if not av.locked %}<form method="post" action="/avatar/remove/{{slot}}" onsubmit="return confirm('Moderator {{slot}} entfernen?')"><button class="mini sec">Entfernen</button></form>{% endif %}
+{% else %}<div class="gone" style="aspect-ratio:1;margin-top:6px">{{'noch keiner' if slot==1 else 'optional'}}</div>{% endif %}</div>{% endfor %}</div>
+<div class="btns" style="margin-top:10px"><form method="post" action="/avatar/lock"><button class="{{'sec' if av.locked else ''}}">{{'🔓 Entsperren' if av.locked else '🔒 Fixieren'}}</button></form>
+{% if av.current %}<a class="dl" href="/avatar/download/original">⬇ Original 1</a><a class="dl" href="/avatar/download/profile">⬇ Profilbild</a>{% endif %}</div>
+<p class="mut">{% if av.locked %}🔒 Fixiert – beide werden in jedem Short unverändert verwendet.{% else %}🔓 Nicht fixiert.{% endif %}</p>
+<form method="post" action="/avatar/hosts" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:8px">
+<label>Wer moderiert?<br><select name="host_mode">
+<option value="single" {{'selected' if (c.animated.host_mode or 'single')=='single'}}>Nur Moderator 1</option>
+<option value="alternate" {{'selected' if c.animated.host_mode=='alternate'}}>Abwechselnd pro Short</option>
+<option value="duo" {{'selected' if c.animated.host_mode=='duo'}}>👩‍🚀👨‍🚀 Duo: beide im Dialog</option></select></label>
+<label>Name Moderator 1<br><input type="text" name="host1_name" value="{{c.animated.host1_name or 'Nova'}}" maxlength="20"></label>
+<label>Stimme Moderator 1<br><select name="voice">{% for v,l in av.voices.items() %}<option value="{{v}}" {{'selected' if c.animated.voice==v}}>{{l}}</option>{% endfor %}</select></label>
+<label>Name Moderator 2<br><input type="text" name="host2_name" value="{{c.animated.host2_name or 'Max'}}" maxlength="20"></label>
+<label>Stimme Moderator 2<br><select name="voice2">{% for v,l in av.voices.items() %}<option value="{{v}}" {{'selected' if (c.animated.voice2 or 'kokoro:am_michael')==v}}>{{l}}</option>{% endfor %}</select></label>
+<div><br><button>Speichern</button></div></form>
+<p class="mut">Duo und „abwechselnd“ brauchen beide Moderatoren und das YouTuber-Layout (Einstellungen → „Bilder“: Studio, „Layout“: YouTuber).
+Die Namen nutzt die KI im Dialog.</p></div>
 
 <div class="card"><h2>✨ Neu erstellen</h2>
 <p class="mut">Beschreibe das Aussehen (am besten auf Englisch) oder tippe eine Vorlage an – es werden 4 Vorschläge erzeugt
@@ -1473,15 +1547,15 @@ placeholder="z. B. sleek white and gold armor, glowing red visor, small antenna,
 <textarea id="extp" readonly rows="4" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:13px monospace">{{av.external}}</textarea>
 <button type="button" class="mini sec" onclick="var t=document.getElementById('extp');t.select();try{document.execCommand('copy');this.textContent='✓ Kopiert'}catch(e){}">📋 Prompt kopieren</button>
 <form class="row" method="post" action="/avatar/upload" enctype="multipart/form-data" style="margin-top:12px">
-<input type="file" name="file" accept="image/*" required><label style="white-space:nowrap"><input type="checkbox" name="use" value="1" checked> direkt als Moderator nehmen</label>
+<input type="file" name="file" accept="image/*" required><select name="use"><option value="1">→ als Moderator 1</option><option value="2">→ als Moderator 2</option><option value="0">nur in die Galerie</option></select>
 <button class="sec">Hochladen</button></form></div>
 
 <div class="card"><h2>🖼 Galerie ({{av.gallery|length}})</h2>
-{% if av.gallery %}<p class="mut">Antippen = als Moderator festlegen{% if av.locked %} (erst entsperren){% endif %}.</p>
+{% if av.gallery %}<p class="mut">Mit „→ 1“ / „→ 2“ als Moderator 1 oder 2 festlegen{% if av.locked %} (erst entsperren){% endif %}.</p>
 <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(140px,1fr))">
-{% for g in av.gallery %}<div><form method="post" action="/avatar/set/{{g|urlencode}}"><button style="padding:0;border:0;background:none;width:100%" {{'disabled' if av.locked}}>
-<img src="/studio/img/avatar_gallery/{{g|urlencode}}" loading="lazy" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px"></button></form>
-<div class="btns" style="margin-top:4px"><a class="dl mini" href="/studio/img/avatar_gallery/{{g|urlencode}}" download>⬇</a>
+{% for g in av.gallery %}<div><img src="/studio/img/avatar_gallery/{{g|urlencode}}" loading="lazy" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px">
+<div class="btns" style="margin-top:4px">{% for sl in [1,2] %}<form method="post" action="/avatar/set/{{g|urlencode}}?slot={{sl}}"><button class="mini" {{'disabled' if av.locked}}>→ {{sl}}</button></form>{% endfor %}
+<a class="dl mini" href="/studio/img/avatar_gallery/{{g|urlencode}}" download>⬇</a>
 <form method="post" action="/avatar/delete/{{g|urlencode}}"><button class="mini sec">🗑</button></form></div></div>{% endfor %}</div>
 {% else %}<p class="mut">Noch leer.</p>{% endif %}</div>
 
@@ -1543,6 +1617,10 @@ oder <a href="https://www.pexels.com/api/" target="_blank">Pexels</a> eintragen 
 <option value="studio" {{'selected' if c.animated.visual_mode not in ('ai','stock')}}>🤖 Studio: Moderator + Bildschirm + Logos ★</option>
 <option value="ai" {{'selected' if c.animated.visual_mode=='ai'}}>🖼 KI-Bilder bildfüllend</option>
 <option value="stock" {{'selected' if c.animated.visual_mode=='stock'}}>🎞 Stock-Videos (Pixabay/Pexels)</option></select></label>
+<label>Layout (bei Studio)<br><select name="layout">
+<option value="youtuber" {{'selected' if (c.animated.layout or 'youtuber')=='youtuber'}}>🎥 YouTuber: Moderator groß + Zwischenbilder ★</option>
+<option value="panel" {{'selected' if c.animated.layout=='panel'}}>🖥 Studio mit Bildschirm</option></select></label>
+<label><br><input type="checkbox" name="mix_video" value="1" {{'checked' if c.animated.mix_video}}> Kurze Videoausschnitte (Pixabay) zwischen die KI-Bilder mischen</label>
 <label>Cloudflare Account-ID (optional) {% if c.animated.cf_token %}<span class="pill ok">eingerichtet</span>{% endif %}<br><input type="text" name="cf_account" value="{{c.animated.cf_account or ''}}" placeholder="für zuverlässigere KI-Bilder"></label>
 <label>Cloudflare API-Token (optional)<br><input type="password" name="cf_token" placeholder="{{'leer lassen = behalten' if c.animated.cf_token else 'Token mit „Workers AI“-Recht'}}"></label>
 <label>Pollinations-Token (optional) {% if c.animated.pollinations_token %}<span class="pill ok">gespeichert</span>{% endif %}<br><input type="password" name="pollinations_token" placeholder="{{'leer lassen = behalten' if c.animated.pollinations_token else 'von auth.pollinations.ai'}}"></label>
@@ -1582,8 +1660,9 @@ danach in jedem Short (Einstellung „Bilder“ → Studio). KI-Vorschläge brau
 <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">
 <div><b>Moderator</b>{% if studio.avatar %}<img src="/studio/img/avatar_rgba.png?{{studio.v}}" style="width:100%;border-radius:10px;background:#0b1e3f;margin-top:6px">{% else %}<p class="mut">noch keiner</p>{% endif %}
 <a class="dl mini" href="/?tab=avatar" style="margin-top:6px">🤖 Im Reiter „Avatar“ ändern</a></div>
-<div><b>Studio</b><img src="/studio/img/{{studio.bg}}?{{studio.v}}" style="width:100%;border-radius:10px;margin-top:6px">
-{% if studio.bg=='background.png' %}<form method="post" action="/studio/reset/background"><button class="mini sec">Standard</button></form>{% endif %}</div>
+{% if studio.bgs %}{% for b in studio.bgs %}<div><b>Kamera {{loop.index}}</b><img src="/studio/img/backgrounds/{{b}}?{{studio.v}}" style="width:100%;border-radius:10px;margin-top:6px">
+<form method="post" action="/studio/bg/delete/{{b|urlencode}}"><button class="mini sec">🗑</button></form></div>{% endfor %}
+{% else %}<div><b>Studio (Standard)</b><img src="/studio/img/{{studio.bg}}?{{studio.v}}" style="width:100%;border-radius:10px;margin-top:6px"></div>{% endif %}
 {% if studio.preview %}<div><b>Vorschau</b><video src="/studio/img/preview.mp4?{{studio.v}}" controls style="width:100%;aspect-ratio:9/16;background:#000;border-radius:10px;margin-top:6px"></video></div>{% endif %}
 </div>
 {% for kind, label in [('background','Studio')] %}{% if studio.cands[kind] %}
@@ -1593,7 +1672,7 @@ danach in jedem Short (Einstellung „Bilder“ → Studio). KI-Vorschläge brau
 <div class="btns" style="margin-top:12px">
 <form method="post" action="/studio/generate/background"><button class="mini sec" {{'disabled' if job}}>🏙 4 Studio-Vorschläge</button></form>
 <form method="post" action="/studio/preview"><button class="mini sec" {{'disabled' if job}}>▶ Vorschau-Video</button></form></div>
-<form class="row" method="post" action="/studio/upload/background" enctype="multipart/form-data" style="margin-top:6px"><input type="file" name="file" accept="image/*"><button class="mini sec">Eigenes Studio-Bild hochladen</button></form>
+<form class="row" method="post" action="/studio/upload/background" enctype="multipart/form-data" style="margin-top:6px"><input type="file" name="file" accept="image/*" multiple><button class="mini sec">Studio-Bilder hinzufügen (mehrere = Kameraschnitte)</button></form>
 <form class="row" method="post" action="/animated/settings" style="margin-top:10px">
 {% for k in ['model','voice','words','per_run','cut_seconds','visual_mode'] %}<input type="hidden" name="{{k}}" value="{{c.animated[k]}}">{% endfor %}
 <input type="hidden" name="speed" value="{{(c.animated.speed*100)|round|int}}"><input type="hidden" name="music_volume" value="{{(c.animated.music_volume*100)|round|int}}">
