@@ -1,5 +1,9 @@
 # Neuerungen
 
+## 2.6.2
+- ⏹ Abbrechen-Knopf: stoppt jeden laufenden Vorgang sofort (auch Videoschnitt/Downloads); unter „Start“ und als
+  Hinweisleiste oben auf jeder Seite, solange etwas läuft
+
 ## 2.6.1
 - Cloudflare-Bilder: bei „400 Bad Request“ automatisch schlankere Anfrage-Varianten, die funktionierende wird gemerkt;
   Cloudflares genaue Fehlermeldung steht im Protokoll; „429“ (Kontingent) wird erkannt

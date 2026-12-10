@@ -131,18 +131,55 @@ def slug(s):
 
 
 # ---------------------------------------------------------------- Hintergrund-Jobs
+class JobCancelled(BaseException):
+    """Abbruch durch den Nutzer. BaseException, damit die vielen „except Exception“ im Ablauf ihn nicht schlucken."""
+
+
+class CancellableLog(io.StringIO):
+    """Protokoll des Jobs. Nach „Abbrechen“ löst die nächste Ausgabe des Job-Threads den Abbruch aus."""
+
+    def write(self, s):
+        if JOB.get("cancel") and threading.get_ident() == JOB.get("thread"):
+            raise JobCancelled()
+        return super().write(s)
+
+
+def _kill_children():
+    """Laufende Unterprogramme des Jobs (ffmpeg, Downloads, Installationen) sofort beenden."""
+    import subprocess as sp
+    try:
+        sp.run(["pkill", "-TERM", "-P", str(os.getpid())], timeout=5)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def cancel_job():
+    if not JOB.get("name"):
+        return False
+    JOB["cancel"] = True
+    JOB["log"].write("\n⏹ Abbruch angefordert …")
+    _kill_children()
+    return True
+
+
 def start_job(name, fn):
     if not LOCK.acquire(blocking=False):
         return False
 
     def run():
-        JOB.update(name=name, log=io.StringIO(), started=time.time())
+        JOB.update(name=name, log=CancellableLog(), started=time.time(), cancel=False,
+                   thread=threading.get_ident())
         try:
             with contextlib.redirect_stdout(JOB["log"]):
                 c = cfg()
                 fn(c, db(c))
                 print("\n✅ Fertig.")
+        except JobCancelled:
+            io.StringIO.write(JOB["log"], "\n\n⏹ Abgebrochen.")
         except Exception as ex:  # noqa: BLE001
+            if JOB.get("cancel"):  # z. B. ffmpeg wurde beim Abbrechen beendet
+                io.StringIO.write(JOB["log"], "\n\n⏹ Abgebrochen.")
+                return
             JOB["log"].write(f"\n❌ Fehler: {ex}")
             if cfg().get("debug"):
                 import traceback
@@ -154,6 +191,8 @@ def start_job(name, fn):
                 pass
         finally:
             JOB["name"] = None
+            JOB["cancel"] = False
+            JOB["thread"] = None
             LOCK.release()
 
     threading.Thread(target=run, daemon=True).start()
@@ -222,6 +261,14 @@ def run_job(job):
         abort(404)
     start_job(*JOBS[job])
     return redirect(url_for("index", tab="start"))
+
+
+@app.post("/job/cancel")
+def job_cancel():
+    ok = cancel_job()
+    if request.headers.get("X-Requested-With") == "fetch":
+        return {"ok": ok}
+    return go("start", msg="⏹ Wird abgebrochen …" if ok else "Es läuft gerade nichts.")
 
 
 @app.get("/log")
@@ -1120,6 +1167,9 @@ a.dl.mini{padding:4px 10px;font-size:13px}
 {% for k,l in [('start','Start'),('topics','Themen'),('inputs','Eingänge'),('outputs','Ausgänge'),('clips','Vorschläge'),('stats','Auswertung'),('avatar','Avatar'),('settings','Einstellungen')] %}
 <a href="/?tab={{k}}" class="{{'on' if tab==k}}">{{l}}{% if k=='clips' and counts.open %} <span class="badge">{{counts.open}}</span>{% endif %}</a>{% endfor %}</nav></header><main>
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+{% if job and tab!='start' %}<div class="msg" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+<span>⏳ Läuft: <b>{{job}}</b> · <a href="/?tab=start">Protokoll</a></span>
+<form method="post" action="/job/cancel" onsubmit="return confirm('Laufenden Vorgang wirklich abbrechen?')"><button class="mini" style="background:#b91c1c">⏹ Abbrechen</button></form></div>{% endif %}
 {% if tab in ['inputs','outputs','clips','stats'] and c.topics %}<div class="tbar"><span class="mut">Thema:</span>
 {% if tab!='inputs' %}<a href="/?tab={{tab}}&t=*" class="{{'on' if tn=='*'}}">Alle</a>{% endif %}
 {% for t in c.topics %}<a href="/?tab={{tab}}&t={{t.name|urlencode}}" class="{{'on' if tn==t.name}}">{{t.name}}{% if tab=='clips' and t.open %} <span class="badge">{{t.open}}</span>{% endif %}</a>{% endfor %}
@@ -1137,15 +1187,20 @@ a.dl.mini{padding:4px 10px;font-size:13px}
 <form class="row" method="post">{% for k,l in [('inputs','① Eingänge → Clips'),('upload','② Hochladen'),('track','③ Statistiken'),('auto','▶ Komplettlauf')] %}
 <button formaction="/run/{{k}}" class="{{'sec' if k!='auto'}}" {{'disabled' if job}}>{{l}}</button>{% endfor %}</form>
 <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:8px">
-<p class="mut" id="st" style="margin:0"></p><button type="button" class="mini sec" onclick="copyLog(this)">📋 Kopieren</button></div>
+<p class="mut" id="st" style="margin:0"></p><div class="btns" style="margin:0">
+<button type="button" id="cancelBtn" class="mini" style="display:none;background:#b91c1c" onclick="cancelJob(this)">⏹ Abbrechen</button>
+<button type="button" class="mini sec" onclick="copyLog(this)">📋 Kopieren</button></div></div>
 <pre id="log">–</pre></div>
 <script>function copyLog(b){var t=document.getElementById('log').textContent;
 function ok(){b.textContent='✓ Kopiert';setTimeout(function(){b.textContent='📋 Kopieren'},2000)}
 if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(t).then(ok);return}
 var a=document.createElement('textarea');a.value=t;a.style.position='fixed';a.style.opacity='0';document.body.appendChild(a);
 a.focus();a.select();try{document.execCommand('copy');ok()}catch(e){alert('Bitte Text markieren und kopieren')}document.body.removeChild(a)}
+async function cancelJob(b){if(!confirm('Laufenden Vorgang wirklich abbrechen?'))return;b.disabled=true;b.textContent='⏹ wird abgebrochen …';
+await fetch('/job/cancel',{method:'POST',headers:{'X-Requested-With':'fetch'}})}
 async function poll(){const r=await (await fetch('/log')).json();document.getElementById('log').textContent=r.log||'–';
 document.getElementById('st').textContent=r.running?('⏳ Läuft: '+r.running):'';document.querySelectorAll('button[formaction]').forEach(b=>b.disabled=!!r.running);
+var cb=document.getElementById('cancelBtn');if(cb){cb.style.display=r.running?'':'none';if(!r.running){cb.disabled=false;cb.textContent='⏹ Abbrechen'}}
 setTimeout(poll,r.running?1500:5000)}poll()</script>
 
 {% elif tab=='topics' %}
