@@ -771,7 +771,24 @@ def avatar_set(name):
         studio.choose(c, "avatar", src)
     except RuntimeError as ex:
         return go("avatar", msg=str(ex))
-    return go("avatar", msg="✓ Als Moderator festgelegt. Tipp: jetzt 🔒 fixieren.")
+    return go("avatar", msg="✓ Als Moderator festgelegt" + _ensure_studio(c) + ". Tipp: jetzt 🔒 fixieren.")
+
+
+def _ensure_studio(c):
+    """Moderator gewählt → Studio-Look einschalten (sonst erscheint er nicht)."""
+    a = c.setdefault("animated", {})
+    if a.get("visual_mode", "studio") != "studio":
+        a["visual_mode"] = "studio"
+        C.save(c)
+        return " und Studio-Look eingeschaltet"
+    return ""
+
+
+@app.post("/avatar/studio_on")
+def avatar_studio_on():
+    c = cfg()
+    _ensure_studio(c)
+    return go("avatar", msg="✓ Studio-Look eingeschaltet – der Moderator erscheint ab dem nächsten Short.")
 
 
 @app.post("/avatar/upload")
@@ -788,7 +805,7 @@ def avatar_upload():
     if request.form.get("use") and not studio.locked(c):
         try:
             studio.choose(c, "avatar", dst)
-            return go("avatar", msg="✓ Hochgeladen und als Moderator festgelegt.")
+            return go("avatar", msg="✓ Hochgeladen und als Moderator festgelegt" + _ensure_studio(c) + ".")
         except RuntimeError as ex:
             return go("avatar", msg=f"Hochgeladen, aber: {ex}")
     return go("avatar", msg="✓ In die Galerie hochgeladen.")
@@ -1381,6 +1398,9 @@ oder ein direkter Datei-Link (nur „eigen/lizenziert“). Wird beim nächsten L
 <div class="card"><h2>Was läuft gut?{% if tn and tn!='*' %} – {{tn}}{% endif %}</h2><p class="mut">Aktualisieren: Start → ③ Statistiken.</p><pre>{{report}}</pre></div>
 
 {% elif tab=='avatar' %}
+{% if c.animated.visual_mode in ('ai','stock') %}<div class="msg" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+<span>⚠️ Der <b>Studio-Look ist aus</b> (Einstellung „Bilder“) – der Moderator erscheint deshalb nicht in den Shorts.</span>
+<form method="post" action="/avatar/studio_on"><button class="mini">🤖 Studio einschalten</button></form></div>{% endif %}
 <div class="card"><h2>🤖 Dein Moderator</h2>
 {% if av.current %}<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
 <img src="/studio/img/avatar_source.png?{{av.v}}" style="width:min(260px,100%);border-radius:14px;background:#0b1e3f">

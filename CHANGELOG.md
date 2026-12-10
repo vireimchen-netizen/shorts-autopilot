@@ -1,5 +1,8 @@
 # Neuerungen
 
+## 2.6.3
+- Moderator festlegen schaltet den Studio-Look automatisch ein; Hinweis mit Knopf im Avatar-Reiter, falls er aus ist
+
 ## 2.6.2
 - ⏹ Abbrechen-Knopf: stoppt jeden laufenden Vorgang sofort (auch Videoschnitt/Downloads); unter „Start“ und als
   Hinweisleiste oben auf jeder Seite, solange etwas läuft
