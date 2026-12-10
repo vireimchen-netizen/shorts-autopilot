@@ -169,7 +169,14 @@ def generate_candidates(cfg, kind="avatar", n=4):
     d.mkdir(parents=True, exist_ok=True)
     for f in d.glob("*.jpg"):
         f.unlink()
-    prompt = AVATAR_PROMPT if kind == "avatar" else STUDIO_PROMPT
+    look = ((cfg.get("animated") or {}).get("avatar_look") or "").strip()
+    if kind == "avatar":
+        # eigene Beschreibung des Aussehens (beliebige Sprache) + feste Vorgaben für Bildausschnitt/Licht
+        prompt = (f"upper body portrait of a humanoid robot news anchor: {look}. facing the camera, centered, shoulders "
+                  "visible, dark navy background with soft rim light, cinematic studio lighting, high detail") if look \
+            else AVATAR_PROMPT
+    else:
+        prompt = STUDIO_PROMPT
     made = 0
     for k in range(n):
         try:

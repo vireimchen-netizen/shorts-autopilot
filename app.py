@@ -608,6 +608,8 @@ def animated_settings():
     a["visual_mode"] = f.get("visual_mode") if f.get("visual_mode") in ("studio", "ai", "stock") else "studio"
     if "tag" in f:
         a["tag"] = f.get("tag", "").strip()[:40]
+    if "avatar_look" in f:
+        a["avatar_look"] = f.get("avatar_look", "").strip()[:400]
     for k in ("cf_account", "cf_token", "pollinations_token"):
         if f.get(k, "").strip():
             a[k] = f[k].strip()
@@ -1336,7 +1338,12 @@ danach in jedem Short (Einstellung „Bilder“ → Studio). KI-Vorschläge brau
 <form class="row" method="post" action="/animated/settings" style="margin-top:10px">
 {% for k in ['model','voice','words','per_run','cut_seconds','visual_mode'] %}<input type="hidden" name="{{k}}" value="{{c.animated[k]}}">{% endfor %}
 <input type="hidden" name="speed" value="{{(c.animated.speed*100)|round|int}}"><input type="hidden" name="music_volume" value="{{(c.animated.music_volume*100)|round|int}}">
-<input type="text" name="tag" value="{{c.animated.tag}}" placeholder="Senderkennung oben links, z. B. AI & ROBOTICS • NEWS"><button class="mini sec">Kennung speichern</button></form></div>
+<input type="text" name="tag" value="{{c.animated.tag}}" placeholder="Senderkennung oben links, z. B. AI & ROBOTICS • NEWS">
+<textarea name="avatar_look" rows="2" style="flex:1 1 100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit"
+placeholder="Aussehen des Moderators (für die Vorschläge), z. B.: weiß-goldene Rüstung, rot leuchtendes Visier, kleine Antenne, freundlich, schlank">{{c.animated.avatar_look}}</textarea>
+<button class="mini sec">Speichern</button></form>
+<p class="mut" style="margin-top:8px">🔒 Der gewählte Moderator wird als festes Bild gespeichert und in <b>jedem</b> Short unverändert verwendet –
+er sieht also immer gleich aus. Neu erzeugt werden nur die Bilder auf dem Bildschirm.</p></div>
 {% if has_cookies or n_failed %}<div class="card" id="cookies"><h2>🍪 YouTube-Downloads</h2>
 <p>{% if has_cookies %}<span class="pill warn">Cookies hinterlegt – nicht empfohlen</span>{% endif %}
 {% if n_failed %} <span class="pill warn">{{n_failed}} Video(s) wegen Download-Fehler 7 Tage pausiert</span>{% endif %}</p>

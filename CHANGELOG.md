@@ -1,5 +1,9 @@
 # Neuerungen
 
+## 2.5.1
+- Feld „Aussehen des Moderators“: Moderator-Vorschläge werden nach deiner Beschreibung erzeugt
+- Hinweis: Der gewählte Moderator ist ein festes Bild und sieht in jedem Short identisch aus
+
 ## 2.5.0
 - 🤖 Roboter-Moderator: einmal per KI erzeugen (4 Vorschläge) oder eigenes Bild hochladen – erscheint in jedem Short,
   Visier/Rüstung leuchten im Takt der Stimme, leichtes Wippen
