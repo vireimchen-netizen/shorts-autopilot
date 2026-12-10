@@ -1,5 +1,11 @@
 # Neuerungen
 
+## 2.6.1
+- Cloudflare-Bilder: bei „400 Bad Request“ automatisch schlankere Anfrage-Varianten, die funktionierende wird gemerkt;
+  Cloudflares genaue Fehlermeldung steht im Protokoll; „429“ (Kontingent) wird erkannt
+- Mehr Bilder pro Short: etwa alle 4,5 s ein neues Motiv (lange Szenen bekommen einen zweiten Blickwinkel)
+- Diagnose erzeugt mit Cloudflare ein echtes Testbild
+
 ## 2.6.0
 - 🤖 Neuer Reiter „Avatar“: Moderator erstellen (eigene Beschreibung oder 6 Stilvorlagen → 4 KI-Vorschläge),
   Prompt zum Kopieren für ChatGPT/Gemini/Midjourney, Upload eigener Bilder

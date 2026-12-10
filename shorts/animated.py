@@ -676,6 +676,21 @@ def ai_scenes(cfg, sc, words, dur, work, credits):
     """Pro Szene ein passendes KI-Bild erzeugen. Fallen zu viele aus, wird auf Stock-Videos umgeschaltet."""
     from . import imagegen
     scenes = scene_times(sc["scenes"], words, dur)
+    # genug Bilder: etwa alle 4,5 s ein neues – zu lange Szenen bekommen ein zweites Motiv (anderer Blickwinkel)
+    want = max(4, min(12, round(dur / 4.5)))
+    variants = ["wide establishing shot", "dramatic close-up detail", "different camera angle, dynamic composition"]
+    guard = 0
+    while len(scenes) < want and guard < 20:
+        guard += 1
+        k = max(range(len(scenes)), key=lambda i: scenes[i]["dur"])
+        s0 = scenes[k]
+        if s0["dur"] < 3.0:
+            break
+        half = s0["dur"] / 2
+        a = {**s0, "dur": half}
+        b = {**s0, "start": s0["start"] + half, "dur": half,
+             "image": f"{s0['image']}, {variants[guard % len(variants)]}"}
+        scenes[k:k + 1] = [a, b]
     cut = max(1.5, settings(cfg)["cut_seconds"])
     print(f"  🖼 Erzeuge {len(scenes)} KI-Bilder …")
     shots, fails, seed0 = [], 0, random.randint(1, 10 ** 6)

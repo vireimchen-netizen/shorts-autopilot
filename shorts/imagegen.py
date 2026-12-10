@@ -46,20 +46,47 @@ def pollinations(prompt, out: Path, seed, token=""):
     return out
 
 
+CF_VARIANT = {"i": 0}  # welche Anfrage-Form Cloudflare akzeptiert hat (wird gemerkt)
+
+
+def _cf_bodies(prompt, seed):
+    p = prompt[:2000]
+    return [{"prompt": p, "steps": 4, "seed": seed},  # volle Variante
+            {"prompt": p, "steps": 4},                 # ohne seed
+            {"prompt": p}]                             # nur Bildbeschreibung
+
+
 def cloudflare(prompt, out: Path, seed, account, token):
-    r = requests.post(
-        f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/@cf/black-forest-labs/flux-1-schnell",
-        headers={"Authorization": f"Bearer {token}", **UA}, timeout=120,
-        json={"prompt": prompt[:2000], "steps": 6, "seed": seed})
-    if r.status_code in (401, 403):
-        raise RuntimeError("Cloudflare-Zugang ungültig (Einstellungen → Animierte Shorts)")
-    r.raise_for_status()
-    img = (r.json().get("result") or {}).get("image")
-    data = base64.b64decode(img) if img else b""
-    if not _ok_image(data):
-        raise RuntimeError("Cloudflare lieferte kein Bild")
-    out.write_bytes(data)
-    return out
+    url = f"https://api.cloudflare.com/client/v4/accounts/{account.strip()}/ai/run/@cf/black-forest-labs/flux-1-schnell"
+    bodies = _cf_bodies(prompt, seed)
+    last = ""
+    for i in range(CF_VARIANT["i"], len(bodies)):
+        r = requests.post(url, headers={"Authorization": f"Bearer {token.strip()}", **UA}, timeout=120, json=bodies[i])
+        if r.status_code in (401, 403):
+            raise RuntimeError("Cloudflare-Zugang ungültig (Einstellungen → Animierte Shorts): " + _cf_err(r))
+        if r.status_code == 400:  # Anfrage-Form nicht akzeptiert → schlankere Variante probieren
+            last = _cf_err(r)
+            continue
+        if r.status_code == 429:
+            raise RuntimeError("Cloudflare: Tageskontingent erreicht oder zu viele Anfragen – morgen geht es weiter")
+        r.raise_for_status()
+        CF_VARIANT["i"] = i
+        res = r.json().get("result") or {}
+        img = res.get("image") if isinstance(res, dict) else None
+        data = base64.b64decode(img) if img else (r.content if _ok_image(r.content) else b"")
+        if not _ok_image(data):
+            raise RuntimeError("Cloudflare lieferte kein Bild")
+        out.write_bytes(data)
+        return out
+    raise RuntimeError(f"Cloudflare lehnt die Anfrage ab (400): {last}")
+
+
+def _cf_err(r):
+    try:
+        errs = r.json().get("errors") or []
+        return "; ".join(str(e.get("message", e)) for e in errs)[:200] or r.text[:200]
+    except ValueError:
+        return r.text[:200]
 
 
 def generate(cfg, prompt, cache_dir: Path, seed=None):

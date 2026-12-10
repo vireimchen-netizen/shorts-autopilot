@@ -177,6 +177,15 @@ def run(cfg, db):
             r = rq.get("https://api.cloudflare.com/client/v4/user/tokens/verify",
                        headers={"Authorization": f"Bearer {a_['cf_token']}"}, timeout=15).json()
             p(f"Cloudflare:      {'✓ Token gültig' if r.get('success') else '❌ ' + str(r.get('errors'))[:80]}")
+            import tempfile
+            from . import imagegen
+            with tempfile.TemporaryDirectory() as tmp:
+                try:
+                    imagegen.cloudflare("a friendly futuristic robot, studio light", Path(tmp) / "t.jpg", 1,
+                                        a_.get("cf_account", ""), a_["cf_token"])
+                    p("Cloudflare-Bild:  ✓ Testbild erzeugt")
+                except Exception as ex:  # noqa: BLE001
+                    p(f"Cloudflare-Bild:  ❌ {str(ex)[:200]}")
         except Exception as ex:  # noqa: BLE001
             p(f"Cloudflare:      ❌ {str(ex)[:80]}")
     else:
