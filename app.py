@@ -884,6 +884,28 @@ def review(cid):
                                   v=_mtime(k["path"]), exists=Path(k["path"]).exists())
 
 
+@app.post("/voice/sample")
+def voice_sample():
+    """Hörprobe der gewählten (oder übergebenen) Stimme erzeugen."""
+    from shorts import animated, studio
+    c = cfg()
+    v = request.form.get("voice")
+    if v in animated.VOICES:
+        c.setdefault("animated", {})["voice"] = v
+        C.save(c)
+
+    def job(c2, d2):
+        out = studio.sdir(c2) / "voice_sample.wav"
+        text = ("Big news in AI today! A new humanoid robot just learned to fold laundry by watching people. "
+                "Would you let one into your home?")
+        print(f"🔊 Hörprobe: {animated.VOICES.get(animated.settings(c2)['voice'])}")
+        animated.tts(c2, text, out)
+        print("Fertig – unter Einstellungen → Animierte Shorts anhören.")
+    ok = start_job("Hörprobe", job)
+    return redirect(url_for("index", tab="settings", msg="🔊 Hörprobe wird erzeugt – gleich unten anhören (Seite neu laden)."
+                            if ok else "Es läuft gerade ein anderer Job.") + "#animated")
+
+
 @app.post("/ai/install")
 def ai_install():
     def job(c, d):
@@ -1110,7 +1132,8 @@ def index():
               "uploads": d.q("SELECT COUNT(*) n FROM uploads")[0]["n"],
               "open": sum(opened.values()), "views": sum(views.values())}
     resp = app.make_response(render_template_string(
-        PAGE, c=c, tab=tab, providers=providers.PROVIDERS, av=_avatar_info(c) if tab == "avatar" else None, studio=_studio_info(c) if tab == "settings" else None, suggested_feeds=__import__("shorts.news", fromlist=["SUGGESTED"]).SUGGESTED,
+        PAGE, c=c, tab=tab, providers=providers.PROVIDERS,
+        sample=_mtime(__import__("shorts.studio", fromlist=["sdir"]).sdir(c) / "voice_sample.wav") if tab == "settings" else 0, av=_avatar_info(c) if tab == "avatar" else None, studio=_studio_info(c) if tab == "settings" else None, suggested_feeds=__import__("shorts.news", fromlist=["SUGGESTED"]).SUGGESTED,
         music=sorted(p.name for p in __import__("shorts.animated", fromlist=["music_dir"]).music_dir(c).glob("*") if p.is_file()) if tab == "settings" and __import__("shorts.animated", fromlist=["music_dir"]).music_dir(c).exists() else [], voices=__import__("shorts.animated", fromlist=["VOICES"]).VOICES, msg=request.args.get("msg"), tn=tn, topic=C.topic(c, tn),
         groups=groups, counts=counts, report=learn.report(d, None if tn in (None, "*") else tn),
         job=JOB["name"], port=PORT, now=time.strftime("%H:%M"),
@@ -1501,7 +1524,9 @@ oder <a href="https://www.pexels.com/api/" target="_blank">Pexels</a> eintragen 
 <label>Pollinations-Token (optional) {% if c.animated.pollinations_token %}<span class="pill ok">gespeichert</span>{% endif %}<br><input type="password" name="pollinations_token" placeholder="{{'leer lassen = behalten' if c.animated.pollinations_token else 'von auth.pollinations.ai'}}"></label>
 <label>Pixabay-API-Schlüssel {% if c.animated.pixabay_key %}<span class="pill ok">gespeichert</span>{% endif %}<br><input type="password" name="pixabay_key" placeholder="{{'leer lassen = behalten' if c.animated.pixabay_key else 'Schlüssel einfügen'}}"></label>
 <label>KI-Modell<br><select name="model">{% for m,l in [('qwen2.5:7b','qwen2.5:7b – gut (Standard)'),('llama3.1:8b','llama3.1:8b – gut'),('qwen2.5:3b','qwen2.5:3b – schneller, einfacher')] %}<option value="{{m}}" {{'selected' if c.animated.model==m}}>{{l}}</option>{% endfor %}</select></label>
-<label>Stimme<br><select name="voice">{% for v,l in voices.items() %}<option value="{{v}}" {{'selected' if c.animated.voice==v}}>{{l}}</option>{% endfor %}</select></label>
+<label>Stimme<br><select name="voice">{% for v,l in voices.items() %}<option value="{{v}}" {{'selected' if c.animated.voice==v}}>{{l}}</option>{% endfor %}</select>
+<button formaction="/voice/sample" class="mini sec" style="margin-top:6px" {{'disabled' if job}}>🔊 Hörprobe</button>
+{% if sample %}<audio src="/studio/img/voice_sample.wav?{{sample}}" controls style="width:100%;margin-top:6px"></audio>{% endif %}</label>
 <label>Wörter pro Short (≈ Länge)<br><input type="number" name="words" value="{{c.animated.words}}" min="60" max="200"></label>
 <label>Shorts pro Lauf & Thema<br><input type="number" name="per_run" value="{{c.animated.per_run}}" min="1" max="10"></label>
 <label>Schnitt-Tempo: neues Bild alle … Sekunden<br><input type="number" name="cut_seconds" value="{{c.animated.cut_seconds}}" min="1.2" max="8" step="0.1"></label>

@@ -1,5 +1,9 @@
 # Neuerungen
 
+## 2.6.4
+- 🔊 Hörprobe: gewählte Stimme vorher anhören (Einstellungen → Animierte Shorts)
+- 10 weitere Kokoro-Stimmen (u. a. Onyx tief, Adam ruhig, Puck locker, Nova, Sarah, Lewis UK tief)
+
 ## 2.6.3
 - Moderator festlegen schaltet den Studio-Look automatisch ein; Hinweis mit Knopf im Avatar-Reiter, falls er aus ist
 
