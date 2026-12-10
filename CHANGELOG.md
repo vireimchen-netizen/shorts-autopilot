@@ -1,5 +1,15 @@
 # Neuerungen
 
+## 2.5.0
+- 🤖 Roboter-Moderator: einmal per KI erzeugen (4 Vorschläge) oder eigenes Bild hochladen – erscheint in jedem Short,
+  Visier/Rüstung leuchten im Takt der Stimme, leichtes Wippen
+- 🏙 Studio-Look (neuer Standard): futuristisches Neon-Studio (oder KI-/eigenes Hintergrundbild), leuchtender
+  „Bildschirm“ mit KI-Bildern pro Szene, Senderkennung oben links
+- 🏷 Firmenlogos (OpenAI, ChatGPT, Claude, Nvidia, Tesla, Boston Dynamics …) aus Wikidata/Wikimedia blenden ein,
+  wenn die Firma im Text erwähnt wird
+- 📲 Push-Nachricht öffnet direkt den neuen Short mit großem „🚀 Jetzt posten“-Knopf
+- Vorschau-Video des Studios in den Einstellungen
+
 ## 2.4.1
 - KI-Bilder: Pollinations verlangt inzwischen oft eine Anmeldung („402“) – wird jetzt sofort erkannt und übersprungen,
   Pausen zwischen Anfragen, optionaler Pollinations-Token; Cloudflare empfohlen

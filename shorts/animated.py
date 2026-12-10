@@ -48,7 +48,7 @@ def settings(cfg):
             "voice": a.get("voice", "en_US-ryan-high"), "words": int(a.get("words", 120)),
             "per_run": int(a.get("per_run", 2)), "cut_seconds": float(a.get("cut_seconds", 2.5)),
             "music_volume": float(a.get("music_volume", 0.12)), "speed": float(a.get("speed", 1.0)),
-            "visual_mode": a.get("visual_mode", "ai")}
+            "visual_mode": a.get("visual_mode", "studio")}
 
 
 KOKORO_FILES = {"model": "kokoro-v1.0.int8.onnx", "voices": "voices-v1.0.bin"}
@@ -287,6 +287,8 @@ FIELDS OF THE JSON OBJECT:
              action, setting, camera angle, mood (e.g. "close-up of a sleek white humanoid robot folding a towel in a
              modern bright apartment, soft morning light"). Modern and futuristic look. If a real robot, product or
              company is named, describe its real appearance. Never ask for text, logos or words in the image.
+- entities: list of companies, products or AI models explicitly named in the script (e.g. "OpenAI", "ChatGPT",
+  "Claude", "Nvidia", "Boston Dynamics"); empty list if none
 - hashtags: list of 4 to 6 hashtags, the first one is #shorts"""
 
 SCHEMA = {
@@ -298,9 +300,10 @@ SCHEMA = {
         "visuals": {"type": "array", "items": {"type": "string"}},
         "scenes": {"type": "array", "items": {"type": "object", "properties": {
             "line": {"type": "string"}, "image": {"type": "string"}}, "required": ["line", "image"]}},
+        "entities": {"type": "array", "items": {"type": "string"}},
         "hashtags": {"type": "array", "items": {"type": "string"}},
     },
-    "required": ["title", "hook", "script", "visuals", "scenes", "hashtags"],
+    "required": ["title", "hook", "script", "visuals", "scenes", "entities", "hashtags"],
 }
 
 
@@ -390,7 +393,9 @@ def write_script(cfg, idea, facts, topic_name, examples=(), style=""):
         sents = [x for x in re.split(r"(?<=[.!?])\s+", script) if x.strip()]
         scenes = [{"line": x, "image": f"{vis[k % len(vis)]}, illustrating: {x}"} for k, x in enumerate(sents)]
     return {"title": str(j.get("title") or idea["title"])[:95], "hook": str(j.get("hook") or "")[:60],
-            "script": script, "visuals": vis, "hashtags": tags, "scenes": scenes[:12]}
+            "script": script, "visuals": vis, "hashtags": tags, "scenes": scenes[:12],
+            "entities": [str(e) for e in (j.get("entities") or []) if str(e).strip()][:6]
+            if isinstance(j.get("entities"), list) else []}
 
 
 def scene_times(scenes, words, dur, min_len=1.3):
@@ -726,7 +731,8 @@ def make_short(cfg, db, t, idea, examples=()):
     dur = audio_seconds(audio)
     print(f"  🎙 Sprachaufnahme: {dur:.0f} s")
     broll, used, credits = [], set(), set()
-    if settings(cfg)["visual_mode"] == "ai":
+    mode = settings(cfg)["visual_mode"]
+    if mode in ("ai", "studio"):
         broll = ai_scenes(cfg, sc, words, dur, work, credits)
     n_clips = 0 if broll else max(3, min(10, round(dur / 4)))
     for q in (sc["visuals"] * 3)[:n_clips * 2]:
@@ -748,7 +754,17 @@ def make_short(cfg, db, t, idea, examples=()):
     music = pick_music(cfg)
     if music:
         print(f"  🎵 Musik: {music.name}")
-    render(cfg, sc["script"], words, audio, broll, out, sc["hook"], music)
+    if mode == "studio":
+        from . import studio
+        shots = broll if broll and isinstance(broll[0], dict) else \
+            [{"kind": "video", "path": b, "dur": dur / len(broll)} for b in broll]
+        logos = studio.logo_events(cfg, sc.get("entities"), sc["script"], words, dur)
+        if logos:
+            print("  🏷 Logos: " + ", ".join(e["name"] for e in logos))
+        print("  🤖 Studio" + (" mit Moderator" if studio.avatar_path(cfg) else " (noch kein Moderator gewählt)"))
+        studio.render(cfg, words, audio, shots, out, sc["hook"], music, logos, studio.tag_text(cfg, name))
+    else:
+        render(cfg, sc["script"], words, audio, broll, out, sc["hook"], music)
     feats = highlights._features(sc["script"], dur, np.ones(4), np.ones(4), "en")
     lic = "Eigener Inhalt (KI-Skript)"
     wiki = [f["title"] for f in facts if f.get("lang") != "news"]

@@ -183,7 +183,13 @@ def run_inputs(cfg, db, only_topic=None):
         total = sum(r["n"] for r in new)
         detail = ", ".join(f"{r['topic']}: {r['n']}" for r in new)
         need = cfg["upload"].get("require_approval", True)
-        push(cfg, f"{total} neue Shorts" + (" warten auf Freigabe" if need else " erstellt"), detail)
+        best = db.q("SELECT id, title FROM clips WHERE id > ? ORDER BY score DESC LIMIT 1", (before,))
+        if best and need:  # Tipp auf die Nachricht → Seite mit genau diesem Short und „Posten“-Knopf
+            push(cfg, f"🎬 {best[0]['title'][:80]}",
+                 f"{total} neue Short{'s' if total > 1 else ''} ({detail}) – tippen zum Ansehen & Posten",
+                 path=f"/review/{best[0]['id']}")
+        else:
+            push(cfg, f"{total} neue Shorts" + (" warten auf Freigabe" if need else " erstellt"), detail)
 
 
 def _run_topic(cfg, db, t):

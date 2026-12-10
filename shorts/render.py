@@ -55,7 +55,7 @@ def clean_hook(text):
     return re.sub(r"\s+", " ", text.replace("{", "(").replace("}", ")")).strip()
 
 
-def _ass(words, start, end, path: Path, style="bold", hook=None, hook_sec=3.0):
+def _ass(words, start, end, path: Path, style="bold", hook=None, hook_sec=3.0, margin_v=520, tag=None):
     def ts(t):
         t = max(t, 0)
         return f"{int(t // 3600)}:{int(t % 3600 // 60):02d}:{t % 60:05.2f}"
@@ -68,7 +68,8 @@ PlayResY: {OUT_H}
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,DejaVu Sans,{size},&H00FFFFFF,&H0000FFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,{outline},2,2,60,60,520,1
+Style: Default,DejaVu Sans,{size},&H00FFFFFF,&H0000FFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,{outline},2,2,60,60,{margin_v},1
+Style: Tag,DejaVu Sans,34,&H00FFFFFF,&H00FFFFFF,&H00F5C400,&H00000000,-1,0,0,0,100,100,2,0,3,10,0,7,60,60,92,1
 Style: Hook,DejaVu Sans,78,&H00111111,&H00111111,&H00FFFFFF,&H00FFFFFF,-1,0,0,0,100,100,0,0,3,22,0,8,90,90,230,1
 
 [Events]
@@ -90,6 +91,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     if hook:  # großer Titel oben in den ersten Sekunden, weiße Box, sanftes Ausblenden
         lines.insert(0, f"Dialogue: 1,{ts(0)},{ts(hook_sec)},Hook,,0,0,0,,"
                         f"{{\\fad(150,350)}}{_wrap(hook.upper())}")
+    if tag:  # Sender-Kennung oben links (z. B. „AI & ROBOTICS • NEWS“)
+        lines.insert(0, f"Dialogue: 2,{ts(0)},{ts(end - start)},Tag,,0,0,0,,{tag.upper()}")
     path.write_text(head + "\n".join(lines), encoding="utf-8")
 
 

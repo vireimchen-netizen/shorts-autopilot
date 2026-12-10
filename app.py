@@ -605,7 +605,9 @@ def animated_settings():
     a["words"] = max(60, min(200, int(f.get("words") or 120)))
     a["per_run"] = max(1, min(10, int(f.get("per_run") or 2)))
     a["cut_seconds"] = max(1.2, min(8.0, float(f.get("cut_seconds") or 2.5)))
-    a["visual_mode"] = "stock" if f.get("visual_mode") == "stock" else "ai"
+    a["visual_mode"] = f.get("visual_mode") if f.get("visual_mode") in ("studio", "ai", "stock") else "studio"
+    if "tag" in f:
+        a["tag"] = f.get("tag", "").strip()[:40]
     for k in ("cf_account", "cf_token", "pollinations_token"):
         if f.get(k, "").strip():
             a[k] = f[k].strip()
@@ -638,6 +640,97 @@ def music_delete(name):
     p = animated.music_dir(cfg()) / Path(name).name
     p.unlink(missing_ok=True)
     return redirect(url_for("index", tab="settings") + "#animated")
+
+
+# ---------------------------------------------------------------- Studio & Moderator
+@app.get("/studio/img/<path:name>")
+def studio_img(name):
+    from shorts import studio
+    base = studio.sdir(cfg()).resolve()
+    p = (base / name).resolve()
+    if base not in p.parents or not p.exists():
+        abort(404)
+    return send_file(p, max_age=0)
+
+
+@app.post("/studio/generate/<kind>")
+def studio_generate(kind):
+    from shorts import studio
+    if kind not in ("avatar", "background"):
+        abort(404)
+    ok = start_job("Moderator-Vorschläge" if kind == "avatar" else "Studio-Vorschläge",
+                   lambda c, d: studio.generate_candidates(c, kind))
+    return go("start" if ok else "settings", msg=None if ok else "Es läuft gerade ein anderer Job.")
+
+
+@app.post("/studio/pick/<kind>/<int:n>")
+def studio_pick(kind, n):
+    from shorts import studio
+    c = cfg()
+    src = studio.sdir(c) / f"{kind}_candidates" / f"{n}.jpg"
+    if kind not in ("avatar", "background") or not src.exists():
+        abort(404)
+    studio.choose(c, kind, src)
+    return redirect(url_for("index", tab="settings", msg="Übernommen.") + "#studio")
+
+
+@app.post("/studio/upload/<kind>")
+def studio_upload(kind):
+    from shorts import studio
+    c, file = cfg(), request.files.get("file")
+    if kind not in ("avatar", "background") or not file or not file.filename:
+        return redirect(url_for("index", tab="settings", msg="Keine Datei gewählt.") + "#studio")
+    tmp = studio.sdir(c) / f"upload_{kind}{Path(file.filename).suffix.lower() or '.png'}"
+    file.save(tmp)
+    try:
+        studio.choose(c, kind, tmp)
+    except Exception as ex:  # noqa: BLE001
+        return redirect(url_for("index", tab="settings", msg=f"Bild nicht verwendbar: {ex}") + "#studio")
+    return redirect(url_for("index", tab="settings", msg="Übernommen.") + "#studio")
+
+
+@app.post("/studio/reset/<kind>")
+def studio_reset(kind):
+    from shorts import studio
+    d = studio.sdir(cfg())
+    (d / ("avatar_rgba.png" if kind == "avatar" else "background.png")).unlink(missing_ok=True)
+    return redirect(url_for("index", tab="settings") + "#studio")
+
+
+@app.post("/studio/preview")
+def studio_preview():
+    """Kurzes Vorschau-Video des Studios (ohne KI): zeigt Hintergrund, Bildschirm, Moderator und Untertitel."""
+    def job(c, d):
+        import subprocess as sp
+        from shorts import studio
+        work = studio.sdir(c) / "preview"
+        work.mkdir(exist_ok=True)
+        voice = work / "v.wav"
+        sp.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=180:d=6", "-af",
+                "volume='if(lt(mod(t,0.6),0.35),0.6,0.03)':eval=frame", "-ar", "16000", str(voice)], check=True)
+        words = [{"start": 0.3 + i * 0.5, "end": 0.7 + i * 0.5, "word": " " + w}
+                 for i, w in enumerate("This is your new AI news studio preview".split())]
+        studio.render(c, words, voice, [], studio.sdir(c) / "preview.mp4", "Studio preview", None, [],
+                      studio.tag_text(c, "AI & Robotics"))
+        print("Vorschau fertig – unter Einstellungen → Moderator & Studio ansehen.")
+    ok = start_job("Studio-Vorschau", job)
+    return go("start" if ok else "settings", msg=None if ok else "Es läuft gerade ein anderer Job.")
+
+
+# ---------------------------------------------------------------- Ein Short, ein Knopf (aus der Push-Nachricht)
+@app.get("/review/<int:cid>")
+def review(cid):
+    c = cfg()
+    d = db(c)
+    row = d.q("""SELECT c.*, s.title AS src_title,
+                 (SELECT GROUP_CONCAT(platform, ', ') FROM uploads WHERE clip_id=c.id) AS posted
+                 FROM clips c LEFT JOIN sources s ON s.video_id=c.source_id WHERE c.id=?""", (cid,))
+    if not row:
+        abort(404)
+    k = row[0]
+    outs = [o["name"] for o in c["outputs"] if o.get("enabled", True) and (not k["topic"] or o.get("topic") == k["topic"])]
+    return render_template_string(REVIEW, k=k, outs=outs, job=JOB["name"],
+                                  v=_mtime(k["path"]), exists=Path(k["path"]).exists())
 
 
 @app.post("/ai/install")
@@ -798,6 +891,18 @@ def clip_delete(cid):
     return redirect(url_for("index", tab="clips"))
 
 
+def _studio_info(c):
+    from shorts import studio
+    d = studio.sdir(c)
+    cands = {k: sorted(int(p.stem) for p in (d / f"{k}_candidates").glob("*.jpg"))
+             for k in ("avatar", "background") if (d / f"{k}_candidates").exists()}
+    studio.background(c)
+    return {"avatar": (d / "avatar_rgba.png").exists(),
+            "bg": "background.png" if (d / "background.png").exists() else "background_default.png",
+            "preview": (d / "preview.mp4").exists(), "v": int(time.time()),
+            "cands": {"avatar": cands.get("avatar", []), "background": cands.get("background", [])}}
+
+
 def _disk(c):
     u = storage.usage(c)
     for k in ("free", "total", "sources", "clips"):
@@ -846,7 +951,7 @@ def index():
               "uploads": d.q("SELECT COUNT(*) n FROM uploads")[0]["n"],
               "open": sum(opened.values()), "views": sum(views.values())}
     resp = app.make_response(render_template_string(
-        PAGE, c=c, tab=tab, providers=providers.PROVIDERS, suggested_feeds=__import__("shorts.news", fromlist=["SUGGESTED"]).SUGGESTED,
+        PAGE, c=c, tab=tab, providers=providers.PROVIDERS, studio=_studio_info(c) if tab == "settings" else None, suggested_feeds=__import__("shorts.news", fromlist=["SUGGESTED"]).SUGGESTED,
         music=sorted(p.name for p in __import__("shorts.animated", fromlist=["music_dir"]).music_dir(c).glob("*") if p.is_file()) if tab == "settings" and __import__("shorts.animated", fromlist=["music_dir"]).music_dir(c).exists() else [], voices=__import__("shorts.animated", fromlist=["VOICES"]).VOICES, msg=request.args.get("msg"), tn=tn, topic=C.topic(c, tn),
         groups=groups, counts=counts, report=learn.report(d, None if tn in (None, "*") else tn),
         job=JOB["name"], port=PORT, now=time.strftime("%H:%M"),
@@ -1180,7 +1285,8 @@ oder <a href="https://www.pexels.com/api/" target="_blank">Pexels</a> eintragen 
 <form method="post" action="/animated/settings" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
 <label>Pexels-API-Schlüssel {% if c.animated.pexels_key %}<span class="pill ok">gespeichert</span>{% endif %}<br><input type="password" name="pexels_key" placeholder="{{'leer lassen = behalten' if c.animated.pexels_key else 'Schlüssel einfügen'}}"></label>
 <label>Bilder<br><select name="visual_mode">
-<option value="ai" {{'selected' if c.animated.visual_mode!='stock'}}>🖼 KI-Bilder pro Szene (passend, modern) ★</option>
+<option value="studio" {{'selected' if c.animated.visual_mode not in ('ai','stock')}}>🤖 Studio: Moderator + Bildschirm + Logos ★</option>
+<option value="ai" {{'selected' if c.animated.visual_mode=='ai'}}>🖼 KI-Bilder bildfüllend</option>
 <option value="stock" {{'selected' if c.animated.visual_mode=='stock'}}>🎞 Stock-Videos (Pixabay/Pexels)</option></select></label>
 <label>Cloudflare Account-ID (optional) {% if c.animated.cf_token %}<span class="pill ok">eingerichtet</span>{% endif %}<br><input type="text" name="cf_account" value="{{c.animated.cf_account or ''}}" placeholder="für zuverlässigere KI-Bilder"></label>
 <label>Cloudflare API-Token (optional)<br><input type="password" name="cf_token" placeholder="{{'leer lassen = behalten' if c.animated.cf_token else 'Token mit „Workers AI“-Recht'}}"></label>
@@ -1207,6 +1313,30 @@ begrenzt). Klappt beides nicht, nimmt die App Pixabay-Videos.</p>
 (YouTube Studio → Audio-Mediathek; Titel ohne „Namensnennung erforderlich“ sind am einfachsten). Pro Short wird zufällig ein Stück leise untergelegt. Ohne Musik: keine.</p>
 <table>{% for m in music %}<tr><td>🎵 {{m}}</td><td align=right><form class="inline" method="post" action="/music/delete/{{m|urlencode}}"><button class="mini sec">Löschen</button></form></td></tr>{% endfor %}</table>
 <form class="row" method="post" action="/music/upload" enctype="multipart/form-data" style="margin-top:8px"><input type="file" name="files" accept="audio/*" multiple><button class="sec">Musik hochladen</button></form></div>
+<div class="card" id="studio"><h2>🤖 Moderator & Studio</h2>
+<p class="mut">Ein fester Roboter-Moderator und ein eigenes Studio machen deinen Kanal wiedererkennbar. Einmal auswählen –
+danach in jedem Short (Einstellung „Bilder“ → Studio). KI-Vorschläge brauchen Cloudflare (siehe oben).</p>
+<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">
+<div><b>Moderator</b>{% if studio.avatar %}<img src="/studio/img/avatar_rgba.png?{{studio.v}}" style="width:100%;border-radius:10px;background:#0b1e3f;margin-top:6px">
+<form method="post" action="/studio/reset/avatar"><button class="mini sec">Entfernen</button></form>{% else %}<p class="mut">noch keiner</p>{% endif %}</div>
+<div><b>Studio</b><img src="/studio/img/{{studio.bg}}?{{studio.v}}" style="width:100%;border-radius:10px;margin-top:6px">
+{% if studio.bg=='background.png' %}<form method="post" action="/studio/reset/background"><button class="mini sec">Standard</button></form>{% endif %}</div>
+{% if studio.preview %}<div><b>Vorschau</b><video src="/studio/img/preview.mp4?{{studio.v}}" controls style="width:100%;aspect-ratio:9/16;background:#000;border-radius:10px;margin-top:6px"></video></div>{% endif %}
+</div>
+{% for kind, label in [('avatar','Moderator'),('background','Studio')] %}{% if studio.cands[kind] %}
+<p style="margin:14px 0 6px"><b>{{label}}-Vorschläge</b> – antippen zum Übernehmen:</p><div class="grid" style="grid-template-columns:repeat(4,1fr)">
+{% for n in studio.cands[kind] %}<form method="post" action="/studio/pick/{{kind}}/{{n}}"><button style="padding:0;border:0;background:none;width:100%">
+<img src="/studio/img/{{kind}}_candidates/{{n}}.jpg?{{studio.v}}" style="width:100%;border-radius:8px"></button></form>{% endfor %}</div>{% endif %}{% endfor %}
+<div class="btns" style="margin-top:12px">
+<form method="post" action="/studio/generate/avatar"><button class="mini" {{'disabled' if job}}>🤖 4 Moderator-Vorschläge erzeugen</button></form>
+<form method="post" action="/studio/generate/background"><button class="mini sec" {{'disabled' if job}}>🏙 4 Studio-Vorschläge</button></form>
+<form method="post" action="/studio/preview"><button class="mini sec" {{'disabled' if job}}>▶ Vorschau-Video</button></form></div>
+<form class="row" method="post" action="/studio/upload/avatar" enctype="multipart/form-data" style="margin-top:10px"><input type="file" name="file" accept="image/*"><button class="mini sec">Eigenen Moderator hochladen</button></form>
+<form class="row" method="post" action="/studio/upload/background" enctype="multipart/form-data" style="margin-top:6px"><input type="file" name="file" accept="image/*"><button class="mini sec">Eigenes Studio-Bild hochladen</button></form>
+<form class="row" method="post" action="/animated/settings" style="margin-top:10px">
+{% for k in ['model','voice','words','per_run','cut_seconds','visual_mode'] %}<input type="hidden" name="{{k}}" value="{{c.animated[k]}}">{% endfor %}
+<input type="hidden" name="speed" value="{{(c.animated.speed*100)|round|int}}"><input type="hidden" name="music_volume" value="{{(c.animated.music_volume*100)|round|int}}">
+<input type="text" name="tag" value="{{c.animated.tag}}" placeholder="Senderkennung oben links, z. B. AI & ROBOTICS • NEWS"><button class="mini sec">Kennung speichern</button></form></div>
 {% if has_cookies or n_failed %}<div class="card" id="cookies"><h2>🍪 YouTube-Downloads</h2>
 <p>{% if has_cookies %}<span class="pill warn">Cookies hinterlegt – nicht empfohlen</span>{% endif %}
 {% if n_failed %} <span class="pill warn">{{n_failed}} Video(s) wegen Download-Fehler 7 Tage pausiert</span>{% endif %}</p>
@@ -1241,6 +1371,28 @@ textarea{width:100%;box-sizing:border-box;min-height:90px;padding:10px;border:1p
 <li>Tippe in die Adresszeile, <b>kopiere die komplette Adresse</b> und füge sie hier ein:</li></ol>
 <form method="post" action="/oauth/paste"><textarea name="url" placeholder="http://localhost:{{port}}/oauth/callback?state=…&code=…" required></textarea>
 <button>2. Verbinden</button></form><p class="mut"><a href="/?tab=outputs" style="color:inherit">Abbrechen</a></p></div></body></html>"""
+
+
+REVIEW = r"""<!doctype html><html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Short freigeben</title>
+<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#e11d48">
+<style>:root{--bg:#f6f7f9;--card:#fff;--fg:#1b1d21;--mut:#6b7280;--line:#e5e7eb}@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--fg:#e8eaed;--mut:#9aa0a6;--line:#2a2e36}}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}main{max-width:480px;margin:0 auto;padding:14px}
+video{width:100%;max-height:68vh;aspect-ratio:9/16;background:#000;border-radius:14px;display:block}
+h1{font-size:19px;margin:12px 0 4px}.mut{color:var(--mut);font-size:14px}
+button,a.b{display:block;width:100%;box-sizing:border-box;text-align:center;padding:15px;border:0;border-radius:12px;font:inherit;font-weight:600;margin-top:10px;text-decoration:none;cursor:pointer}
+.go{background:#16a34a;color:#fff;font-size:18px}.sec{background:var(--card);color:var(--fg);border:1px solid var(--line)}
+.row{display:flex;gap:10px}.row>*{flex:1}</style></head><body><main>
+{% if exists %}<video src="/clip/{{k.id}}?v={{v}}" controls autoplay playsinline></video>{% else %}<p class="mut">Datei nicht mehr vorhanden.</p>{% endif %}
+<h1>{{k.title}}</h1><p class="mut">{{k.topic or ''}} · {{'%.0f'|format(k.end-k.start)}} s{% if k.posted %} · ✓ gepostet: {{k.posted}}{% endif %}</p>
+{% if not k.posted and k.status!='rejected' %}
+<form method="post" action="/clip/{{k.id}}/review"><input type="hidden" name="title" value="{{k.title}}">
+<button name="action" value="post" class="go" {{'disabled' if job or not outs}}>🚀 Jetzt posten{% if outs %} → {{outs|join(', ')}}{% endif %}</button>
+{% if not outs %}<p class="mut">Für dieses Thema ist noch kein Konto eingerichtet (Ausgänge).</p>{% endif %}
+<div class="row"><button name="action" value="approve" class="sec">✓ Später posten</button><button name="action" value="reject" class="sec">✗ Ablehnen</button></div></form>
+{% elif k.status=='rejected' %}<p class="mut">Abgelehnt.</p>{% endif %}
+<a class="b sec" href="/?tab=clips">Alle Vorschläge</a><a class="b sec" href="/clip/{{k.id}}?dl=1">⬇ Herunterladen</a>
+</main></body></html>"""
 
 
 LOGIN = r"""<!doctype html><html lang="de"><head><meta charset="utf-8">

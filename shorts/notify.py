@@ -7,7 +7,7 @@ import requests
 _sent = {}  # Fehlermeldung → Zeitpunkt (gleiche Meldung höchstens alle 6 h)
 
 
-def push(cfg, title, message, tags="movie_camera", priority=3):
+def push(cfg, title, message, tags="movie_camera", priority=3, path="/?tab=clips"):
     n = cfg.get("notify") or {}
     topic = (n.get("ntfy_topic") or "").strip()
     if not topic:
@@ -15,7 +15,7 @@ def push(cfg, title, message, tags="movie_camera", priority=3):
     body = {"topic": topic, "title": title, "message": message,
             "tags": [tags], "priority": priority}
     if n.get("app_url"):
-        body["click"] = n["app_url"].rstrip("/") + "/?tab=clips"
+        body["click"] = n["app_url"].rstrip("/") + path
     try:  # JSON-Variante: Umlaute & Emojis funktionieren zuverlässig
         requests.post("https://ntfy.sh/", json=body, timeout=15)
     except Exception as ex:  # noqa: BLE001
