@@ -1,5 +1,9 @@
 # Neuerungen
 
+## 2.12.0
+- ⭕ Neues Layout „Moderator klein im Kreis“: durchgehend bildschirmfüllende Zwischenbilder, der Moderator spricht
+  unten rechts im runden Eckbild (mit Gestik-Clips und KI-Lippen). Einstellungen → Layout
+
 ## 2.11.0
 - 🎬 Gestik & Mimik: Pro Moderator kurze Bewegungs-Clips hochladen (z. B. einmalig mit Higgsfield „Bild zu Video“ erzeugt).
   Die App verfolgt das Gesicht, spielt die Clips nahtlos vor-/rückwärts aneinander und legt die KI-Lippen passend zur

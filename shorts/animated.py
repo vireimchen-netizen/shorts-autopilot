@@ -808,7 +808,9 @@ def presenter_segments(cfg, sc, words, dur, credits, used, scenes=None, speaker=
     B-Bilder erzeugen. Duo: Einstieg mit beiden, danach wechseln Sprecher-Bild und Zwischenbilder."""
     from . import imagegen, studio
     scenes = scenes or [{**s, "speaker": speaker} for s in scene_times(sc["scenes"], words, dur)]
-    if duo:
+    if settings(cfg)["layout"] == "pip":  # Moderator nur klein im Kreis, durchgehend Zwischenbilder
+        roles = ["B"] * len(scenes)
+    elif duo:
         roles = ["T"] + [("A" if i % 2 == 0 else "B") for i in range(len(scenes) - 2)] + (["A"] if len(scenes) > 1 else [])
     else:
         roles = studio.plan_roles(len(scenes))
@@ -824,7 +826,8 @@ def presenter_segments(cfg, sc, words, dur, credits, used, scenes=None, speaker=
         else:
             segs.append({**s, "role": r})
     n_b = sum(1 for s in segs if s["role"] == "B")
-    print(f"  🎥 YouTuber-Layout{' (Duo)' if duo else ''}: {len(segs) - n_b} Moderator-Abschnitte, {n_b} Zwischenbilder")
+    print(f"  🎥 {'Kreis-Layout' if settings(cfg)['layout'] == 'pip' else 'YouTuber-Layout'}{' (Duo)' if duo else ''}: "
+          f"{len(segs) - n_b} Moderator-Abschnitte, {n_b} Zwischenbilder")
     mix = settings(cfg)["mix_video"]
     imagegen.BLOCKED["pollinations"] = False
     seed0, ok_img, seen = random.randint(1, 10 ** 6), 0, set()
@@ -876,7 +879,7 @@ def make_short(cfg, db, t, idea, examples=()):
         facts.insert(0, {"title": idea["channel"], "text": idea["description"], "lang": "news", "url": idea["url"]})
     st_ = settings(cfg)
     from . import studio as _st
-    youtuber = st_["visual_mode"] == "studio" and st_["layout"] == "youtuber"
+    youtuber = st_["visual_mode"] == "studio" and st_["layout"] in ("youtuber", "pip")
     has2 = _st.source_path(cfg, 2).exists()
     duo = youtuber and st_["host_mode"] == "duo" and has2 and _st.source_path(cfg, 1).exists()
     host = 1

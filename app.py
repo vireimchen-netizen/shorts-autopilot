@@ -673,7 +673,7 @@ def animated_settings():
         a["cut_seconds"] = max(1.2, min(8.0, float(f.get("cut_seconds") or 2.5)))
     if f.get("visual_mode") in ("studio", "ai", "stock"):
         a["visual_mode"] = f["visual_mode"]
-    if f.get("layout") in ("youtuber", "panel"):
+    if f.get("layout") in ("youtuber", "pip", "panel"):
         a["layout"] = f["layout"]
         a["mix_video"] = bool(f.get("mix_video"))
     if "tag" in f:
@@ -1021,10 +1021,12 @@ def studio_preview():
                     "volume='if(lt(mod(t,0.6),0.35),0.6,0.03)':eval=frame", "-ar", "16000", str(voice)], check=True)
             step = 6 / len(line.split())
         words = [{"start": i * step, "end": (i + 0.9) * step, "word": " " + w} for i, w in enumerate(line.split())]
-        if st["layout"] == "youtuber" and studio.presenter_assets(c, 1):
+        if st["layout"] in ("youtuber", "pip") and studio.presenter_assets(c, 1):
             two = studio.presenter_assets(c, 2) is not None and st["host_mode"] in ("duo", "alternate")
             bimg = studio.backgrounds(c)[0]
-            segs = [{"role": "T" if two and st["host_mode"] == "duo" else "A", "dur": 1.5, "speaker": 1},
+            segs = [{"role": "B", "dur": 3, "speaker": 1, "kind": "image", "path": bimg},
+                    {"role": "B", "dur": 3, "speaker": 2 if two else 1, "kind": "image",
+                     "path": studio.backgrounds(c)[-1]}] if st["layout"] == "pip" else [{"role": "T" if two and st["host_mode"] == "duo" else "A", "dur": 1.5, "speaker": 1},
                     {"role": "A", "dur": 1.5, "speaker": 2 if two else 1},
                     {"role": "B", "dur": 1.5, "speaker": 1, "kind": "image", "path": bimg},
                     {"role": "A", "dur": 1.5, "speaker": 1}]
@@ -1747,6 +1749,7 @@ oder <a href="https://www.pexels.com/api/" target="_blank">Pexels</a> eintragen 
 <option value="stock" {{'selected' if c.animated.visual_mode=='stock'}}>🎞 Stock-Videos (Pixabay/Pexels)</option></select></label>
 <label>Layout (bei Studio)<br><select name="layout">
 <option value="youtuber" {{'selected' if (c.animated.layout or 'youtuber')=='youtuber'}}>🎥 YouTuber: Moderator groß + Zwischenbilder ★</option>
+<option value="pip" {{'selected' if c.animated.layout=='pip'}}>⭕ Moderator klein im Kreis, Bilder bildschirmfüllend</option>
 <option value="panel" {{'selected' if c.animated.layout=='panel'}}>🖥 Studio mit Bildschirm</option></select></label>
 <label><br><input type="checkbox" name="mix_video" value="1" {{'checked' if c.animated.mix_video}}> Kurze Videoausschnitte (Pixabay) zwischen die KI-Bilder mischen</label>
 <label>Cloudflare Account-ID (optional) {% if c.animated.cf_token %}<span class="pill ok">eingerichtet</span>{% endif %}<br><input type="text" name="cf_account" value="{{c.animated.cf_account or ''}}" placeholder="für zuverlässigere KI-Bilder"></label>
