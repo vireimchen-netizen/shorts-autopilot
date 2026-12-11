@@ -837,7 +837,7 @@ def avatar_mouth(slot):
     a = c.setdefault("animated", {})
     if slot not in (1, 2):
         abort(404)
-    if f.get("speak") in ("auto", "mouth", "glow"):
+    if f.get("speak") in ("auto", "lipsync", "mouth", "glow"):
         a[f"speak{slot}"] = f["speak"]
     if f.get("reset"):
         a.pop(f"mouth{slot}", None)
@@ -848,7 +848,7 @@ def avatar_mouth(slot):
             w_ = float(f.get("w") or prev.get("w") or 0.12)
             a[f"mouth{slot}"] = {"x": min(1, max(0, x)), "y": min(1, max(0, y)), "w": min(0.5, max(0.02, w_))}
             if a.get(f"speak{slot}", "auto") == "glow":
-                a[f"speak{slot}"] = "mouth"
+                a[f"speak{slot}"] = "auto"
         except ValueError:
             pass
     elif f.get("w") and a.get(f"mouth{slot}"):
@@ -954,12 +954,18 @@ def studio_preview():
         work = studio.sdir(c) / "preview"
         work.mkdir(exist_ok=True)
         voice = work / "v.wav"
-        sp.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=180:d=6", "-af",
-                "volume='if(lt(mod(t,0.6),0.35),0.6,0.03)':eval=frame", "-ar", "16000", str(voice)], check=True)
-        words = [{"start": 0.3 + i * 0.5, "end": 0.7 + i * 0.5, "word": " " + w}
-                 for i, w in enumerate("This is your new AI news studio preview".split())]
         from shorts import animated
         st = animated.settings(c)
+        line = "Hey everyone, welcome to the studio! This is how your new AI news show will look and sound."
+        try:  # echte Stimme, damit man die Lippen sieht
+            animated.tts(c, line, voice, st["voice"])
+            n = len(line.split())
+            step = animated.audio_seconds(voice) / n
+        except Exception:  # noqa: BLE001
+            sp.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=180:d=6", "-af",
+                    "volume='if(lt(mod(t,0.6),0.35),0.6,0.03)':eval=frame", "-ar", "16000", str(voice)], check=True)
+            step = 6 / len(line.split())
+        words = [{"start": i * step, "end": (i + 0.9) * step, "word": " " + w} for i, w in enumerate(line.split())]
         if st["layout"] == "youtuber" and studio.presenter_assets(c, 1):
             two = studio.presenter_assets(c, 2) is not None and st["host_mode"] in ("duo", "alternate")
             bimg = studio.backgrounds(c)[0]
@@ -1563,10 +1569,11 @@ oder ein direkter Datei-Link (nur „eigen/lizenziert“). Wird beim nächsten L
 {% if mi and mi.m and mi.mode!='glow' %}<span style="position:absolute;left:{{(mi.m.x*100)|round(1)}}%;top:{{(mi.m.y*100)|round(1)}}%;width:{{(mi.m.w*100)|round(1)}}%;height:10px;transform:translate(-50%,-50%);border:3px solid #ff2d55;border-radius:50%;box-shadow:0 0 8px #ff2d55;pointer-events:none"></span>{% endif %}</div>
 <form method="post" action="/avatar/mouth/{{slot}}" style="margin-top:6px">
 <select name="speak" onchange="this.form.submit()" style="width:100%">
-<option value="auto" {{'selected' if mi.mode=='auto'}}>🤖 Automatisch</option>
-<option value="mouth" {{'selected' if mi.mode=='mouth'}}>👄 Mund bewegt sich</option>
+<option value="auto" {{'selected' if mi.mode=='auto'}}>🤖 Automatisch (KI-Lippen bei Gesicht)</option>
+<option value="lipsync" {{'selected' if mi.mode=='lipsync'}}>🗣 KI-Lippensynchron</option>
+<option value="mouth" {{'selected' if mi.mode=='mouth'}}>👄 Einfacher Mund (alt)</option>
 <option value="glow" {{'selected' if mi.mode=='glow'}}>💡 Visier leuchtet</option></select>
-{% if mi.mode!='glow' %}<p class="mut" style="margin:6px 0">{% if mi.m %}👄 Mund {{'markiert' if mi.manual else 'automatisch erkannt'}} (roter Kreis). Falsch? Auf die Mundmitte im Bild tippen.{% else %}Kein Gesicht erkannt – auf die Mundmitte im Bild tippen oder „Visier leuchtet“ wählen.{% endif %}</p>
+{% if mi.mode!='glow' %}<p class="mut" style="margin:6px 0">{% if mi.m %}👄 Mund {{'markiert' if mi.manual else 'automatisch erkannt'}} (roter Kreis). Falsch? Auf die Mundmitte im Bild tippen.{% if mi.mode in ('auto','lipsync') %} Die KI bewegt Lippen und Kinn passend zur Stimme – die Mundbreite bestimmt den Gesichtsausschnitt (≈ 40 % der Gesichtsbreite).{% endif %}{% else %}Kein Gesicht erkannt – auf die Mundmitte im Bild tippen oder „Visier leuchtet“ wählen.{% endif %}</p>
 {% if mi.m %}<label class="mut">Mundbreite <input type="range" name="w" min="0.03" max="0.35" step="0.005" value="{{mi.m.w}}" onchange="this.form.submit()" style="width:100%"></label>{% endif %}
 {% if mi.manual %}<button name="reset" value="1" class="mini sec">Automatisch erkennen</button>{% endif %}{% endif %}</form>
 {% if not av.locked %}<form method="post" action="/avatar/remove/{{slot}}" onsubmit="return confirm('Moderator {{slot}} entfernen?')"><button class="mini sec">Entfernen</button></form>{% endif %}

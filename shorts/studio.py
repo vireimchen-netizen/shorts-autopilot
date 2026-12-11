@@ -684,6 +684,7 @@ def _derive(img, slot, d, suffix=""):
         p = d / f"pres{slot}_{name}{suffix}.png"
         cv2.imwrite(str(p), big)
         out[name], out[f"{name}_y"] = p.name, H - th
+        out[f"{name}_map"] = [tw / img.shape[1], x0, 0]   # Bildkoordinate → Darstellung: x*s-ox, y*s-oy
     h, w = img.shape[:2]
     side = int(min(w, h) * 0.62)
     x0, y0 = (w - side) // 2, int(h * 0.04)
@@ -701,6 +702,7 @@ def _derive(img, slot, d, suffix=""):
     cv2.circle(pip, (PIP // 2, PIP // 2), PIP // 2 - 6, ring, 8, cv2.LINE_AA)
     cv2.imwrite(str(d / f"pres{slot}_pip{suffix}.png"), pip)
     out["pip"] = f"pres{slot}_pip{suffix}.png"
+    out["pip_map"] = [PIP / side, x0 * PIP / side, y0 * PIP / side]
     return out
 
 
@@ -718,7 +720,7 @@ def presenter_assets(cfg, slot=1):
     keys = ("full", "close", "half", "pip")
     if meta_p.exists():
         meta = json.loads(meta_p.read_text())
-        if meta.get("sig") == sig and all((d / meta.get(k, "-")).exists() for k in keys):
+        if meta.get("sig") == sig and "full_map" in meta and all((d / meta.get(k, "-")).exists() for k in keys):
             return _resolve(meta, d)
     img = cv2.imread(str(src), cv2.IMREAD_UNCHANGED)
     if img is None:
@@ -729,7 +731,8 @@ def presenter_assets(cfg, slot=1):
     m = mouth_cfg(cfg, slot, img)
     out["mouth"] = m
     out["levels"] = {}
-    if m:  # Mundstellungen vorberechnen
+    out["lipsync"] = bool(m) and a.get(f"speak{slot}", "auto") in ("auto", "lipsync")
+    if m and not out["lipsync"]:  # einfacher Mund: Mundstellungen vorberechnen
         lv = {k: [out[k]] for k in keys}
         for i, lev in enumerate(MOUTH_LEVELS[1:], 1):
             o = _derive(open_mouth(img, m, lev), slot, d, f"_m{i}")
@@ -849,27 +852,53 @@ def render_presenter(cfg, words, audio: Path, segs, out: Path, hook=None, music=
             spans[sl]["pip"].append(sp)
             b_spans.append(sp)
         t += s["dur"]
+    work = out.with_suffix("")  # Hilfsdateien (Concat-Listen, Lippen-Videos) neben dem Ausgabe-Video
+    lists = []
+    # 🗣 KI-Lippensynchron: Gesichtsausschnitt-Video pro Moderator (nur in seinen Sprech-Abschnitten)
+    patches = {}
+    for sl in slots:
+        if not assets[sl].get("lipsync"):
+            continue
+        try:
+            from . import lipsync
+            src = cv2.imread(str(source_path(cfg, sl)), cv2.IMREAD_UNCHANGED)
+            pp, rect = lipsync.make_patch(cfg, src, assets[sl]["mouth"], audio, Path(f"{work}_lips{sl}.mp4"),
+                                          spans=spans[sl]["talk"], fps=FPS)
+            patches[sl] = (pp, rect)
+            lists.append(pp)
+        except Exception as ex:  # noqa: BLE001
+            print(f"   ⚠ KI-Lippensynchron (Moderator {sl}) nicht möglich: {str(ex)[:160]} – stattdessen Leuchten")
     # Leuchten nur bei Moderatoren ohne Mund (Helm/Visier); mit Gesicht bewegt sich stattdessen der Mund
     targets, talk = [], {}
     for sl in slots:
-        if assets[sl].get("levels"):
+        if assets[sl].get("levels") or sl in patches:
             continue
         for v in ("full", "close", "pip", "half"):
             targets.append(f"eq@{v}{sl}")
             talk[f"eq@{v}{sl}"] = spans[sl]["talk"]
     voice_commands(audio, cmds, targets=tuple(targets) or ("eq@none",), spans=talk)
     steps = {sl: mouth_timeline(audio, spans[sl]["talk"]) for sl in slots if assets[sl].get("levels")}
-    work = out.with_suffix("")  # Hilfsdateien (Concat-Listen) neben dem Ausgabe-Video
-    lists = []
 
     def avatar_input(sl, v):
-        """Moderator-Darstellung als Eingang: mit Mundbewegung (Bildfolge) oder als Standbild."""
+        """Moderator-Darstellung als Eingang (Filter-Label, Vorfilter): KI-Lippen, Mundstufen oder Standbild."""
+        if sl in patches and assets[sl].get(f"{v}_map"):
+            pp, (px0, py0, px1, py1) = patches[sl]
+            s, ox, oy = assets[sl][f"{v}_map"]
+            k = add("-loop", "1", "-framerate", str(FPS), "-t", f"{dur:.3f}", "-i", str(assets[sl][v]))
+            p = add("-i", str(pp))
+            L = f"ls{sl}{v}"
+            pw, ph = max(2, round((px1 - px0) * s)), max(2, round((py1 - py0) * s))
+            ch.append(f"[{k}:v]format=rgba,split[{L}a][{L}b];[{L}b]alphaextract[{L}al];"
+                      f"[{p}:v]scale={pw}:{ph}:flags=bicubic,format=rgba[{L}p];"
+                      f"[{L}a][{L}p]overlay=x={round(px0 * s - ox)}:y={round(py0 * s - oy)}:format=rgb:"
+                      f"eof_action=repeat[{L}o];[{L}o][{L}al]alphamerge[{L}]")
+            return f"[{L}]", ""
         lv = assets[sl].get("levels", {}).get(v)
         if lv and sl in steps:
             lp = mouth_concat([str(x) for x in lv], steps[sl], Path(f"{work}_m{sl}{v}.txt"))
             lists.append(lp)
-            return add("-f", "concat", "-safe", "0", "-i", str(lp)), "fps=%d," % FPS
-        return add("-loop", "1", "-t", f"{dur:.3f}", "-i", str(assets[sl][v])), ""
+            return f"[{add('-f', 'concat', '-safe', '0', '-i', str(lp))}:v]", "fps=%d," % FPS
+        return f"[{add('-loop', '1', '-t', f'{dur:.3f}', '-i', str(assets[sl][v]))}:v]", ""
     # Hintergrund: Kameraschnitte – bei jedem Moderator-/Duo-Abschnitt das nächste Studio-Bild
     bgs = backgrounds(cfg)
     lbls, cam_i = [], 0
@@ -893,14 +922,14 @@ def render_presenter(cfg, words, audio: Path, segs, out: Path, hook=None, music=
         for v in ("full", "close"):
             if not spans[sl][v]:
                 continue
-            k, pre = avatar_input(sl, v)
-            ch.append(f"[{k}:v]{pre}format=yuva420p,eq@{v}{sl}=contrast=1[{v}{sl}];"
+            src_l, pre = avatar_input(sl, v)
+            ch.append(f"{src_l}{pre}format=yuva420p,eq@{v}{sl}=contrast=1[{v}{sl}];"
                       f"[{cur}][{v}{sl}]overlay=x=0:y='{a[v + '_y']}+{bob}':enable='{_enable(spans[sl][v])}'[c_{v}{sl}]")
             cur = f"c_{v}{sl}"
         if spans[sl]["half"]:  # Duo-Bild: Moderator 1 links, Moderator 2 rechts
-            k, pre = avatar_input(sl, "half")
+            src_l, pre = avatar_input(sl, "half")
             x = -50 if sl == 1 else W - 570
-            ch.append(f"[{k}:v]{pre}format=yuva420p,eq@half{sl}=contrast=1[half{sl}];"
+            ch.append(f"{src_l}{pre}format=yuva420p,eq@half{sl}=contrast=1[half{sl}];"
                       f"[{cur}][half{sl}]overlay=x={x}:y='{a['half_y']}+{bob}':enable='{_enable(spans[sl]['half'])}'[c_half{sl}]")
             cur = f"c_half{sl}"
     if b_spans:  # Zwischenbilder über die ganze Länge (sonst schwarz und ausgeblendet)
@@ -928,8 +957,8 @@ def render_presenter(cfg, words, audio: Path, segs, out: Path, hook=None, music=
         for sl in slots:
             if not spans[sl]["pip"]:
                 continue
-            k, pre = avatar_input(sl, "pip")
-            ch.append(f"[{k}:v]{pre}format=yuva420p,eq@pip{sl}=contrast=1[pip{sl}];"
+            src_l, pre = avatar_input(sl, "pip")
+            ch.append(f"{src_l}{pre}format=yuva420p,eq@pip{sl}=contrast=1[pip{sl}];"
                       f"[{cur}][pip{sl}]overlay=x={PIP_POS[0]}:y='{PIP_POS[1]}+4*sin(2*PI*t/2.6)':"
                       f"enable='{_enable(spans[sl]['pip'])}'[c_pip{sl}]")
             cur = f"c_pip{sl}"

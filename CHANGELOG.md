@@ -1,5 +1,13 @@
 # Neuerungen
 
+## 2.10.0
+- 🗣 KI-Lippensynchron: Lippen und Kinn des Moderators bewegen sich jetzt echt passend zur Sprache (Wav2Lip, läuft
+  kostenlos auf dem Server, ca. 1 s Rechenzeit pro Sekunde Video). Nur der Mundbereich wird ersetzt, der Rest bleibt scharf.
+  Das Modell (~145 MB) wird beim ersten Video automatisch geladen.
+- Avatar-Reiter: Sprechart „Automatisch“ nutzt bei Gesichtern die KI-Lippen; der alte Mund heißt jetzt „Einfacher Mund (alt)“
+- Vorschau-Video spricht mit echter Stimme (statt Pieptönen), damit man die Lippen beurteilen kann
+- Klappt die KI-Lippensynchronisation nicht, leuchtet der Moderator stattdessen (Video wird trotzdem fertig)
+
 ## 2.9.1
 - 🐛 Rendern mit sprechendem Mund schlug fehl („Impossible to open …pres1_full_m1.png“) – Pfade werden jetzt absolut übergeben
 - Cloudflare: Ist das Tageskontingent erreicht, wird es sich gemerkt – keine weiteren vergeblichen Anfragen bis morgen
