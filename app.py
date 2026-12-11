@@ -857,6 +857,61 @@ def avatar_mouth(slot):
     return go("avatar", msg=f"✓ Moderator {slot}: gespeichert – „▶ Vorschau-Video“ (Einstellungen) zeigt den Mund in Bewegung.")
 
 
+@app.post("/avatar/motion/<int:slot>")
+def avatar_motion_upload(slot):
+    """🎬 Bewegungs-Clips hochladen → im Hintergrund normalisieren + Gesicht verfolgen."""
+    from shorts import motion
+    if slot not in (1, 2):
+        abort(404)
+    c = cfg()
+    files = [f for f in request.files.getlist("file") if f and f.filename]
+    if not files:
+        return go("avatar", msg="Keine Datei gewählt.")
+    inbox = motion.mdir(c, slot) / "incoming"
+    inbox.mkdir(exist_ok=True)
+    saved = []
+    for f in files[:8]:
+        ext = Path(f.filename).suffix.lower()
+        if ext not in (".mp4", ".mov", ".webm", ".m4v", ".mkv"):
+            continue
+        p = inbox / f"{int(time.time() * 1000)}_{len(saved)}{ext}"
+        f.save(p)
+        saved.append(p)
+    if not saved:
+        return go("avatar", msg="Bitte Videos (MP4, MOV, WebM) hochladen.")
+
+    def job(c, d):
+        ok = 0
+        for p in saved:
+            try:
+                print(f"🎬 Clip {p.name} wird vorbereitet …")
+                motion.add_clip(c, slot, p)
+                ok += 1
+            except Exception as ex:  # noqa: BLE001
+                print(f"   ⚠ {ex}")
+            finally:
+                p.unlink(missing_ok=True)
+        print(f"{ok} von {len(saved)} Clips für Moderator {slot} bereit – ab dem nächsten Short in Bewegung.")
+    started = start_job(f"Bewegungs-Clips Moderator {slot}", job)
+    return go("start" if started else "avatar", msg=None if started else "Es läuft gerade ein anderer Job.")
+
+
+@app.post("/avatar/motion/<int:slot>/delete/<name>")
+def avatar_motion_delete(slot, name):
+    from shorts import motion
+    motion.remove(cfg(), slot, Path(name).name)
+    return go("avatar", msg="Clip entfernt.")
+
+
+@app.get("/avatar/motion/<int:slot>/start.png")
+def avatar_motion_start(slot):
+    from shorts import motion
+    p = motion.start_image(cfg(), slot)
+    if not p:
+        abort(404)
+    return send_file(p.resolve(), as_attachment=True, download_name=f"moderator{slot}_startbild.png")
+
+
 @app.post("/avatar/remove/<int:slot>")
 def avatar_remove(slot):
     from shorts import studio
@@ -1195,11 +1250,12 @@ def _mouth_info(c, slot):
 
 
 def _avatar_info(c):
-    from shorts import animated, studio
+    from shorts import animated, motion, studio
     d = studio.sdir(c)
     return {"current": (d / "avatar_source.png").exists() and (d / "avatar_rgba.png").exists(),
             "has2": (d / "avatar2_source.png").exists(), "voices": animated.VOICES,
             "mouth": {sl: _mouth_info(c, sl) for sl in (1, 2)},
+            "motion": {sl: [p.name for p in motion.clips(c, sl)] for sl in (1, 2)}, "motion_prompt": motion.PROMPT,
             "locked": studio.locked(c), "gallery": studio.gallery(c), "presets": list(studio.PRESETS),
             "external": studio.external_prompt((c.get("animated") or {}).get("avatar_look")), "v": int(time.time())}
 
@@ -1576,6 +1632,17 @@ oder ein direkter Datei-Link (nur „eigen/lizenziert“). Wird beim nächsten L
 {% if mi.mode!='glow' %}<p class="mut" style="margin:6px 0">{% if mi.m %}👄 Mund {{'markiert' if mi.manual else 'automatisch erkannt'}} (roter Kreis). Falsch? Auf die Mundmitte im Bild tippen.{% if mi.mode in ('auto','lipsync') %} Die KI bewegt Lippen und Kinn passend zur Stimme – die Mundbreite bestimmt den Gesichtsausschnitt (≈ 40 % der Gesichtsbreite).{% endif %}{% else %}Kein Gesicht erkannt – auf die Mundmitte im Bild tippen oder „Visier leuchtet“ wählen.{% endif %}</p>
 {% if mi.m %}<label class="mut">Mundbreite <input type="range" name="w" min="0.03" max="0.35" step="0.005" value="{{mi.m.w}}" onchange="this.form.submit()" style="width:100%"></label>{% endif %}
 {% if mi.manual %}<button name="reset" value="1" class="mini sec">Automatisch erkennen</button>{% endif %}{% endif %}</form>
+<div style="margin-top:8px;padding:8px;border:1px solid #1d3a6b;border-radius:10px"><b>🎬 Gestik & Mimik</b> <span class="mut">({{av.motion[slot]|length}} Clips)</span>
+{% if av.motion[slot] %}<div style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0">{% for n in av.motion[slot] %}<div style="width:31%;position:relative">
+<video src="/studio/img/motion/host{{slot}}/{{n}}" poster="/studio/img/motion/host{{slot}}/{{n[:-4]}}.jpg" muted loop playsinline preload="none" onclick="this.paused?this.play():this.pause()" style="width:100%;border-radius:8px;display:block"></video>
+<form method="post" action="/avatar/motion/{{slot}}/delete/{{n}}" onsubmit="return confirm('Clip entfernen?')" style="position:absolute;top:2px;right:2px"><button class="mini sec" style="padding:2px 6px">🗑</button></form></div>{% endfor %}</div>
+{% else %}<p class="mut" style="margin:6px 0">Noch keine Clips – der Moderator ist ein Standbild (nur Lippen bewegen sich).</p>{% endif %}
+<form method="post" action="/avatar/motion/{{slot}}" enctype="multipart/form-data"><input type="file" name="file" accept="video/*" multiple onchange="this.form.submit()"></form>
+<details class="mut" style="margin-top:4px"><summary>So erstellst du die Clips</summary>
+<ol style="padding-left:18px;margin:4px 0"><li><a href="/avatar/motion/{{slot}}/start.png">⬇ Startbild laden</a> (Moderator im Studio, 9:16)</li>
+<li>In Higgsfield (oder Kling, Runway …) „Bild zu Video“ wählen, Startbild hochladen, 5–10 s, 9:16, Prompt:<br><code style="user-select:all">{{av.motion_prompt}}</code></li>
+<li>3–5 Clips erzeugen (alle aus demselben Startbild!) und hier hochladen.</li></ol>
+Die App spielt die Clips abwechselnd vor- und rückwärts und legt die KI-Lippen passend zur Stimme darauf.</details></div>
 {% if not av.locked %}<form method="post" action="/avatar/remove/{{slot}}" onsubmit="return confirm('Moderator {{slot}} entfernen?')"><button class="mini sec">Entfernen</button></form>{% endif %}
 {% else %}<div class="gone" style="aspect-ratio:1;margin-top:6px">{{'noch keiner' if slot==1 else 'optional'}}</div>{% endif %}</div>{% endfor %}</div>
 <div class="btns" style="margin-top:10px"><form method="post" action="/avatar/lock"><button class="{{'sec' if av.locked else ''}}">{{'🔓 Entsperren' if av.locked else '🔒 Fixieren'}}</button></form>

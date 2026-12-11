@@ -156,6 +156,48 @@ def _blend_mask(bw, bh):
     return cv2.GaussianBlur(m, (0, 0), max(2.0, bw * 0.05))[..., None]
 
 
+def prep(frame, box):
+    """Gesichtsausschnitt (96×96) + Modelleingang (untere Hälfte geschwärzt + Referenz)."""
+    x0, y0, x1, y1 = box
+    face = cv2.resize(frame[y0:y1, x0:x1], (96, 96), interpolation=cv2.INTER_AREA)
+    masked = face.copy()
+    masked[48:] = 0
+    return face, np.concatenate([masked, face], axis=2).transpose(2, 0, 1).astype(np.float32) / 255.0
+
+
+def infer(cfg, mels, targets):
+    """Modell in Paketen rechnen. mels: (N,80,16), targets: (N,6,96,96) → (N,3,96,96)."""
+    sess, out = _session(cfg), []
+    for k in range(0, len(mels), 32):
+        out.append(sess.run(None, {"source": mels[k:k + 32][:, None], "target": targets[k:k + 32]})[0])
+    return np.concatenate(out) if out else np.zeros((0, 3, 96, 96), np.float32)
+
+
+def paste(frame, box, pred, face):
+    """Vorhersage farblich angleichen, hochskalieren, nachschärfen und weich in den Mundbereich einblenden."""
+    x0, y0, x1, y1 = box
+    bw, bh = x1 - x0, y1 - y0
+    p = np.clip(pred.transpose(1, 2, 0), 0, 1) * 255
+    p[48:] += face[48:].reshape(-1, 3).mean(0) - p[48:].reshape(-1, 3).mean(0)
+    p = cv2.resize(np.clip(p, 0, 255).astype(np.uint8), (bw, bh), interpolation=cv2.INTER_CUBIC)
+    blur = cv2.GaussianBlur(p, (0, 0), max(1.0, bw / 160))
+    p = cv2.addWeighted(p, 1.6, blur, -0.6, 0)
+    mask = _blend_mask(bw, bh)
+    reg = frame[y0:y1, x0:x1].astype(np.float32)
+    frame[y0:y1, x0:x1] = (reg * (1 - mask) + p.astype(np.float32) * mask).astype(np.uint8)
+    return frame
+
+
+def talk_mask(n, fps, spans):
+    on = np.ones(n, bool)
+    if spans is not None:
+        t = np.arange(n) / fps
+        on[:] = False
+        for a_, b_ in spans:
+            on |= (t >= a_ - 0.05) & (t < b_ + 0.05)
+    return on
+
+
 def make_patch(cfg, img, m, audio: Path, out: Path, spans=None, fps=30, log=print):
     """Patch-Video (nur Gesichtsausschnitt) erzeugen. Rückgabe: (Pfad, [px0, py0, px1, py1]) in Bildkoordinaten."""
     from .highlights import load_audio

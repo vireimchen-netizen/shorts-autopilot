@@ -854,10 +854,27 @@ def render_presenter(cfg, words, audio: Path, segs, out: Path, hook=None, music=
         t += s["dur"]
     work = out.with_suffix("")  # Hilfsdateien (Concat-Listen, Lippen-Videos) neben dem Ausgabe-Video
     lists = []
+    # 🎬 Bewegungs-Clips (echte Gestik/Mimik) + KI-Lippen → durchgehendes Moderator-Video
+    motions = {}
+    from . import motion
+    for sl in slots:
+        if not motion.clips(cfg, sl):
+            continue
+        for lips in (True, False):
+            try:
+                print(f"   🎬 Moderator {sl}: Bewegung + Lippen werden berechnet …" if lips else
+                      f"   🎬 Moderator {sl}: Bewegung ohne Lippen …")
+                mp, med = motion.render_base(cfg, sl, audio, spans[sl]["talk"], Path(f"{work}_motion{sl}.mp4"),
+                                             fps=FPS, lips=lips)
+                motions[sl] = (mp, med)
+                lists.append(mp)
+                break
+            except Exception as ex:  # noqa: BLE001
+                print(f"   ⚠ Bewegungs-Video (Moderator {sl}): {str(ex)[:160]}")
     # 🗣 KI-Lippensynchron: Gesichtsausschnitt-Video pro Moderator (nur in seinen Sprech-Abschnitten)
     patches = {}
     for sl in slots:
-        if not assets[sl].get("lipsync"):
+        if not assets[sl].get("lipsync") or sl in motions:
             continue
         try:
             from . import lipsync
@@ -871,7 +888,7 @@ def render_presenter(cfg, words, audio: Path, segs, out: Path, hook=None, music=
     # Leuchten nur bei Moderatoren ohne Mund (Helm/Visier); mit Gesicht bewegt sich stattdessen der Mund
     targets, talk = [], {}
     for sl in slots:
-        if assets[sl].get("levels") or sl in patches:
+        if assets[sl].get("levels") or sl in patches or sl in motions:
             continue
         for v in ("full", "close", "pip", "half"):
             targets.append(f"eq@{v}{sl}")
@@ -880,7 +897,38 @@ def render_presenter(cfg, words, audio: Path, segs, out: Path, hook=None, music=
     steps = {sl: mouth_timeline(audio, spans[sl]["talk"]) for sl in slots if assets[sl].get("levels")}
 
     def avatar_input(sl, v):
-        """Moderator-Darstellung als Eingang (Filter-Label, Vorfilter): KI-Lippen, Mundstufen oder Standbild."""
+        """Moderator-Darstellung als Eingang (Filter-Label, Vorfilter): Bewegungs-Video, KI-Lippen, Mundstufen
+        oder Standbild."""
+        if sl in motions:
+            mp, (bx0, by0, bx1, by1) = motions[sl]
+            fx, fy, fw = (bx0 + bx1) / 2, (by0 + by1) / 2, bx1 - bx0
+            k = add("-i", str(mp))
+            cl = lambda v_, lo, hi: int(max(lo, min(hi, v_)))  # noqa: E731
+            if v == "close":
+                z = 1.3
+                return f"[{k}:v]", (f"scale={int(W * z)}:{int(H * z)},crop={W}:{H}:{cl(fx * z - W / 2, 0, W * z - W)}:"
+                                    f"{cl(fy * z - H * 0.36, 0, H * z - H)},setsar=1,")
+            if v == "half":
+                return f"[{k}:v]", f"crop={W // 2}:{H}:{cl(fx - W / 4, 0, W / 2)}:0,setsar=1,"
+            if v == "pip":
+                side = cl(fw * 2.6, 120, W)
+                d_ = sdir(cfg)
+                mask, ring = d_ / "pip_mask.png", d_ / f"pip_ring{sl}.png"
+                m_ = np.zeros((PIP, PIP), np.uint8)
+                cv2.circle(m_, (PIP // 2, PIP // 2), PIP // 2 - 4, 255, -1, cv2.LINE_AA)
+                cv2.imwrite(str(mask), m_)
+                r_ = np.zeros((PIP, PIP, 4), np.uint8)
+                cv2.circle(r_, (PIP // 2, PIP // 2), PIP // 2 - 6, (255, 229, 0, 255) if sl == 1 else (220, 80, 255, 255),
+                           8, cv2.LINE_AA)
+                cv2.imwrite(str(ring), r_)
+                mi = add("-loop", "1", "-t", f"{dur:.3f}", "-i", str(mask))
+                ri = add("-loop", "1", "-t", f"{dur:.3f}", "-i", str(ring))
+                L = f"mv{sl}pip"
+                ch.append(f"[{k}:v]crop={side}:{side}:{cl(fx - side / 2, 0, W - side)}:{cl(fy - side * 0.45, 0, H - side)},"
+                          f"scale={PIP}:{PIP},setsar=1,format=rgba[{L}c];[{mi}:v]format=gray,scale={PIP}:{PIP}[{L}m];"
+                          f"[{L}c][{L}m]alphamerge[{L}a];[{L}a][{ri}:v]overlay=0:0:format=auto[{L}]")
+                return f"[{L}]", ""
+            return f"[{k}:v]", "setsar=1,"
         if sl in patches and assets[sl].get(f"{v}_map"):
             pp, (px0, py0, px1, py1) = patches[sl]
             s, ox, oy = assets[sl][f"{v}_map"]
@@ -923,14 +971,16 @@ def render_presenter(cfg, words, audio: Path, segs, out: Path, hook=None, music=
             if not spans[sl][v]:
                 continue
             src_l, pre = avatar_input(sl, v)
+            yy = "0" if sl in motions else f"'{a[v + '_y']}+{bob}'"
             ch.append(f"{src_l}{pre}format=yuva420p,eq@{v}{sl}=contrast=1[{v}{sl}];"
-                      f"[{cur}][{v}{sl}]overlay=x=0:y='{a[v + '_y']}+{bob}':enable='{_enable(spans[sl][v])}'[c_{v}{sl}]")
+                      f"[{cur}][{v}{sl}]overlay=x=0:y={yy}:enable='{_enable(spans[sl][v])}'[c_{v}{sl}]")
             cur = f"c_{v}{sl}"
         if spans[sl]["half"]:  # Duo-Bild: Moderator 1 links, Moderator 2 rechts
             src_l, pre = avatar_input(sl, "half")
-            x = -50 if sl == 1 else W - 570
+            x = (0 if sl == 1 else W // 2) if sl in motions else (-50 if sl == 1 else W - 570)
+            yy = "0" if sl in motions else f"'{a['half_y']}+{bob}'"
             ch.append(f"{src_l}{pre}format=yuva420p,eq@half{sl}=contrast=1[half{sl}];"
-                      f"[{cur}][half{sl}]overlay=x={x}:y='{a['half_y']}+{bob}':enable='{_enable(spans[sl]['half'])}'[c_half{sl}]")
+                      f"[{cur}][half{sl}]overlay=x={x}:y={yy}:enable='{_enable(spans[sl]['half'])}'[c_half{sl}]")
             cur = f"c_half{sl}"
     if b_spans:  # Zwischenbilder über die ganze Länge (sonst schwarz und ausgeblendet)
         seg_lbls = []

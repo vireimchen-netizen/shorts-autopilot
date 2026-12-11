@@ -1,5 +1,12 @@
 # Neuerungen
 
+## 2.11.0
+- 🎬 Gestik & Mimik: Pro Moderator kurze Bewegungs-Clips hochladen (z. B. einmalig mit Higgsfield „Bild zu Video“ erzeugt).
+  Die App verfolgt das Gesicht, spielt die Clips nahtlos vor-/rückwärts aneinander und legt die KI-Lippen passend zur
+  Stimme darauf – echte Gestik, Kopfbewegung und Mimik, jedes weitere Video kostenlos
+- Avatar-Reiter: „⬇ Startbild laden“ (Moderator im Studio, 9:16) und fertiger Prompt für die Video-KI
+- Nahaufnahme, Duo-Bild und rundes Eckbild werden automatisch aus dem bewegten Video geschnitten
+
 ## 2.10.0
 - 🗣 KI-Lippensynchron: Lippen und Kinn des Moderators bewegen sich jetzt echt passend zur Sprache (Wav2Lip, läuft
   kostenlos auf dem Server, ca. 1 s Rechenzeit pro Sekunde Video). Nur der Mundbereich wird ersetzt, der Rest bleibt scharf.
