@@ -247,9 +247,13 @@ def target_words(cfg, examples):
 
 # ---------------------------------------------------------------- 2. Recherche (Wikipedia)
 def _wiki(lang, query, n):
-    r = requests.get(f"https://{lang}.wikipedia.org/w/api.php", headers=UA, timeout=30, params={
-        "action": "query", "format": "json", "generator": "search", "gsrsearch": query, "gsrlimit": n,
-        "prop": "extracts", "exintro": 1, "explaintext": 1, "exchars": 1800})
+    params = {"action": "query", "format": "json", "generator": "search", "gsrsearch": query, "gsrlimit": n,
+              "prop": "extracts", "exintro": 1, "explaintext": 1, "exchars": 1800}
+    for attempt in range(3):  # bei „429 Too Many Requests“ kurz warten und erneut versuchen
+        r = requests.get(f"https://{lang}.wikipedia.org/w/api.php", headers=UA, timeout=30, params=params)
+        if r.status_code != 429:
+            break
+        time.sleep(5 * (attempt + 1))
     r.raise_for_status()
     pages = sorted((r.json().get("query", {}).get("pages") or {}).values(), key=lambda p: p.get("index", 99))
     return [{"title": p["title"], "text": p.get("extract", ""), "lang": lang,
@@ -298,6 +302,7 @@ RULES FOR THE SCRIPT:
 - only facts from the FACTS section or common knowledge; never invent numbers, dates, quotes or names
 - end with a punchline or a question to the viewer
 - plain text only: no emojis, no hashtags, no stage directions
+- EVERYTHING in English (title, hook, script, scenes) - even if the source material is German or another language
 
 FIELDS OF THE JSON OBJECT:
 - title: catchy YouTube title, max 70 characters
@@ -1017,14 +1022,24 @@ def run_topic(cfg, db, t, push_err=None):
             print("  Gerade kein Thema heiß genug – nächster Versuch beim nächsten Lauf.")
             return 0
     made = 0
+    last_err, same = None, 0
     for idea in ideas:
         if made >= s["per_run"]:
             break
         try:
             made += make_short(cfg, db, t, idea, examples)
+            last_err, same = None, 0
         except Exception as ex:  # noqa: BLE001
             db.add_failed(idea["id"], ex)
             print(f"  ✗ {str(ex)[:200]}")
+            key = re.sub(r"0x[0-9a-f]+|\d+", "", str(ex))[:80]  # gleiche Fehlerart erkennen
+            same = same + 1 if key == last_err else 1
+            last_err = key
+            if same >= 2:
+                print("  ⏹ Zweimal derselbe Fehler – Lauf wird beendet, damit kein Bild-Kontingent verschwendet wird.")
+                if push_err:
+                    push_err(cfg, f"Lauf abgebrochen (wiederholter Fehler): {str(ex)[:150]}")
+                break
             if cfg.get("debug"):
                 import traceback
                 print(traceback.format_exc())

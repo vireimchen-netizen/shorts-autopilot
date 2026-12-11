@@ -770,7 +770,9 @@ def mouth_timeline(audio: Path, spans=None, fps=FPS):
 
 
 def mouth_concat(files, steps, path: Path, fps=FPS):
-    """Concat-Liste (ffmpeg) aus Mundstufen: gleiche Stufen hintereinander werden zusammengefasst."""
+    """Concat-Liste (ffmpeg) aus Mundstufen: gleiche Stufen hintereinander werden zusammengefasst.
+    Absolute Pfade – ffmpeg löst relative Pfade relativ zum Ordner der Liste auf."""
+    files = [str(Path(f).resolve()).replace("'", "'\\''") for f in files]
     lines, i = [], 0
     while i < len(steps):
         j = i

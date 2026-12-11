@@ -131,19 +131,27 @@ def score(cfg, ideas, all_feed_items=(), yt=None, yt_checks=3):
                     why.append(f"HN {pts}")
             except Exception:  # noqa: BLE001
                 pass
-            try:
-                ratio, avg, title = wiki_trend(" ".join(kw[:2]) if kw else q)
-                if ratio:
-                    sig["wiki"] = ratio
-                    if ratio > 1.3:
-                        why.append(f"Wikipedia ×{ratio:.1f}")
-            except Exception:  # noqa: BLE001
-                pass
         cov = coverage(idea, all_feed_items) if all_feed_items else 0
         sig["cov"] = cov
         if cov:
             why.append(f"{cov} weitere Quelle{'n' if cov > 1 else ''}")
         idea["_q"], idea["_sig"], idea["_why"] = q, sig, why
+    # Wikipedia nur für die 6 vielversprechendsten (sonst „429 Too Many Requests“), mit Pausen
+    pre = sorted(ideas, key=lambda i: -_combine(i["_sig"]))
+    for idea in pre[:6]:
+        kw = keywords(idea["title"])
+        if not kw:
+            continue
+        try:
+            ratio, avg, title = wiki_trend(" ".join(kw[:2]))
+            if ratio:
+                idea["_sig"]["wiki"] = ratio
+                if ratio > 1.3:
+                    idea["_why"].append(f"Wikipedia ×{ratio:.1f}")
+        except Exception as ex:  # noqa: BLE001
+            if "429" in str(ex):
+                break  # Wikipedia bremst → für diesen Lauf aufhören
+        time.sleep(1.0)
     # YouTube-Suche (100 Einheiten) nur für die besten Kandidaten nach den Gratis-Signalen
     pre = sorted(ideas, key=lambda i: -_combine(i["_sig"]))
     if yt is not None and yt_checks > 0:

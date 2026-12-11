@@ -1,5 +1,12 @@
 # Neuerungen
 
+## 2.9.1
+- 🐛 Rendern mit sprechendem Mund schlug fehl („Impossible to open …pres1_full_m1.png“) – Pfade werden jetzt absolut übergeben
+- Cloudflare: Ist das Tageskontingent erreicht, wird es sich gemerkt – keine weiteren vergeblichen Anfragen bis morgen
+- Lauf bricht ab, wenn zweimal hintereinander derselbe Fehler auftritt (verbraucht keine Bilder/Kontingent mehr)
+- Wikipedia „429 Too Many Requests“: Trend-Check prüft nur noch die 6 besten Ideen mit Pausen, Recherche wartet und versucht erneut
+- Skripte, Titel und Szenen immer auf Englisch – auch wenn die Quelle deutsch ist
+
 ## 2.9.0
 - 👄 Sprechender Mund: Gesicht wird automatisch erkannt, der Mund öffnet sich Bild für Bild im Takt der Stimme
   (im Duo nur beim Sprechenden); Mundstelle per Tipp aufs Bild korrigierbar, Mundbreite per Regler

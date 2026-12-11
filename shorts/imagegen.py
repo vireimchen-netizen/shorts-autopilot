@@ -56,7 +56,20 @@ def _cf_bodies(prompt, seed):
             {"prompt": p}]                             # nur Bildbeschreibung
 
 
+_CF_DAY = {"day": None}
+
+
+def _cf_exhausted(mark=False):
+    """Cloudflare-Tageskontingent: einmal erreicht → bis Mitternacht (UTC) nicht mehr fragen."""
+    today = time.strftime("%Y-%m-%d", time.gmtime())
+    if mark:
+        _CF_DAY["day"] = today
+    return _CF_DAY["day"] == today
+
+
 def cloudflare(prompt, out: Path, seed, account, token):
+    if _cf_exhausted():
+        raise Unavailable("Cloudflare: Tageskontingent heute schon erreicht")
     url = f"https://api.cloudflare.com/client/v4/accounts/{account.strip()}/ai/run/@cf/black-forest-labs/flux-1-schnell"
     bodies = _cf_bodies(prompt, seed)
     last = ""
@@ -68,7 +81,8 @@ def cloudflare(prompt, out: Path, seed, account, token):
             last = _cf_err(r)
             continue
         if r.status_code == 429:
-            raise RuntimeError("Cloudflare: Tageskontingent erreicht oder zu viele Anfragen – morgen geht es weiter")
+            _cf_exhausted(True)
+            raise Unavailable("Cloudflare: Tageskontingent erreicht – ab morgen geht es weiter")
         r.raise_for_status()
         CF_VARIANT["i"] = i
         res = r.json().get("result") or {}
