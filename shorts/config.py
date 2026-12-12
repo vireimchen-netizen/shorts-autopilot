@@ -71,8 +71,53 @@ def load(path="config.yaml"):
     return cfg
 
 
+# ---------------------------------------------------------------- Profile pro Thema
+# Diese Werte gelten immer für alle Themen (Zugänge, KI-Modell, Trend-Check). Alles andere unter „animated“
+# (Stimmen, Moderatoren, Layout, Länge, Tempo, Senderkennung …) kann ein Thema mit eigenem Profil überschreiben.
+GLOBAL_ANIM = {"pexels_key", "pixabay_key", "cf_account", "cf_token", "pollinations_token", "model",
+               "trend_check", "min_heat", "yt_trend_checks"}
+
+
+def has_profile(t):
+    return bool(t and t.get("profile") and isinstance(t.get("animated"), dict))
+
+
+def for_topic(cfg, t):
+    """Konfiguration, wie sie für dieses Thema gilt: Standard-Werte + eigenes Profil (inkl. eigenem Studio-Ordner)."""
+    if not t or cfg.get("_topic") == t.get("name"):
+        return cfg
+    base = cfg.get("_global_animated") or cfg.get("animated") or {}
+    out = dict(cfg)
+    out["animated"] = _merge(base, {k: v for k, v in (t.get("animated") or {}).items() if k not in GLOBAL_ANIM}) \
+        if has_profile(t) else copy.deepcopy(base)
+    out.pop("_global_animated", None)
+    out.pop("_scope", None)
+    out["_topic"] = t.get("name")
+    return out
+
+
+def scope(cfg, name):
+    """Für die Bearbeitung in der App: cfg["animated"] zeigt (und ändert) das Profil dieses Themas.
+    save() schreibt die Werte dann ins Thema zurück, Zugänge/Modell weiter in die Standard-Werte."""
+    t = topic(cfg, name)
+    if has_profile(t) and not cfg.get("_scope"):
+        cfg["_global_animated"] = cfg["animated"]
+        cfg["animated"] = _merge(cfg["animated"], {k: v for k, v in t["animated"].items() if k not in GLOBAL_ANIM})
+        cfg["_scope"] = name
+    return cfg
+
+
 def save(cfg):
-    data = {k: v for k, v in cfg.items() if not k.startswith("_")}
+    data = {k: copy.deepcopy(v) for k, v in cfg.items() if not k.startswith("_")}
+    if cfg.get("_scope"):
+        g = copy.deepcopy(cfg["_global_animated"])
+        t = topic(data, cfg["_scope"])
+        for k, v in data["animated"].items():
+            if k in GLOBAL_ANIM or not t:
+                g[k] = v
+            else:
+                t["animated"][k] = v
+        data["animated"] = g
     data["work_dir"] = str(data["work_dir"])
     Path(cfg["_path"]).write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False))
 

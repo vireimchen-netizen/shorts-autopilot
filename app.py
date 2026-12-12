@@ -113,7 +113,26 @@ FLOWS = {}
 
 
 def cfg():
-    return C.load(CFG_PATH)
+    """Konfiguration; in der App (Reiter Avatar/Einstellungen) ggf. auf das Profil des gewählten Themas zugeschnitten."""
+    c = C.load(CFG_PATH)
+    sc = edit_scope()
+    if sc:
+        C.scope(c, sc)
+    return c
+
+
+def edit_scope():
+    """Thema, dessen Profil gerade bearbeitet wird (Cookie „ascope“), sonst None = Standard."""
+    from flask import has_request_context
+    if JOB_SCOPE.get(threading.get_ident()):
+        return JOB_SCOPE[threading.get_ident()]
+    if not has_request_context():
+        return None
+    v = request.args.get("scope")
+    return (v if v is not None else request.cookies.get("ascope")) or None
+
+
+JOB_SCOPE = {}  # Thread → Profil, damit z. B. „4 Studio-Vorschläge“ im Profil des Themas landen
 
 
 def db(c):
@@ -175,8 +194,11 @@ def cancel_job():
 def start_job(name, fn):
     if not LOCK.acquire(blocking=False):
         return False
+    scope_ = edit_scope()
 
     def run():
+        if scope_:
+            JOB_SCOPE[threading.get_ident()] = scope_
         JOB.update(name=name, log=CancellableLog(), started=time.time(), cancel=False,
                    thread=threading.get_ident())
         try:
@@ -200,6 +222,7 @@ def start_job(name, fn):
             except Exception:  # noqa: BLE001
                 pass
         finally:
+            JOB_SCOPE.pop(threading.get_ident(), None)
             JOB["name"] = None
             JOB["cancel"] = False
             JOB["thread"] = None
@@ -382,6 +405,54 @@ def inputs_language():
 SRC_REPORT = {}
 
 
+@app.post("/profile/<path:name>/create")
+def profile_create(name):
+    """Eigenes Profil für ein Thema: Kopie der Standard-Einstellungen, eigener Studio-Ordner (Kopie oder leer)."""
+    import shutil
+    from shorts import studio
+    c = C.load(CFG_PATH)  # ohne Zuschnitt: Ausgangspunkt sind die Standard-Werte
+    t = C.topic(c, name)
+    if not t:
+        abort(404)
+    if C.has_profile(t):
+        return go(request.form.get("tab") or "avatar", msg="Dieses Thema hat schon ein eigenes Profil.")
+    sd = "studio_" + (re.sub(r"[^a-z0-9]+", "", name.lower())[:20] or "thema")
+    n = 2
+    while (C.work_dir(c) / sd).exists():
+        sd = re.sub(r"_\d+$", "", sd) + f"_{n}"
+        n += 1
+    a = {k: v for k, v in c["animated"].items() if k not in C.GLOBAL_ANIM}
+    a["studio_dir"] = sd
+    src, dst = studio.sdir(c), C.work_dir(c) / sd
+    if request.form.get("start") == "new":
+        dst.mkdir(parents=True, exist_ok=True)
+        a.update(avatar_locked=False, avatar_look="", tag="")
+        msg = f"✓ „{name}“ hat jetzt ein eigenes Profil – jetzt einen Moderator erstellen."
+    else:
+        shutil.copytree(src, dst, ignore=shutil.ignore_patterns("preview*", "*_candidates"), dirs_exist_ok=True)
+        msg = f"✓ „{name}“ hat jetzt ein eigenes Profil (Kopie der Standard-Einstellungen mit Moderator & Studio)."
+    t["profile"], t["animated"] = True, a
+    C.save(c)
+    resp = go(request.form.get("tab") or "avatar", msg=msg)
+    resp.set_cookie("ascope", name, max_age=3600 * 24 * 365)
+    return resp
+
+
+@app.post("/profile/<path:name>/delete")
+def profile_delete(name):
+    c = C.load(CFG_PATH)
+    t = C.topic(c, name)
+    if not t:
+        abort(404)
+    t["profile"] = False
+    t.pop("animated", None)
+    C.save(c)
+    resp = go(request.form.get("tab") or "avatar",
+              msg=f"„{name}“ nutzt wieder die Standard-Einstellungen (der Studio-Ordner bleibt auf dem Server liegen).")
+    resp.set_cookie("ascope", "", max_age=3600 * 24 * 365)
+    return resp
+
+
 @app.post("/benchmark/<path:name>/run")
 def benchmark_run(name):
     from shorts import benchmark
@@ -496,7 +567,7 @@ def topics_add():
         if q.strip():
             C.topic(c, name)["inputs"]["search_queries"].append(q.strip())
     C.save(c)
-    return go("topics", name, msg=f"Thema „{name}“ angelegt – jetzt Quellen und ein Konto hinzufügen.")
+    return go("topics", name, msg=f"Thema „{name}“ angelegt – jetzt Quellen und ein Konto hinzufügen; eigener Moderator & Aussehen: Reiter „Avatar“ → {name}.")
 
 
 @app.post("/topics/<name>/<action>")
@@ -815,7 +886,7 @@ def animated_settings():
 def music_upload():
     from shorts import animated
     c = cfg()
-    d = animated.music_dir(c)
+    d = animated.music_dir(c, write=True)
     d.mkdir(parents=True, exist_ok=True)
     n = 0
     for file in request.files.getlist("files"):
@@ -1525,7 +1596,10 @@ def index():
         PAGE, c=c, tab=tab, providers=providers.PROVIDERS,
         sample=_mtime(__import__("shorts.studio", fromlist=["sdir"]).sdir(c) / "voice_sample.wav") if tab == "avatar" else 0, av=_avatar_info(c) if tab == "avatar" else None, studio=_studio_info(c) if tab == "avatar" else None,
         clipmode=any(t.get("mode") != "animated" for t in c["topics"]),
-        rt=pipeline.routine(c), rt_now=pipeline.local_now(c)[0], suggested_feeds=__import__("shorts.news", fromlist=["SUGGESTED"]).SUGGESTED,
+        rt=pipeline.routine(c), rt_now=pipeline.local_now(c)[0],
+        scope_t=edit_scope() if C.topic(c, edit_scope() or "") else None,
+        scope_has=C.has_profile(C.topic(c, edit_scope() or "")),
+        profiles=[t["name"] for t in c["topics"] if C.has_profile(t)], suggested_feeds=__import__("shorts.news", fromlist=["SUGGESTED"]).SUGGESTED,
         music=sorted(p.name for p in __import__("shorts.animated", fromlist=["music_dir"]).music_dir(c).glob("*") if p.is_file()) if tab == "settings" and __import__("shorts.animated", fromlist=["music_dir"]).music_dir(c).exists() else [], voices=__import__("shorts.animated", fromlist=["VOICES"]).VOICES, msg=request.args.get("msg"), tn=tn, topic=C.topic(c, tn),
         groups=groups, counts=counts, src_report=SRC_REPORT if tab == "inputs" else None, scripts=_scripts_view(d, tn) if tab == "scripts" else None,
         bench=_bench_view(c, tn) if tab == "stats" else None, report=learn.report(d, None if tn in (None, "*") else tn),
@@ -1537,6 +1611,8 @@ def index():
         orphans=[o for o in c["outputs"] if not o.get("topic")]))
     if request.args.get("t"):
         resp.set_cookie("topic", request.args["t"], max_age=3600 * 24 * 365)
+    if request.args.get("scope") is not None:
+        resp.set_cookie("ascope", request.args["scope"], max_age=3600 * 24 * 365)
     return resp
 
 
@@ -1610,6 +1686,22 @@ a.dl.mini{padding:4px 10px;font-size:13px}
 {% for t in c.topics %}<a href="/?tab={{tab}}&t={{t.name|urlencode}}" class="{{'on' if tn==t.name}}">{{t.name}}{% if tab=='clips' and t.open %} <span class="badge">{{t.open}}</span>{% endif %}</a>{% endfor %}
 <a href="/?tab=topics" title="Thema hinzufügen">＋</a></div>{% endif %}
 
+{% macro scopebar(tabname) %}<div class="tbar" style="margin:0 0 12px"><span class="mut">Einstellungen für:</span>
+<a href="/?tab={{tabname}}&scope=" class="{{'on' if not scope_t}}">⭐ Standard</a>
+{% for t in c.topics %}<a href="/?tab={{tabname}}&scope={{t.name|urlencode}}" class="{{'on' if scope_t==t.name}}">{{t.name}}{% if t.name in profiles %} 🎛{% endif %}</a>{% endfor %}</div>
+{% if scope_t and not scope_has %}<div class="card"><h2>„{{scope_t}}“ nutzt die Standard-Einstellungen</h2>
+<p class="mut">Für ein weiteres Thema (z. B. ein anderer Kanal) kannst du eigene Einstellungen anlegen: eigener Moderator und Studio, eigene Stimmen,
+Senderkennung, Layout, Länge, Tempo und Musik. Zugänge, KI-Modell, Tagesablauf und Posten bleiben gemeinsam.
+Quellen, Kanalziele und Sprache stellst du wie bisher im Reiter <a href="/?tab=inputs&t={{scope_t|urlencode}}">Quellen</a> ein.</p>
+<div class="btns"><form method="post" action="/profile/{{scope_t|urlencode}}/create"><input type="hidden" name="tab" value="{{tabname}}"><input type="hidden" name="start" value="copy">
+<button>🎛 Eigenes Profil anlegen (Kopie des Standards)</button></form>
+<form method="post" action="/profile/{{scope_t|urlencode}}/create"><input type="hidden" name="tab" value="{{tabname}}"><input type="hidden" name="start" value="new">
+<button class="sec">🎛 Eigenes Profil, neuer Moderator</button></form></div></div>
+{% elif scope_t %}<div class="msg" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+<span>🎛 Du bearbeitest das eigene Profil von <b>„{{scope_t}}“</b>. Änderungen gelten nur für dieses Thema.</span>
+<form method="post" action="/profile/{{scope_t|urlencode}}/delete" onsubmit="return confirm('Eigenes Profil von {{scope_t}} löschen? Das Thema nutzt dann wieder die Standard-Einstellungen.')">
+<input type="hidden" name="tab" value="{{tabname}}"><button class="mini sec">Profil löschen</button></form></div>
+{% elif profiles %}<p class="mut" style="margin:-4px 0 12px">⭐ Standard gilt für alle Themen ohne eigenes Profil (🎛).</p>{% endif %}{% endmacro %}
 {% if tab=='start' %}
 <div class="stats"><div><a href="/?tab=topics" style="color:inherit;text-decoration:none"><span class="mut">Themen</span><b>{{c.topics|length}}</b></a></div>
 <div><span class="mut">Konten aktiv</span><b>{{c.outputs|selectattr('enabled')|list|length}}</b></div>
@@ -1647,7 +1739,7 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 <input type="text" name="queries" placeholder="Suchbegriffe, durch Komma getrennt (optional)"><button>Thema anlegen</button></form></div>
 {% if orphans %}<div class="msg">⚠ Konten ohne Thema (pausiert): {{orphans|map(attribute='name')|join(', ')}} – unter „Konten“ → Bearbeiten einem Thema zuordnen.</div>{% endif %}
 <div class="topics">{% for t in c.topics %}<div class="card">
-<div style="display:flex;justify-content:space-between;align-items:center"><h2>{{t.name}}{% if clipmode %} <span class="pill">{{'🎨 animiert' if t.mode=='animated' else '✂ Clips'}}</span>{% endif %}</h2>
+<div style="display:flex;justify-content:space-between;align-items:center"><h2>{{t.name}}{% if clipmode %} <span class="pill">{{'🎨 animiert' if t.mode=='animated' else '✂ Clips'}}</span>{% endif %}{% if t.name in profiles %} <span class="pill">🎛 eigenes Profil</span>{% endif %}</h2>
 <form method="post" action="/topics/{{t.name|urlencode}}/run"><button class="mini" {{'disabled' if job}} title="Nur dieses Thema verarbeiten">▶ Shorts erstellen</button></form></div>
 <div class="kv"><div><span class="mut">Quellen</span><b>{{t.n_inputs}}</b></div><div><span class="mut">Shorts</span><b>{{t.clips}}</b></div>
 <div><span class="mut">Offen</span><b>{{t.open}}</b></div><div><span class="mut">Views</span><b>{{"{:,}".format(t.views).replace(",",".")}}</b></div></div>
@@ -1658,7 +1750,8 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 <a href="/?tab=scripts&t={{t.name|urlencode}}"><button class="mini sec">Skripte</button></a>
 <a href="/?tab=outputs&t={{t.name|urlencode}}"><button class="mini sec">Konten</button></a>
 <a href="/?tab=clips&t={{t.name|urlencode}}"><button class="mini sec">Vorschläge{% if t.open %} ({{t.open}}){% endif %}</button></a>
-<a href="/?tab=stats&t={{t.name|urlencode}}"><button class="mini sec">Auswertung</button></a></div>
+<a href="/?tab=stats&t={{t.name|urlencode}}"><button class="mini sec">Auswertung</button></a>
+<a href="/?tab=avatar&scope={{t.name|urlencode}}"><button class="mini sec">🎛 Moderator & Aussehen</button></a></div>
 <details style="margin-top:10px"><summary>{{'Art · ' if clipmode}}Umbenennen · Löschen</summary>
 {% if clipmode %}<form class="row" method="post" action="/topics/{{t.name|urlencode}}/mode" style="margin-top:8px"><select name="mode" onchange="this.form.submit()">
 <option value="animated" {{'selected' if t.mode=='animated'}}>🎨 Animierte Shorts (KI, neu erzählt)</option>
@@ -1915,6 +2008,7 @@ Deine Länge jetzt: ca. {{(c.animated.words/2.6)|round|int}} s ({{c.animated.wor
 <div class="card"><h2>Was läuft gut?{% if tn and tn!='*' %} – {{tn}}{% endif %}</h2><p class="mut">Aktualisieren: Start → ③ Statistiken holen (läuft auch automatisch mit dem Zeitplan).</p><pre>{{report}}</pre></div>
 
 {% elif tab=='avatar' %}
+{{ scopebar('avatar') }}{% if not scope_t or scope_has %}
 {% if c.animated.visual_mode in ('ai','stock') %}<div class="msg" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
 <span>⚠️ Der <b>Studio-Look ist aus</b> (Einstellung „Bilder“) – der Moderator erscheint deshalb nicht in den Shorts.</span>
 <form method="post" action="/avatar/studio_on"><button class="mini">🤖 Studio einschalten</button></form></div>{% endif %}
@@ -2008,7 +2102,7 @@ placeholder="z. B. sleek white and gold armor, glowing red visor, small antenna,
 <div class="btns" style="margin-top:4px">{% for sl in [1,2] %}<form method="post" action="/avatar/set/{{g|urlencode}}?slot={{sl}}"><button class="mini" {{'disabled' if av.locked}}>→ {{sl}}</button></form>{% endfor %}
 <a class="dl mini" href="/studio/img/avatar_gallery/{{g|urlencode}}" download>⬇</a>
 <form method="post" action="/avatar/delete/{{g|urlencode}}"><button class="mini sec">🗑</button></form></div></div>{% endfor %}</div>
-{% else %}<p class="mut">Noch leer.</p>{% endif %}</div>
+{% else %}<p class="mut">Noch leer.</p>{% endif %}</div>{% endif %}
 
 {% elif tab=='settings' %}
 <div class="card" id="routine"><h2>⏰ Tagesablauf</h2>
@@ -2033,7 +2127,9 @@ ca. 20–60 Min. pro Short) → <b>📱 Push aufs Handy</b>, sobald sie fertig s
 und gepostet wird zur Hauptzeit (17 Uhr Deutschland = 11 Uhr US-Ostküste). Für die Push-Nachricht unten bei „📱 Handy“ ntfy einrichten.
 Freigegebene Shorts kannst du jederzeit auch sofort mit „🚀 Jetzt posten“ veröffentlichen.</p></div>
 
-<div class="card" id="animated"><h2>🎬 Shorts</h2>
+<h2 style="margin:6px 0 10px">🎬 Aussehen & Länge der Shorts</h2>
+{{ scopebar('settings') }}{% if not scope_t or scope_has %}
+<div class="card" id="animated"><h2>🎬 Shorts{% if scope_t %} – „{{scope_t}}“{% endif %}</h2>
 <p class="mut">Länge, Tempo und Aussehen deiner Shorts. Moderatoren, Stimmen und Studio stellst du im Reiter <a href="/?tab=avatar">„Avatar“</a> ein.</p>
 <form method="post" action="/animated/settings" class="sgrid"><input type="hidden" name="section" value="animated">
 <label>Wörter pro Short (≈ Länge)<br><input type="number" name="words" value="{{c.animated.words}}" min="60" max="200">
@@ -2069,7 +2165,9 @@ Jede YouTube-Prüfung kostet 100 von 10.000 täglichen Einheiten (≈ 1/16 Uploa
 <p class="mut">Lizenzfreie Musik hochladen, z. B. aus der YouTube Audio Library (YouTube Studio → Audio-Mediathek, am einfachsten Titel ohne
 „Namensnennung erforderlich“). Pro Short wird zufällig ein Stück leise untergelegt.</p>
 <table>{% for m in music %}<tr><td>🎵 {{m}}</td><td align=right><form class="inline" method="post" action="/music/delete/{{m|urlencode}}"><button class="mini sec">Löschen</button></form></td></tr>{% else %}<tr><td class="mut">Noch keine Musik – Shorts laufen ohne.</td></tr>{% endfor %}</table>
-<form class="row" method="post" action="/music/upload" enctype="multipart/form-data" style="margin-top:8px"><input type="file" name="files" accept="audio/*" multiple><button class="sec">Musik hochladen</button></form></div>
+<form class="row" method="post" action="/music/upload" enctype="multipart/form-data" style="margin-top:8px"><input type="file" name="files" accept="audio/*" multiple><button class="sec">Musik hochladen</button></form>
+{% if scope_t %}<p class="mut" style="margin-top:6px">Lädst du hier Musik hoch, nutzt „{{scope_t}}“ nur noch seine eigene Musik; sonst die gemeinsame.</p>{% endif %}</div>{% endif %}
+<h2 style="margin:18px 0 10px">⚙️ Weitere Einstellungen (für alle Themen)</h2>
 
 <div class="card" id="post"><h2>📤 Posten & Zeitplan</h2>
 <form method="post" action="/settings" class="sgrid"><input type="hidden" name="section" value="post">

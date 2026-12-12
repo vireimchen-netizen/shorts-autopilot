@@ -786,7 +786,15 @@ def stock_clip(cfg, query, used, credits):
     return None
 
 
-def music_dir(cfg):
+def music_dir(cfg, write=False):
+    """Musik des Themen-Profils (falls dort welche liegt), sonst die gemeinsame. write=True: Ordner zum Hochladen."""
+    sd = (cfg.get("animated") or {}).get("studio_dir")
+    if sd and write:
+        return C.work_dir(cfg) / re.sub(r"[^\w-]", "", str(sd)) / "music"
+    if sd:
+        own = C.work_dir(cfg) / re.sub(r"[^\w-]", "", str(sd)) / "music"
+        if own.exists() and any(own.iterdir()):
+            return own
     return C.work_dir(cfg) / "music"
 
 
@@ -1046,6 +1054,7 @@ def normalize_script(j, fallback_title="", duo=False):
 
 def produce_scripts(cfg, db, t, idea, scripts, review=None, facts=None):
     """Fertige Skripte (z. B. von Claude geschrieben und geprüft) direkt produzieren: {"en": {...}, "de": {...}}."""
+    cfg = C.for_topic(cfg, t)
     host, duo, _ = hosts(cfg, db, t)
     langs = [lg for lg in ("en", "de") if lg in scripts]
     norm = {lg: normalize_script(scripts[lg], idea["title"], duo) for lg in langs}  # erst alles prüfen
@@ -1243,6 +1252,7 @@ def hosts(cfg, db, t):
 def script_story(cfg, db, t, idea, examples=()):
     """Story recherchieren, Skript schreiben, prüfen und übersetzen – OHNE Produktion.
     Rückgabe: {"scripts": {lang: sc}, "review": {...}|None, "facts": [...]}. ScriptRejected bei zu schwachem Skript."""
+    cfg = C.for_topic(cfg, t)
     if idea.get("kind") == "news":
         print(f"📰 News: „{idea['title'][:80]}“ ({idea['channel']})")
     else:
@@ -1595,6 +1605,9 @@ def produce_pool(cfg, db, t, push_err=None, take_pool=False):
 
 def run_topic(cfg, db, t, push_err=None, phase="all", take_pool=False):
     from . import news
+    cfg = C.for_topic(cfg, t)  # eigenes Profil des Themas (Moderator, Stimmen, Layout …)
+    if C.has_profile(t):
+        print(f"🎛 Eigenes Profil für „{t['name']}“")
     s = settings(cfg)
     inp = t["inputs"]
     if not inp["search_queries"] and not inp["channels"] and not inp.get("feeds"):

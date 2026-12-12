@@ -46,7 +46,9 @@ KNOWN = {"openai": "OpenAI", "chatgpt": "ChatGPT", "gpt-5": "ChatGPT", "gpt-4": 
 
 
 def sdir(cfg):
-    d = C.work_dir(cfg) / "studio"
+    """Studio-Ordner (Moderatoren, Studio-Bilder, Gestik-Clips) – bei Themen mit eigenem Profil ein eigener Ordner."""
+    sub = re.sub(r"[^\w-]", "", str((cfg.get("animated") or {}).get("studio_dir") or "")) or "studio"
+    d = C.work_dir(cfg) / sub
     d.mkdir(parents=True, exist_ok=True)
     return d
 

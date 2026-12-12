@@ -1,5 +1,15 @@
 # Neuerungen
 
+## 2.26.0 – Eigene Profile pro Thema
+- 🎛 Jedes Thema kann ein eigenes Profil bekommen (Reiter „Avatar“ oder Einstellungen → „Einstellungen für: …“):
+  eigener Moderator & Studio (eigener Ordner), eigene Stimmen und Namen, Senderkennung, Layout, Länge, Tempo,
+  Eyecatcher, Musik. Start als Kopie des Standards oder leer mit neuem Moderator.
+- Gemeinsam für alle Themen bleiben: Zugänge (Cloudflare, Pixabay …), KI-Modell, Trend-Check, Tagesablauf, Posten.
+  Quellen, Kanalziele, Sprache und Vorbild-Analyse waren schon pro Thema.
+- Themen ohne Profil nutzen „⭐ Standard“. Profil löschen = zurück zum Standard (der Studio-Ordner bleibt erhalten).
+- Themen-Karten zeigen „🎛 eigenes Profil“ und haben einen Knopf „Moderator & Aussehen“.
+- Claude sieht im Status, welches Thema ein eigenes Profil hat und wie es eingestellt ist.
+
 ## 2.25.0 – Tagesablauf
 - ⏰ Neuer Tagesablauf (Einstellungen, ganz oben), in deutscher Zeit:
   ① Themen suchen & Skripte schreiben (Skript-Liste füllen, Statistiken, wöchentliche Vorbild-Analyse) →

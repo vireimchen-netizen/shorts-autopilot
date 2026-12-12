@@ -86,7 +86,11 @@ def run(cfg, db, a):
                           "goals": t.get("goals", ""), "review_min": t.get("review_min", 6),
                           "style": t["inputs"].get("style", ""),
                           "feeds": len(t["inputs"].get("feeds", [])),
-                          "search_queries": t["inputs"].get("search_queries", [])} for t in cfg["topics"]],
+                          "search_queries": t["inputs"].get("search_queries", []),
+                          "own_profile": C.has_profile(t),
+                          "look": {k: C.for_topic(cfg, t)["animated"].get(k) for k in
+                                   ("words", "layout", "host_mode", "host1_name", "voice", "voice_de", "tag")}}
+                         for t in cfg["topics"]],
               "outputs": [{"name": o["name"], "type": o["type"], "topic": o.get("topic"),
                            "language": o.get("language") or "all", "enabled": o.get("enabled", True),
                            "connected": o["type"] != "youtube" or up.token_path(C.work_dir(cfg), o["name"]).exists(),
