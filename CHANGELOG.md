@@ -1,5 +1,10 @@
 # Neuerungen
 
+## 2.19.0
+- Optional: Claude kann über den Skill **short-skripten** selbst ein Skript (EN + DE) schreiben, bewerten und von der
+  App produzieren lassen (`agent ideas`, `agent produce --file … [--check]`). Der automatische Betrieb (App schreibt
+  und prüft selbst) bleibt unverändert.
+
 ## 2.18.0
 - 🤖 Claude-Code-Skills zur Kanal-Verwaltung (`.claude/skills/`): **kanal-status**, **shorts-pruefen** (Skripte
   redaktionell prüfen, Titel verbessern, freigeben/ablehnen nach OK), **kanal-analyse** (Statistik auswerten,

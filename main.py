@@ -36,6 +36,8 @@ def agent_main(argv):
     ap.add_argument("--remove")
     ap.add_argument("--label")
     ap.add_argument("--language")
+    ap.add_argument("--file")
+    ap.add_argument("--check", action="store_true")
     ap.add_argument("--config", default="config.yaml")
     a = ap.parse_args(argv)
     cfg = C.load(a.config)

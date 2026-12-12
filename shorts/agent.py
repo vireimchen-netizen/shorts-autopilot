@@ -13,7 +13,10 @@
   python main.py agent queries --topic T [--add "…" | --remove "…"]
   python main.py agent language --topic T --set both|en|de
   python main.py agent output NAME --language en|de|all
-  python main.py agent run [--topic T]        # neue Shorts erzeugen (dauert, landen als Vorschlag)
+  python main.py agent ideas --topic T [--limit N]   # aktuelle Story-Ideen mit Trend-Wert (für Claude)
+  python main.py agent produce --topic T --file SKRIPT.json [--check]
+                                              # von Claude geschriebenes Skript (EN/DE) als Short produzieren
+  python main.py agent run [--topic T]        # App schreibt + produziert selbst (lokales Modell)
   python main.py agent post ID --to KANAL     # SOFORT öffentlich hochladen – nur nach ausdrücklichem OK
 """
 import json
@@ -210,6 +213,82 @@ def run(cfg, db, a):
             o["language"] = "" if a.language == "all" else a.language
             C.save(cfg)
         _out({"name": o["name"], "language": o.get("language") or "all"})
+    elif cmd == "ideas":
+        from . import animated
+        t = _topic(cfg, a.topic)
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):  # Fortschrittsausgaben nicht ins JSON mischen
+            ideas = animated.collect_ideas(cfg, db, t)
+        recent = animated.recent_titles(db, t)
+        keep = ideas[:max(a.limit, 1)]
+        cache = C.work_dir(cfg) / "agent" / "ideas.json"
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        old = {}
+        try:
+            old = json.loads(cache.read_text())
+        except (OSError, ValueError):
+            pass
+        old.update({i["id"]: i for i in keep})
+        cache.write_text(json.dumps(old, ensure_ascii=False, default=str)[:5_000_000])
+        _out({"topic": t["name"], "language": t.get("language") or "both", "goals": t.get("goals", ""),
+              "ideas": [{"idea_id": i["id"], "title": i["title"], "source": i.get("channel"), "url": i.get("url"),
+                         "summary": (i.get("description") or "")[:600], "kind": i.get("kind", "video"),
+                         "views": i.get("views"), "trend_heat": i.get("heat"), "trend_why": i.get("heat_why"),
+                         "already_done": next((r for r in recent if animated.same_story(i["title"], r)), None)}
+                        for i in keep],
+              "log": buf.getvalue()[-1500:]})
+    elif cmd == "produce":
+        import hashlib
+        from . import animated
+        t = _topic(cfg, a.topic)
+        if not a.file:
+            raise SystemExit("--file SKRIPT.json angeben")
+        spec = json.loads(Path(a.file).read_text())
+        idea = spec.get("idea")
+        if not idea and spec.get("idea_id"):
+            try:
+                idea = json.loads((C.work_dir(cfg) / "agent" / "ideas.json").read_text()).get(spec["idea_id"])
+            except (OSError, ValueError):
+                idea = None
+            if not idea:
+                raise SystemExit(json.dumps({"error": f"idea_id {spec['idea_id']} unbekannt – erst `agent ideas` "
+                                             "ausführen oder \"idea\" mit title/url/summary angeben"}))
+        if not idea or not idea.get("title"):
+            raise SystemExit(json.dumps({"error": "idea (title, url, summary) oder idea_id fehlt"}))
+        idea = {"id": idea.get("id") or "claude_" + hashlib.sha1((idea.get("url") or idea["title"]).encode()).hexdigest()[:12],
+                "title": idea["title"], "channel": idea.get("channel") or idea.get("source") or "Claude-Recherche",
+                "description": idea.get("description") or idea.get("summary") or "", "url": idea.get("url") or "",
+                "views": int(idea.get("views") or 0), "kind": idea.get("kind") or "news",
+                **{k: idea[k] for k in ("heat", "heat_why") if k in idea}}
+        scripts = {lg: spec[lg] for lg in ("en", "de") if isinstance(spec.get(lg), dict)}
+        if not scripts:
+            raise SystemExit(json.dumps({"error": "mindestens \"en\" oder \"de\" Skript angeben"}))
+        rv = spec.get("review")
+        if isinstance(rv, dict):
+            try:
+                rv = {k: float(rv[k]) for k in ("hook", "virality", "sense", "goal_fit")} | {
+                    "total": float(rv.get("total") or round(0.25 * float(rv["hook"]) + 0.3 * float(rv["virality"])
+                                                            + 0.3 * float(rv["sense"]) + 0.15 * float(rv["goal_fit"]), 1)),
+                    "verdict": str(rv.get("verdict", ""))[:200], "by": "claude"}
+            except (KeyError, TypeError, ValueError):
+                raise SystemExit(json.dumps({"error": "review braucht hook, virality, sense, goal_fit (1-10)"}))
+        else:
+            rv = None
+        _, duo, _ = animated.hosts(cfg, db, t)
+        try:
+            norm = {lg: animated.normalize_script(sc, idea["title"], duo) for lg, sc in scripts.items()}
+        except ValueError as ex:
+            raise SystemExit(json.dumps({"error": str(ex)}, ensure_ascii=False))
+        if a.check:
+            _out({"ok": True, "idea": idea, "duo": duo, "review": rv,
+                  "scripts": {lg: {"title": n["title"], "words": len(n["script"].split()), "scenes": len(n["scenes"]),
+                                   "est_seconds": round(len(n["script"].split()) / 2.6)} for lg, n in norm.items()}})
+            return
+        n = animated.produce_scripts(cfg, db, t, idea, scripts, rv)
+        ids = [r["id"] for r in db.q("SELECT id FROM clips WHERE source_id=? ORDER BY id DESC LIMIT ?", (idea["id"], n))]
+        _out({"ok": True, "made": n, "clip_ids": ids, "status": "suggested – zur Freigabe in der App / Skill shorts-pruefen"})
     elif cmd == "run":
         from . import pipeline
         pipeline.run_inputs(cfg, db, a.topic)

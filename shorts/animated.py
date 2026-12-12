@@ -1022,6 +1022,44 @@ def presenter_segments(cfg, sc, words, dur, credits, used, scenes=None, speaker=
     return segs
 
 
+def normalize_script(j, fallback_title="", duo=False):
+    """Skript-JSON (z. B. von Claude) prüfen und in das interne Format bringen."""
+    script = re.sub(r"[#*_]+", "", str(j.get("script") or "")).strip()
+    scenes = []
+    for sc_ in j.get("scenes") or []:
+        if isinstance(sc_, dict) and str(sc_.get("line", "")).strip() and str(sc_.get("image", "")).strip():
+            sp = sc_.get("speaker")
+            scenes.append({"line": re.sub(r"\s+", " ", str(sc_["line"])).strip(), "image": str(sc_["image"]).strip()[:600],
+                           "speaker": 2 if duo and str(sp).strip() in ("2", "B", "b") else 1})
+    if not script and scenes:
+        script = " ".join(x["line"] for x in scenes)
+    if len(script.split()) < 25:
+        raise ValueError("script fehlt oder ist zu kurz (mind. 25 Wörter)")
+    if len(scenes) < 3:
+        raise ValueError("mindestens 3 scenes mit line und image nötig")
+    vis = [str(v) for v in (j.get("visuals") or []) if str(v).strip()][:8] or [scenes[0]["image"][:60]]
+    tags = [re.sub(r"\s+", "", h if str(h).startswith("#") else "#" + str(h)) for h in (j.get("hashtags") or ["#shorts"])][:6]
+    return {"title": str(j.get("title") or fallback_title)[:95], "hook": str(j.get("hook") or "")[:60],
+            "script": script, "visuals": vis, "hashtags": tags, "scenes": scenes[:12],
+            "entities": [str(e) for e in (j.get("entities") or []) if str(e).strip()][:6]}
+
+
+def produce_scripts(cfg, db, t, idea, scripts, review=None):
+    """Fertige Skripte (z. B. von Claude geschrieben und geprüft) direkt produzieren: {"en": {...}, "de": {...}}."""
+    host, duo, _ = hosts(cfg, db, t)
+    langs = [lg for lg in ("en", "de") if lg in scripts]
+    norm = {lg: normalize_script(scripts[lg], idea["title"], duo) for lg in langs}  # erst alles prüfen
+    seed0 = int(hashlib.sha1(idea["id"].encode()).hexdigest()[:8], 16) % 10 ** 6
+    facts = [{"title": idea.get("channel", ""), "text": idea.get("description", ""), "lang": "news",
+              "url": idea.get("url", "")}] if idea.get("kind") == "news" else []
+    made = 0
+    for lg in langs:
+        print(f"🎬 Produziere {lg.upper()}: „{norm[lg]['title']}“ ({len(norm[lg]['script'].split())} Wörter)")
+        made += _produce(cfg, db, t, idea, facts, norm[lg], lg, host, duo, seed0, review,
+                         suffix=f"_{lg}" if len(langs) > 1 else "")
+    return made
+
+
 class ScriptRejected(RuntimeError):
     """Die Prüfinstanz hat das Skript (auch nach Überarbeitung) abgelehnt – nächste Idee nehmen."""
 
@@ -1158,6 +1196,19 @@ def translate_script(cfg, sc):
     return None
 
 
+def hosts(cfg, db, t):
+    """(Moderator-Nr., Duo?, Namen) für den nächsten Short."""
+    st_ = settings(cfg)
+    from . import studio as _st
+    youtuber = st_["visual_mode"] == "studio" and st_["layout"] in ("youtuber", "pip")
+    has2 = _st.source_path(cfg, 2).exists()
+    duo = youtuber and st_["host_mode"] == "duo" and has2 and _st.source_path(cfg, 1).exists()
+    host = 1
+    if st_["host_mode"] == "alternate" and has2:  # abwechselnd pro Short
+        host = 1 + db.q("SELECT COUNT(DISTINCT source_id) n FROM clips WHERE topic=?", (t["name"],))[0]["n"] % 2
+    return host, duo, ((st_["host1_name"], st_["host2_name"]) if duo else None)
+
+
 def make_short(cfg, db, t, idea, examples=()):
     """Ein Top-Thema → je ein Short pro Sprache (Standard: Englisch + Deutsch). Gibt die Zahl der Shorts zurück."""
     if idea.get("kind") == "news":
@@ -1173,15 +1224,7 @@ def make_short(cfg, db, t, idea, examples=()):
         print(f"  (Wikipedia nicht erreichbar: {str(ex)[:80]})")
     if idea.get("kind") == "news" and idea.get("description"):
         facts.insert(0, {"title": idea["channel"], "text": idea["description"], "lang": "news", "url": idea["url"]})
-    st_ = settings(cfg)
-    from . import studio as _st
-    youtuber = st_["visual_mode"] == "studio" and st_["layout"] in ("youtuber", "pip")
-    has2 = _st.source_path(cfg, 2).exists()
-    duo = youtuber and st_["host_mode"] == "duo" and has2 and _st.source_path(cfg, 1).exists()
-    host = 1
-    if st_["host_mode"] == "alternate" and has2:  # abwechselnd pro Short
-        host = 1 + db.q("SELECT COUNT(DISTINCT source_id) n FROM clips WHERE topic=?", (t["name"],))[0]["n"] % 2
-    duo_names = (st_["host1_name"], st_["host2_name"]) if duo else None
+    host, duo, duo_names = hosts(cfg, db, t)
     langs = topic_langs(t)
     # gleicher Startwert für beide Sprachen → identische Bild-Beschreibungen treffen den Bild-Zwischenspeicher
     seed0 = int(hashlib.sha1(idea["id"].encode()).hexdigest()[:8], 16) % 10 ** 6
@@ -1316,21 +1359,17 @@ def same_story(a, b):
             or (len(common) >= 2 and any(re.search(r"\d", w) for w in common)))
 
 
-def run_topic(cfg, db, t, push_err=None):
+def recent_titles(db, t, days=3):
+    return [r["title"] for r in db.q(
+        "SELECT DISTINCT s.title FROM clips c JOIN sources s ON s.video_id=c.source_id WHERE c.topic=? AND c.created_at>?",
+        (t["name"], time.time() - days * 86400)) if r["title"]]
+
+
+def collect_ideas(cfg, db, t):
+    """Neue Ideen eines Themas sammeln (News-Feeds + YouTube-Ideengeber), nach Trend-Wert sortiert."""
     from . import news
     s = settings(cfg)
     inp = t["inputs"]
-    if not inp["search_queries"] and not inp["channels"] and not inp.get("feeds"):
-        print("  Keine Ideengeber eingetragen (News-Feeds, Suchbegriffe oder Kanäle).")
-        return 0
-    try:
-        examples = load_examples(cfg, t)
-    except Exception as ex:  # noqa: BLE001
-        examples = []
-        print(f"  (Vorbilder konnten nicht geladen werden: {str(ex)[:100]})")
-    if examples or t["inputs"].get("style", "").strip():
-        print(f"⭐ Vorbilder: {len(examples)}" + (" + Stil-Beschreibung" if t["inputs"].get("style", "").strip() else "")
-              + f" → Ziel ca. {target_words(cfg, examples)} Wörter")
     ideas = []
     if inp.get("feeds"):
         print(f"📰 Lese {len(inp['feeds'])} News-Feed(s) …")
@@ -1350,7 +1389,7 @@ def run_topic(cfg, db, t, push_err=None):
         ideas = merged
     if not ideas:
         print("  Keine neuen Ideen gefunden.")
-        return 0
+        return []
     if s["trend_check"]:
         from . import trends
         print(f"🔥 Trend-Check für {len(ideas)} Ideen (YouTube, Hacker News, News-Quellen, Wikipedia) …")
@@ -1367,12 +1406,31 @@ def run_topic(cfg, db, t, push_err=None):
         ideas = hot
         if not ideas:
             print("  Gerade kein Thema heiß genug – nächster Versuch beim nächsten Lauf.")
-            return 0
+            return []
+    return ideas
+
+
+def run_topic(cfg, db, t, push_err=None):
+    from . import news
+    s = settings(cfg)
+    inp = t["inputs"]
+    if not inp["search_queries"] and not inp["channels"] and not inp.get("feeds"):
+        print("  Keine Ideengeber eingetragen (News-Feeds, Suchbegriffe oder Kanäle).")
+        return 0
+    try:
+        examples = load_examples(cfg, t)
+    except Exception as ex:  # noqa: BLE001
+        examples = []
+        print(f"  (Vorbilder konnten nicht geladen werden: {str(ex)[:100]})")
+    if examples or t["inputs"].get("style", "").strip():
+        print(f"⭐ Vorbilder: {len(examples)}" + (" + Stil-Beschreibung" if t["inputs"].get("style", "").strip() else "")
+              + f" → Ziel ca. {target_words(cfg, examples)} Wörter")
+    ideas = collect_ideas(cfg, db, t)
+    if not ideas:
+        return 0
     made, stories = 0, 0
     last_err, same = None, 0
-    recent = [r["title"] for r in db.q(
-        "SELECT DISTINCT s.title FROM clips c JOIN sources s ON s.video_id=c.source_id WHERE c.topic=? AND c.created_at>?",
-        (t["name"], time.time() - 3 * 86400)) if r["title"]]
+    recent = recent_titles(db, t)
     for idea in ideas:
         if stories >= s["per_run"]:  # per_run = Anzahl Top-Themen; jedes Thema ergibt einen Short pro Sprache
             break
