@@ -266,3 +266,67 @@ def make_patch(cfg, img, m, audio: Path, out: Path, spans=None, fps=30, log=prin
     if enc.wait() != 0:
         raise RuntimeError("Lippensynchron-Video fehlgeschlagen: " + err[-300:])
     return out, rect
+
+
+# ---------------------------------------------------------------- ✨ Nachschärfung (GFPGAN 1.4, Apache-2.0)
+# Wav2Lip rechnet den Mund nur in 96×96 Pixeln – im großen Bild wirkt er weich. GFPGAN rekonstruiert das Gesicht
+# in 512×512; wir blenden davon nur Mund und Kinn ein (der Rest des Gesichts bleibt original).
+ENH_MODEL = "gfpgan_1.4.onnx"
+ENH_URL = "https://github.com/facefusion/facefusion-assets/releases/download/models-3.0.0/" + ENH_MODEL
+FFHQ = np.array([[0.37691676, 0.46864664], [0.62285697, 0.46912813], [0.50123859, 0.61331904],
+                 [0.39308822, 0.72541100], [0.61150205, 0.72490465]], np.float32) * 512
+_enh = None
+_enh_mask = None
+
+
+def _enh_session(cfg, log=print):
+    global _enh
+    if _enh is None:
+        import onnxruntime as ort
+        p = C.work_dir(cfg) / "models" / ENH_MODEL
+        if not p.exists() or p.stat().st_size < 300_000_000:
+            import requests
+            p.parent.mkdir(parents=True, exist_ok=True)
+            log("   ⬇ Nachschärf-Modell wird einmalig geladen (~340 MB) …")
+            part = p.with_suffix(".part")
+            with requests.get(ENH_URL, stream=True, timeout=60) as r:
+                r.raise_for_status()
+                with open(part, "wb") as f:
+                    for chunk in r.iter_content(1 << 20):
+                        f.write(chunk)
+            part.replace(p)
+        _enh = ort.InferenceSession(str(p), providers=["CPUExecutionProvider"])
+    return _enh
+
+
+def _mouth_mask():
+    """Weiche Maske für Mund/Kinn im 512er-Gesichtsraster."""
+    global _enh_mask
+    if _enh_mask is None:
+        m = np.zeros((512, 512), np.float32)
+        cv2.ellipse(m, (256, 372), (128, 88), 0, 0, 360, 1.0, -1, cv2.LINE_AA)
+        _enh_mask = cv2.GaussianBlur(m, (0, 0), 22)
+    return _enh_mask
+
+
+def enhance(cfg, frame, lm5, strength=0.85):
+    """Mundbereich im Bild mit GFPGAN nachschärfen. lm5: 5 Gesichtspunkte (Augen, Nase, Mundwinkel) in Pixeln."""
+    M, _ = cv2.estimateAffinePartial2D(np.asarray(lm5, np.float32), FFHQ, method=cv2.LMEDS)
+    if M is None:
+        return frame
+    crop = cv2.warpAffine(frame, M, (512, 512), borderMode=cv2.BORDER_REPLICATE, flags=cv2.INTER_AREA)
+    x = ((crop[:, :, ::-1].astype(np.float32) / 255.0 - 0.5) / 0.5).transpose(2, 0, 1)[None]
+    sess = _enh_session(cfg)
+    y = sess.run(None, {sess.get_inputs()[0].name: x})[0][0]
+    out = ((np.clip(y, -1, 1) + 1) / 2).transpose(1, 2, 0)[:, :, ::-1] * 255
+    h, w = frame.shape[:2]
+    inv = cv2.invertAffineTransform(M)
+    back = cv2.warpAffine(out.astype(np.float32), inv, (w, h), borderMode=cv2.BORDER_REPLICATE)
+    mask = cv2.warpAffine(_mouth_mask() * strength, inv, (w, h))[..., None]
+    ys, xs = np.nonzero(mask[..., 0] > 0.003)
+    if not len(ys):
+        return frame
+    y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+    m = mask[y0:y1, x0:x1]
+    frame[y0:y1, x0:x1] = (frame[y0:y1, x0:x1] * (1 - m) + back[y0:y1, x0:x1] * m).astype(np.uint8)
+    return frame

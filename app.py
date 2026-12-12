@@ -676,6 +676,7 @@ def animated_settings():
     if f.get("layout") in ("youtuber", "pip", "panel"):
         a["layout"] = f["layout"]
         a["mix_video"] = bool(f.get("mix_video"))
+        a["lip_enhance"] = bool(f.get("lip_enhance"))
     if "tag" in f:
         a["tag"] = f.get("tag", "").strip()[:40]
     if "avatar_look" in f:
@@ -1752,6 +1753,7 @@ oder <a href="https://www.pexels.com/api/" target="_blank">Pexels</a> eintragen 
 <option value="pip" {{'selected' if c.animated.layout=='pip'}}>⭕ Moderator klein im Kreis, Bilder bildschirmfüllend</option>
 <option value="panel" {{'selected' if c.animated.layout=='panel'}}>🖥 Studio mit Bildschirm</option></select></label>
 <label><br><input type="checkbox" name="mix_video" value="1" {{'checked' if c.animated.mix_video}}> Kurze Videoausschnitte (Pixabay) zwischen die KI-Bilder mischen</label>
+<label><br><input type="checkbox" name="lip_enhance" value="1" {{'checked' if c.animated.lip_enhance is not defined or c.animated.lip_enhance}}> ✨ Mund nachschärfen, wenn der Moderator groß zu sehen ist (mit Gestik-Clips; ca. 1–1,5 s Rechenzeit pro Bild)</label>
 <label>Cloudflare Account-ID (optional) {% if c.animated.cf_token %}<span class="pill ok">eingerichtet</span>{% endif %}<br><input type="text" name="cf_account" value="{{c.animated.cf_account or ''}}" placeholder="für zuverlässigere KI-Bilder"></label>
 <label>Cloudflare API-Token (optional)<br><input type="password" name="cf_token" placeholder="{{'leer lassen = behalten' if c.animated.cf_token else 'Token mit „Workers AI“-Recht'}}"></label>
 <label>Pollinations-Token (optional) {% if c.animated.pollinations_token %}<span class="pill ok">gespeichert</span>{% endif %}<br><input type="password" name="pollinations_token" placeholder="{{'leer lassen = behalten' if c.animated.pollinations_token else 'von auth.pollinations.ai'}}"></label>

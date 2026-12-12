@@ -865,7 +865,8 @@ def render_presenter(cfg, words, audio: Path, segs, out: Path, hook=None, music=
                 print(f"   🎬 Moderator {sl}: Bewegung + Lippen werden berechnet …" if lips else
                       f"   🎬 Moderator {sl}: Bewegung ohne Lippen …")
                 mp, med = motion.render_base(cfg, sl, audio, spans[sl]["talk"], Path(f"{work}_motion{sl}.mp4"),
-                                             fps=FPS, lips=lips)
+                                             fps=FPS, lips=lips,
+                                             sharp_spans=spans[sl]["full"] + spans[sl]["close"] + spans[sl]["half"])
                 motions[sl] = (mp, med)
                 lists.append(mp)
                 break

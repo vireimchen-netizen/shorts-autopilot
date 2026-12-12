@@ -1,5 +1,11 @@
 # Neuerungen
 
+## 2.13.0
+- ✨ Mund-Nachschärfung (GFPGAN 1.4, kostenlos, Apache-2.0): Wenn der Moderator groß zu sehen ist und spricht,
+  werden Lippen und Zähne nachgeschärft (nur Mund/Kinn, der Rest des Gesichts bleibt original). Kostet ca. 1–1,5 s
+  Rechenzeit pro Bild; im Kreis-Layout fällt sie weg. Abschaltbar unter Einstellungen. Modell (~340 MB) wird beim
+  ersten Mal automatisch geladen
+
 ## 2.12.0
 - ⭕ Neues Layout „Moderator klein im Kreis“: durchgehend bildschirmfüllende Zwischenbilder, der Moderator spricht
   unten rechts im runden Eckbild (mit Gestik-Clips und KI-Lippen). Einstellungen → Layout

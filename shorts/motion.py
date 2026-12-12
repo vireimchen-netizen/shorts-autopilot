@@ -81,6 +81,18 @@ def detect_box(cfg, frame):
     return [float(x), float(y), float(x + w), float(y + h * 1.08)]  # etwas Kinn dazu
 
 
+def landmarks(cfg, frame):
+    """5 Gesichtspunkte (Augen, Nase, Mundwinkel) in Pixeln – oder None."""
+    det = _detector(cfg)
+    small = cv2.resize(frame, (frame.shape[1] // 2, frame.shape[0] // 2), interpolation=cv2.INTER_AREA)
+    det.setInputSize((small.shape[1], small.shape[0]))
+    _, faces = det.detect(small)
+    if faces is None or not len(faces):
+        return None
+    f = max(faces, key=lambda r: r[2] * r[3])
+    return (np.array(f[4:14], np.float32).reshape(5, 2) * 2).tolist()
+
+
 def _smooth(boxes):
     """Lücken füllen (Interpolation) und Zittern glätten."""
     n = len(boxes)
@@ -157,7 +169,7 @@ def _sequence(cfg, slot, n):
     return seq
 
 
-def render_base(cfg, slot, audio: Path, spans, out: Path, fps=FPS, lips=True, log=print):
+def render_base(cfg, slot, audio: Path, spans, out: Path, fps=FPS, lips=True, sharp_spans=None, log=print):
     """Moderator-Video über die ganze Tonspur (1080×1920) mit KI-Lippen in seinen Sprech-Abschnitten.
     Rückgabe: (Pfad, typischer Gesichtsrahmen [x0,y0,x1,y1])."""
     from . import lipsync
@@ -168,6 +180,16 @@ def render_base(cfg, slot, audio: Path, spans, out: Path, fps=FPS, lips=True, lo
     if not seq:
         raise RuntimeError("Keine Bewegungs-Clips")
     on = lipsync.talk_mask(n, fps, spans)
+    sharp = None
+    if lips and sharp_spans and (cfg.get("animated") or {}).get("lip_enhance", True):
+        sharp = on & lipsync.talk_mask(n, fps, sharp_spans)
+        if sharp.any():
+            try:
+                lipsync._enh_session(cfg)
+                log(f"   ✨ Mund-Nachschärfung für {int(sharp.sum())} Bilder (ca. {sharp.sum() * 1.3 / 60:.0f} Min.) …")
+            except Exception as ex:  # noqa: BLE001
+                log(f"   ⚠ Nachschärfung nicht verfügbar: {str(ex)[:120]}")
+                sharp = None
     mels = lipsync.mel_chunks(wav, n, fps) if lips else None
     if lips:
         lipsync._session(cfg)  # Modell vorab laden (Download beim ersten Mal)
@@ -190,10 +212,10 @@ def render_base(cfg, slot, audio: Path, spans, out: Path, fps=FPS, lips=True, lo
                 all_boxes.append(box)
                 fi += 1
                 if len(buf) == 32:
-                    _flush(cfg, buf, on, mels, enc, lips)
+                    _flush(cfg, buf, on, mels, enc, lips, sharp)
                     buf = []
             if buf:
-                _flush(cfg, buf, on, mels, enc, lips)
+                _flush(cfg, buf, on, mels, enc, lips, sharp)
             cap.release()
         enc.stdin.close()
     except BrokenPipeError:
@@ -205,14 +227,20 @@ def render_base(cfg, slot, audio: Path, spans, out: Path, fps=FPS, lips=True, lo
     return out, med
 
 
-def _flush(cfg, buf, on, mels, enc, lips):
+def _flush(cfg, buf, on, mels, enc, lips, sharp=None):
     from . import lipsync
     todo = [(fr, box, i) for fr, box, i in buf if lips and on[i] and box[2] - box[0] > 20 and box[3] - box[1] > 20]
     if todo:
+        lms = {i: landmarks(cfg, fr) for fr, _, i in todo if sharp is not None and sharp[i]}
         prepped = [lipsync.prep(fr, box) for fr, box, _ in todo]
         preds = lipsync.infer(cfg, mels[[i for _, _, i in todo]], np.stack([t for _, t in prepped]))
-        for (fr, box, _), (face, _), p in zip(todo, prepped, preds):
+        for (fr, box, i), (face, _), p in zip(todo, prepped, preds):
             lipsync.paste(fr, box, p, face)
+            if lms.get(i):
+                try:
+                    lipsync.enhance(cfg, fr, lms[i])
+                except Exception:  # noqa: BLE001
+                    pass
     for fr, _, _ in buf:
         enc.stdin.write(np.ascontiguousarray(fr).tobytes())
 
