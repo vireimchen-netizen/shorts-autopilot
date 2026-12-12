@@ -1485,9 +1485,21 @@ def produce_script_row(cfg, db, t, row):
     return n
 
 
-def run_pool(cfg, db, t, examples=(), push_err=None):
-    """1) neue Storys skripten + bewerten (Skript-Liste), 2) Gute automatisch freigeben, 3) Freigegebene produzieren."""
-    s, ps = settings(cfg), pool_settings(t)
+def run_pool(cfg, db, t, examples=(), push_err=None, phase="all", take_pool=False):
+    """1) neue Storys skripten + bewerten (Skript-Liste), 2) Gute automatisch freigeben, 3) Freigegebene produzieren.
+    phase: "research" = nur 1+2 (Backlog füllen), "produce" = nur 2+3, "all" = alles.
+    take_pool: ist nichts freigegeben, die besten bewerteten Skripte der Liste nehmen (Tagesablauf)."""
+    if phase in ("all", "research"):
+        fill_pool(cfg, db, t, examples, push_err)
+    release_pool(db, t)
+    if phase in ("all", "produce"):
+        return produce_pool(cfg, db, t, push_err, take_pool)
+    return 0
+
+
+def fill_pool(cfg, db, t, examples=(), push_err=None):
+    """Skript-Liste (Backlog) mit neuen, bewerteten Skripten auffüllen."""
+    ps = pool_settings(t)
     name = t["name"]
     # alte News-Skripte verfallen lassen
     for r in db.scripts(name, ("pool", "approved")):
@@ -1534,15 +1546,28 @@ def run_pool(cfg, db, t, examples=(), push_err=None):
                     if push_err:
                         push_err(cfg, f"Skripten abgebrochen (wiederholter Fehler): {str(ex)[:150]}")
                     break
-    # 2) automatisch freigeben
+
+
+def release_pool(db, t):
+    """Skripte ab der eingestellten Note automatisch freigeben."""
+    ps, name = pool_settings(t), t["name"]
     if ps["auto_release"] > 0:
         for r in db.scripts(name, "pool"):
             if (r["score"] or 0) >= ps["auto_release"]:
                 db.set_script(r["id"], status="approved", note=f"automatisch freigegeben (≥ {ps['auto_release']:g})")
                 print(f"  ✅ Skript #{r['id']} automatisch freigegeben ({r['score']}/10)")
-    # 3) produzieren: beste freigegebene zuerst
+
+
+def produce_pool(cfg, db, t, push_err=None, take_pool=False):
+    """Freigegebene Skripte produzieren, beste zuerst (per_run Storys, je Sprache ein Short)."""
+    s, name = settings(cfg), t["name"]
     todo = db.scripts(name, "approved")
     rest = len(db.scripts(name, "pool"))
+    if not todo and take_pool and rest:
+        todo = db.scripts(name, "pool")[: s["per_run"]]
+        print(f"  Nichts freigegeben – Tagesablauf nimmt die {len(todo)} am besten bewerteten Skripte der Liste.")
+        for r in todo:
+            db.set_script(r["id"], status="approved", note="vom Tagesablauf ausgewählt (beste Note)")
     if not todo:
         print("  Kein freigegebenes Skript zum Produzieren" + (f" – {rest} warten auf deine Freigabe (Reiter „Skripte“)."
                                                                  if rest else "."))
@@ -1568,7 +1593,7 @@ def run_pool(cfg, db, t, examples=(), push_err=None):
     return made
 
 
-def run_topic(cfg, db, t, push_err=None):
+def run_topic(cfg, db, t, push_err=None, phase="all", take_pool=False):
     from . import news
     s = settings(cfg)
     inp = t["inputs"]
@@ -1584,7 +1609,9 @@ def run_topic(cfg, db, t, push_err=None):
         print(f"⭐ Vorbilder: {len(examples)}" + (" + Stil-Beschreibung" if t["inputs"].get("style", "").strip() else "")
               + f" → Ziel ca. {target_words(cfg, examples)} Wörter")
     if t.get("pool", True):  # Standard: erst Skript-Liste füllen und bewerten, dann nur Freigegebenes produzieren
-        return run_pool(cfg, db, t, examples, push_err)
+        return run_pool(cfg, db, t, examples, push_err, phase, take_pool)
+    if phase == "research":
+        return 0
     ideas = collect_ideas(cfg, db, t)
     if not ideas:
         return 0

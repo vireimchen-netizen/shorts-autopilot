@@ -169,16 +169,25 @@ def _push_err(cfg, msg):
     push_error(cfg, msg)
 
 
-def run_inputs(cfg, db, only_topic=None):
-    """Alle Eingänge aller Themen abarbeiten: Einzelvideos, Kanäle, Suchbegriffe."""
+def run_inputs(cfg, db, only_topic=None, phase="all", take_pool=False):
+    """Alle Quellen aller Themen abarbeiten. phase: "research" = nur Skript-Liste füllen,
+    "produce" = nur Shorts aus der Skript-Liste produzieren, "all" = beides."""
     from .notify import push
     before = db.q("SELECT COALESCE(MAX(id),0) n FROM clips")[0]["n"]
     for t in cfg["topics"]:
         if only_topic and t["name"] != only_topic:
             continue
+        if phase == "research" and t.get("mode") != "animated":
+            continue
         print(f"\n━━ Thema: {t['name']} ━━")
-        _run_topic(cfg, db, t)
+        _run_topic(cfg, db, t, phase, take_pool)
+    if phase == "research":
+        return
     new = db.q("SELECT topic, COUNT(*) n FROM clips WHERE id > ? GROUP BY topic", (before,))
+    hint = post_hint(cfg)
+    if not new and phase == "produce":
+        push(cfg, "Heute kein neuer Short", "In der Skript-Liste war nichts Passendes – im Reiter „Skripte“ "
+             "nachsehen oder selbst eins freigeben.", path="/?tab=scripts")
     if new:
         total = sum(r["n"] for r in new)
         detail = ", ".join(f"{r['topic']}: {r['n']}" for r in new)
@@ -186,18 +195,18 @@ def run_inputs(cfg, db, only_topic=None):
         best = db.q("SELECT id, title FROM clips WHERE id > ? ORDER BY score DESC LIMIT 1", (before,))
         if best and need:  # Tipp auf die Nachricht → Seite mit genau diesem Short und „Posten“-Knopf
             push(cfg, f"🎬 {best[0]['title'][:80]}",
-                 f"{total} neue Short{'s' if total > 1 else ''} ({detail}) – tippen zum Ansehen & Posten",
+                 f"{total} neue Short{'s' if total > 1 else ''} ({detail}) – tippen zum Ansehen & Freigeben{hint}",
                  path=f"/review/{best[0]['id']}")
         else:
             push(cfg, f"{total} neue Shorts" + (" warten auf Freigabe" if need else " erstellt"), detail)
 
 
-def _run_topic(cfg, db, t):
+def _run_topic(cfg, db, t, phase="all", take_pool=False):
     from . import sources
     inp, name = t["inputs"], t["name"]
     if t.get("mode") == "animated":
         from . import animated
-        return animated.run_topic(cfg, db, t, _push_err)
+        return animated.run_topic(cfg, db, t, _push_err, phase, take_pool)
     for v in inp["videos"]:
         if not v.get("done"):
             try:
@@ -411,6 +420,58 @@ def upload(cfg, db, only=None, clip_ids=None, limit=None, quiet=False):
         push(cfg, f"{total} Short{'s' if total > 1 else ''} gepostet",
              "Details in der App unter „Vorschläge → Gepostet“.", "rocket")
     return total
+
+
+def routine(cfg):
+    """Tagesablauf (deutsche Zeit): research = Themen + Skripte, produce = Shorts bauen, post = Posten, stats."""
+    sc = cfg.get("schedule") or {}
+    if sc.get("mode") != "routine":
+        return None
+    return {"enabled": bool(sc.get("enabled")), "tz": sc.get("tz") or "Europe/Berlin",
+            "research": sc.get("research") or [], "produce": sc.get("produce") or [],
+            "post": sc.get("post") or [], "take_pool": bool(sc.get("take_pool", True))}
+
+
+def local_now(cfg):
+    """Uhrzeit HH:MM und Datum in der Zeitzone des Tagesablaufs (Standard: deutsche Zeit)."""
+    from datetime import datetime
+    tz = (routine(cfg) or {}).get("tz") or "Europe/Berlin"
+    try:
+        from zoneinfo import ZoneInfo
+        now = datetime.now(ZoneInfo(tz))
+    except Exception:  # noqa: BLE001
+        now = datetime.now()
+    return now.strftime("%H:%M"), now.strftime("%Y-%m-%d")
+
+
+def post_hint(cfg):
+    r = routine(cfg)
+    if r and r["enabled"] and r["post"]:
+        return " · gepostet wird um " + " / ".join(r["post"]) + " Uhr"
+    return ""
+
+
+def post_round(cfg, db):
+    """Feste Post-Zeit: je aktivem Konto genau einen freigegebenen Short posten (bester zuerst)."""
+    from .notify import push
+    n = 0
+    for o in cfg["outputs"]:
+        if not o.get("enabled", True):
+            continue
+        key = f"{o['type']}:{o['name']}"
+        if db.pending_clips(key, cfg["upload"].get("require_approval", True), o.get("topic"), o.get("language")):
+            n += upload(cfg, db, only=o["name"], limit=1, quiet=True) or 0
+    if n:
+        push(cfg, f"{n} Short{'s' if n > 1 else ''} gepostet", "Details in der App unter „Vorschläge → Gepostet“.",
+             "rocket")
+    else:
+        waiting = db.q("SELECT COUNT(*) n FROM clips WHERE status='suggested' AND id NOT IN "
+                       "(SELECT clip_id FROM uploads)")[0]["n"]
+        print("📤 Post-Zeit: nichts Freigegebenes" + (f" – {waiting} Short(s) warten auf deine Freigabe." if waiting else "."))
+        if waiting:
+            push(cfg, "Post-Zeit: nichts freigegeben", f"{waiting} Short(s) warten auf dich – tippen zum Ansehen.",
+                 path="/?tab=clips")
+    return n
 
 
 def due_outputs(cfg, db):

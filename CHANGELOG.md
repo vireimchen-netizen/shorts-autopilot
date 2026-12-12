@@ -1,5 +1,15 @@
 # Neuerungen
 
+## 2.25.0 – Tagesablauf
+- ⏰ Neuer Tagesablauf (Einstellungen, ganz oben), in deutscher Zeit:
+  ① Themen suchen & Skripte schreiben (Skript-Liste füllen, Statistiken, wöchentliche Vorbild-Analyse) →
+  ② Shorts produzieren (beste Skripte; ist nichts freigegeben, optional die am besten bewerteten) →
+  📱 Push, sobald sie fertig sind → du schaust sie an und gibst frei → ③ Posten zur festen Uhrzeit, je Konto ein Short.
+- Läuft zur geplanten Zeit noch ein anderer Schritt, wartet der nächste und startet direkt danach (bis zu 4 h).
+- Push „Post-Zeit: nichts freigegeben“, falls du noch nicht freigegeben hast; „Heute kein neuer Short“, wenn die Liste leer war.
+- Start-Seite: getrennte Knöpfe ① Themen & Skripte · ② Shorts produzieren · ③ Freigegebene posten.
+- Der alte Zeitplan (Komplettlauf zu festen Server-Uhrzeiten) läuft weiter, bis du den Tagesablauf speicherst.
+
 ## 2.24.0 – Vorbild-Analyse
 - 🏆 „Was machen die besten Shorts der Nische?“ (Reiter Auswertung): Die App holt die meistgesehenen Shorts der letzten
   30 Tage zu deinen Suchbegriffen (EN, bei Deutsch zusätzlich DE; nur Titel, Beschreibung, Länge und Zahlen über die

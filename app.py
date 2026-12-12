@@ -224,6 +224,8 @@ def full_run(c, d):
 
 JOBS = {
     "inputs": ("Skripte & Shorts erstellen", pipeline.run_inputs),
+    "research": ("Themen & Skripte", lambda c, d: pipeline.run_inputs(c, d, phase="research")),
+    "produce": ("Shorts produzieren", lambda c, d: pipeline.run_inputs(c, d, phase="produce")),
     "upload": ("Hochladen", pipeline.upload),
     "track": ("Statistiken holen", pipeline.track),
     "cleanup": ("Aufräumen", storage.cleanup),
@@ -232,34 +234,59 @@ JOBS = {
 }
 
 
+ROUTINE_JOBS = {
+    "research": ("Tagesablauf: Themen & Skripte",
+                 lambda c, d: (pipeline.run_inputs(c, d, phase="research"), pipeline.track(c, d))),
+    "produce": ("Tagesablauf: Shorts produzieren",
+                lambda c, d: pipeline.run_inputs(c, d, phase="produce",
+                                                 take_pool=(pipeline.routine(c) or {}).get("take_pool", True))),
+    "post": ("Tagesablauf: Posten", lambda c, d: pipeline.post_round(c, d)),
+}
+
+
 def scheduler():
-    """Zeitplan-Läufe, verteiltes Posten (jede Minute prüfen) und nächtliches Aufräumen."""
-    done, waiting, last_post_check, last_cleanup = set(), None, 0, ""
+    """Zeitplan bzw. Tagesablauf, verteiltes Posten (jede Minute prüfen) und nächtliches Aufräumen.
+    Läuft zur geplanten Zeit schon ein anderer Job, wartet der nächste Schritt (bis zu 4 h) und startet danach."""
+    done, queue, last_post_check, last_cleanup = set(), [], 0, ""
     while True:
         try:
             c = cfg()
             sc = c.get("schedule") or {}
-            now = time.strftime("%H:%M")
-            key = time.strftime("%Y-%m-%d ") + now
-            if sc.get("enabled") and now in sc.get("times", []) and key not in done:
-                done.add(key)
-                waiting = (now, time.time())
-            # Läuft gerade ein anderer Job, wird der Zeitplan-Lauf bis zu 1 h nachgeholt
-            if waiting and time.time() - waiting[1] < 3600:
-                if start_job(f"Zeitplan {waiting[0]}", JOBS["auto"][1]):
-                    print(f"⏰ Zeitplan {waiting[0]}: Komplettlauf gestartet")
-                    waiting = None
-            elif waiting:
-                waiting = None
-            if c["upload"].get("spread", True) and time.time() - last_post_check > 60 and not JOB["name"]:
+            r = pipeline.routine(c)
+            if r is not None:  # Tagesablauf (deutsche Zeit)
+                now, day = pipeline.local_now(c)
+                if r["enabled"]:
+                    for step in ("research", "produce", "post"):
+                        key = f"{day} {now} {step}"
+                        if now in r[step] and key not in done:
+                            done.add(key)
+                            queue.append((step, time.time()))
+            else:  # alter Zeitplan: Komplettlauf zu festen Uhrzeiten (Server-Zeit)
+                now = time.strftime("%H:%M")
+                key = time.strftime("%Y-%m-%d ") + now
+                if sc.get("enabled") and now in sc.get("times", []) and key not in done:
+                    done.add(key)
+                    queue.append(("auto", time.time()))
+            queue = [q for q in queue if time.time() - q[1] < 4 * 3600]
+            if queue and not JOB["name"]:
+                step = queue[0][0]
+                name, fn = ROUTINE_JOBS[step] if step in ROUTINE_JOBS else (f"Zeitplan {now}", JOBS["auto"][1])
+                if start_job(name, fn):
+                    print(f"⏰ {name} gestartet")
+                    queue.pop(0)
+            fixed_post = r is not None and r["enabled"] and r["post"]
+            if (c["upload"].get("spread", True) and not fixed_post and time.time() - last_post_check > 60
+                    and not JOB["name"]):
                 last_post_check = time.time()
                 d = db(c)
                 if pipeline.due_outputs(c, d):
                     start_job("Geplanter Post", pipeline.post_due)
             today = time.strftime("%Y-%m-%d")
-            if now >= "03:30" and last_cleanup != today and not JOB["name"]:
+            if time.strftime("%H:%M") >= "03:30" and last_cleanup != today and not JOB["name"]:
                 last_cleanup = today
                 start_job("Nächtliche Wartung", lambda c2, d2: (storage.cleanup(c2, d2), update_tools()))
+            if len(done) > 500:
+                done = set(sorted(done)[-100:])
         except Exception as ex:  # noqa: BLE001
             print("Zeitplan-Fehler:", ex)
         time.sleep(20)
@@ -1237,9 +1264,16 @@ def settings():
         m = re.match(r"\s*(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})", f.get("window", ""))
         u["window"] = f"{m[1].zfill(5)}-{m[2].zfill(5)}" if m else "00:00-24:00"
         u["youtube_daily_limit"] = max(0, num("youtube_daily_limit", 6))
-        c["schedule"]["enabled"] = "schedule_enabled" in f
-        c["schedule"]["times"] = sorted({t if len(t) == 5 else "0" + t
-                                         for t in re.findall(r"\b\d{1,2}:\d{2}\b", f.get("schedule_times", ""))})
+    elif sec == "routine":
+        def times(k):
+            return sorted({t.zfill(5) for t in re.findall(r"\b\d{1,2}:\d{2}\b", f.get(k, ""))
+                           if int(t.split(":")[0]) < 24 and int(t.split(":")[1]) < 60})
+        sc = c.setdefault("schedule", {})
+        sc.update({"mode": "routine", "enabled": "enabled" in f, "tz": "Europe/Berlin",
+                   "research": times("research"), "produce": times("produce"), "post": times("post"),
+                   "take_pool": "take_pool" in f})
+        if sc["enabled"]:
+            c["upload"]["require_approval"] = True  # Tagesablauf = du schaust vor dem Posten drüber
     elif sec == "phone":
         c["notify"]["ntfy_topic"] = re.sub(r"[^A-Za-z0-9_-]", "", f.get("ntfy_topic", ""))[:64]
         c["notify"]["app_url"] = f.get("app_url", "").strip()
@@ -1490,7 +1524,8 @@ def index():
     resp = app.make_response(render_template_string(
         PAGE, c=c, tab=tab, providers=providers.PROVIDERS,
         sample=_mtime(__import__("shorts.studio", fromlist=["sdir"]).sdir(c) / "voice_sample.wav") if tab == "avatar" else 0, av=_avatar_info(c) if tab == "avatar" else None, studio=_studio_info(c) if tab == "avatar" else None,
-        clipmode=any(t.get("mode") != "animated" for t in c["topics"]), suggested_feeds=__import__("shorts.news", fromlist=["SUGGESTED"]).SUGGESTED,
+        clipmode=any(t.get("mode") != "animated" for t in c["topics"]),
+        rt=pipeline.routine(c), rt_now=pipeline.local_now(c)[0], suggested_feeds=__import__("shorts.news", fromlist=["SUGGESTED"]).SUGGESTED,
         music=sorted(p.name for p in __import__("shorts.animated", fromlist=["music_dir"]).music_dir(c).glob("*") if p.is_file()) if tab == "settings" and __import__("shorts.animated", fromlist=["music_dir"]).music_dir(c).exists() else [], voices=__import__("shorts.animated", fromlist=["VOICES"]).VOICES, msg=request.args.get("msg"), tn=tn, topic=C.topic(c, tn),
         groups=groups, counts=counts, src_report=SRC_REPORT if tab == "inputs" else None, scripts=_scripts_view(d, tn) if tab == "scripts" else None,
         bench=_bench_view(c, tn) if tab == "stats" else None, report=learn.report(d, None if tn in (None, "*") else tn),
@@ -1583,8 +1618,10 @@ a.dl.mini{padding:4px 10px;font-size:13px}
 <div><span class="mut">YouTube heute</span><b>{{yt_today}}/{{c.upload.youtube_daily_limit}}</b></div>
 <div><a href="/?tab=settings" style="color:inherit;text-decoration:none"><span class="mut">Speicher frei</span><b>{{disk.free_h}}</b>
 <div class="bar {{'full' if disk.used_pct>=90 else 'warn' if disk.used_pct>=75}}"><i style="width:{{disk.used_pct}}%"></i></div></a></div></div><br>
-<div class="card"><h2>Läufe starten</h2><p class="mut">{% if c.schedule.enabled %}⏰ Automatisch täglich um {{c.schedule.times|join(', ')}} Uhr.{% else %}Automatik aus – unter <a href="/?tab=settings#post">Einstellungen → Posten & Zeitplan</a> einschalten.{% endif %}</p>
-<form class="row" method="post">{% for k,l in [('inputs','① Skripte & Shorts erstellen'),('upload','② Freigegebene posten'),('track','③ Statistiken holen'),('auto','▶ Alles nacheinander')] %}
+<div class="card"><h2>Läufe starten</h2><p class="mut">{% if rt and rt.enabled %}⏰ Tagesablauf: ① Themen & Skripte {{rt.research|join(', ') or '–'}} · ② Shorts {{rt.produce|join(', ') or '–'}} · ③ Posten {{rt.post|join(', ') or 'sofort nach Freigabe'}} Uhr (deutsche Zeit).
+{% elif c.schedule.enabled and not rt %}⏰ Automatisch täglich um {{c.schedule.times|join(', ')}} Uhr (Server-Zeit) – <a href="/?tab=settings#routine">auf Tagesablauf umstellen</a>.
+{% else %}Automatik aus – unter <a href="/?tab=settings#routine">Einstellungen → Tagesablauf</a> einschalten.{% endif %}</p>
+<form class="row" method="post">{% for k,l in [('research','① Themen & Skripte'),('produce','② Shorts produzieren'),('upload','③ Freigegebene posten'),('track','Statistiken holen'),('auto','▶ Alles nacheinander')] %}
 <button formaction="/run/{{k}}" class="{{'sec' if k!='auto'}}" {{'disabled' if job}}>{{l}}</button>{% endfor %}</form>
 <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:8px">
 <p class="mut" id="st" style="margin:0"></p><div class="btns" style="margin:0">
@@ -1974,6 +2011,28 @@ placeholder="z. B. sleek white and gold armor, glowing red visor, small antenna,
 {% else %}<p class="mut">Noch leer.</p>{% endif %}</div>
 
 {% elif tab=='settings' %}
+<div class="card" id="routine"><h2>⏰ Tagesablauf</h2>
+<p class="mut">Jeden Tag zur gleichen Zeit, in deutscher Zeit (jetzt {{rt_now}} Uhr): <b>① Themen suchen & Skripte schreiben</b>
+(neue Storys aus deinen Quellen → bewertet in die <a href="/?tab=scripts">Skript-Liste</a>, dazu Statistiken und einmal pro Woche die
+Vorbild-Analyse) → <b>② Shorts produzieren</b> (die besten Skripte, {{c.animated.per_run}} Story/Storys × Sprachen; dauert je nach Layout
+ca. 20–60 Min. pro Short) → <b>📱 Push aufs Handy</b>, sobald sie fertig sind: ansehen und freigeben →
+<b>③ Posten</b> zur festen Uhrzeit, je Konto ein Short.</p>
+{% if not rt and c.schedule.enabled %}<div class="msg">Bisher: Komplettlauf um {{c.schedule.times|join(', ')}} (Server-Zeit). Mit „Speichern“ wird auf den Tagesablauf umgestellt.</div>{% endif %}
+<form method="post" action="/settings" class="sgrid"><input type="hidden" name="section" value="routine">
+<label class="wide"><input type="checkbox" name="enabled" {{'checked' if rt and rt.enabled}}> Tagesablauf aktiv</label>
+<label>① Themen & Skripte um<br><input type="text" name="research" value="{{(rt.research if rt else ['06:00'])|join(', ')}}" placeholder="06:00">
+<span class="mut" style="font-size:12px">mehrere möglich, z. B. 06:00, 14:00</span></label>
+<label>② Shorts produzieren um<br><input type="text" name="produce" value="{{(rt.produce if rt else ['07:00'])|join(', ')}}" placeholder="07:00">
+<span class="mut" style="font-size:12px">startet sonst, sobald ① fertig ist</span></label>
+<label>③ Posten um<br><input type="text" name="post" value="{{(rt.post if rt else ['17:00'])|join(', ')}}" placeholder="17:00">
+<span class="mut" style="font-size:12px">leer = sofort nach Freigabe</span></label>
+<label class="wide"><input type="checkbox" name="take_pool" {{'checked' if not rt or rt.take_pool}}> Wenn kein Skript freigegeben ist: die am besten bewerteten aus der Liste nehmen
+<span class="mut">(du siehst den fertigen Short trotzdem vor dem Posten)</span></label>
+<div><br><button>Speichern</button></div></form>
+<p class="mut" style="margin-top:8px">💡 Empfehlung: ① 06:00 · ② 07:00 · ③ 17:00 – dann sind die Shorts gegen 8–9 Uhr fertig, du gibst sie tagsüber frei,
+und gepostet wird zur Hauptzeit (17 Uhr Deutschland = 11 Uhr US-Ostküste). Für die Push-Nachricht unten bei „📱 Handy“ ntfy einrichten.
+Freigegebene Shorts kannst du jederzeit auch sofort mit „🚀 Jetzt posten“ veröffentlichen.</p></div>
+
 <div class="card" id="animated"><h2>🎬 Shorts</h2>
 <p class="mut">Länge, Tempo und Aussehen deiner Shorts. Moderatoren, Stimmen und Studio stellst du im Reiter <a href="/?tab=avatar">„Avatar“</a> ein.</p>
 <form method="post" action="/animated/settings" class="sgrid"><input type="hidden" name="section" value="animated">
@@ -2020,14 +2079,11 @@ Jede YouTube-Prüfung kostet 100 von 10.000 täglichen Einheiten (≈ 1/16 Uploa
 <label>Uploads pro Lauf & Konto<br><input type="number" name="max_uploads_per_run" value="{{c.upload.max_uploads_per_run}}" min="1"></label>
 <label>YouTube-Uploads pro Tag (max.)<br><input type="number" name="youtube_daily_limit" value="{{c.upload.youtube_daily_limit}}" min="0" max="50">
 <span class="mut" style="font-size:12px">heute schon {{yt_today}}</span></label>
-<label class="wide"><input type="checkbox" name="spread" {{'checked' if c.upload.spread}}> Über den Tag verteilt posten (je Konto ein Short, dann Pause)</label>
+<label class="wide"><input type="checkbox" name="spread" {{'checked' if c.upload.spread}}> Verteilt posten: Freigegebenes sofort, dann je Konto Pause</label>
 <label>Abstand je Konto (Stunden)<br><input type="number" name="gap_hours" value="{{c.upload.gap_hours}}" min="0.25" step="0.25"></label>
 <label>Zeitfenster<br><input type="text" name="window" value="{{c.upload.window}}" placeholder="08:00-22:00"></label>
-<div class="wide"><h2 style="margin-top:8px">⏰ Zeitplan</h2>
-<p class="mut">Zu diesen Uhrzeiten (Server-Zeit, jetzt {{now}}) läuft automatisch: Skripte & Shorts erstellen → Freigegebenes posten → Statistiken holen.</p></div>
-<label><br><input type="checkbox" name="schedule_enabled" {{'checked' if c.schedule.enabled}}> Automatisch laufen lassen</label>
-<label>Uhrzeiten<br><input type="text" name="schedule_times" value="{{c.schedule.times|join(', ')}}" placeholder="08:00, 18:00"></label>
-<div><br><button>Speichern</button></div></form></div>
+<div><br><button>Speichern</button></div></form>
+<p class="mut" style="margin-top:8px">{% if rt and rt.enabled and rt.post %}Gepostet wird zu den festen Post-Zeiten im Tagesablauf (oben); „Verteilt posten“ ist dann aus.{% else %}„Verteilt posten“ gilt, solange im Tagesablauf keine Post-Zeit eingetragen ist.{% endif %}</p></div>
 
 <div class="card" id="keys"><h2>🔑 Zugänge für Bilder</h2>
 <p class="mut"><b>Cloudflare</b> liefert die KI-Bilder am zuverlässigsten (kostenlos): <a href="https://dash.cloudflare.com/sign-up" target="_blank">Konto anlegen</a> →
