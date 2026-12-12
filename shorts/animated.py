@@ -53,6 +53,9 @@ VOICES = {
     "de_DE-eva_k-x_low": "🇩🇪 Eva (weiblich, einfach) – Piper",
     "de_DE-karlsson-low": "🇩🇪 Karlsson (männlich) – Piper",
 }
+from .chatterbox import VOICES as _CB_VOICES  # noqa: E402
+VOICES.update(_CB_VOICES)
+DE_VOICES = [v for v in VOICES if v.startswith(("de_", "cb:"))]
 LANGS = {"both": "Englisch + Deutsch", "en": "Englisch", "de": "Deutsch"}
 
 
@@ -63,7 +66,7 @@ def topic_langs(t):
 
 
 def is_german(voice):
-    return str(voice).startswith("de_")
+    return str(voice).startswith(("de_", "cb:"))
 VOICE_URL = "https://huggingface.co/rhasspy/piper-voices/resolve/main/{lang}/{loc}/{name}/{q}/{voice}.onnx"
 W, H, FPS = 1080, 1920, 30
 
@@ -606,9 +609,10 @@ def _tts_kokoro(cfg, text, out: Path, voice=None):
     return out
 
 
-def _expressive(cfg, text, synth):
+def _expressive(cfg, text, synth, pitch=True):
     """🎭 Lebendig: jeder Satz mit eigenem Tempo, eigener Tonhöhe und passender Pause danach.
-    synth(satz, tempo) → (samples, sr, noch_anzuwendendes_tempo)."""
+    synth(satz, tempo) → (samples, sr, noch_anzuwendendes_tempo).
+    pitch=False: Tonhöhe nicht verschieben (Piper klingt dadurch blechern) – nur Tempo, Lautstärke und Pausen."""
     sents = _sentences(text)
     if not (settings(cfg).get("expressive", True) and sents):
         smp, sr, tempo = synth(text, 1.0)
@@ -617,6 +621,8 @@ def _expressive(cfg, text, synth):
     chunks, sr = [], 24000
     for i, s in enumerate(sents):
         sp, pt, pause, gain = _prosody(s, i, len(sents), rnd)
+        if not pitch:
+            pt, sp = 0.0, 1.0 + (sp - 1.0) * 0.5  # Piper: keine Tonhöhe, Tempo nur halb so stark verändern
         smp, sr, tempo = synth(s, sp)
         chunks += [_pitch_shift(smp, sr, pt, tempo) * gain, np.zeros(int(sr * pause), np.float32)]
     return np.concatenate(chunks), sr
@@ -635,6 +641,12 @@ def _write_wav(out: Path, samples, sr):
 
 def tts(cfg, text, out: Path, voice=None):
     voice = voice or settings(cfg)["voice"]
+    if voice.startswith("cb:"):
+        try:
+            return _tts_chatterbox(cfg, text, out, voice)
+        except Exception as ex:  # noqa: BLE001
+            print(f"  (Chatterbox nicht verfügbar: {str(ex)[:140]} – nutze Piper „Thorsten“)")
+            return _tts_piper(cfg, text, out, "de_DE-thorsten-high")
     if voice.startswith("kokoro:"):
         try:
             return _tts_kokoro(cfg, text, out, voice)
@@ -665,6 +677,29 @@ def tts_dialog(cfg, scenes, voices, out: Path, gap=0.15):
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy",
                     str(out)], check=True)
     return out, timed
+
+
+def _tts_chatterbox(cfg, text, out: Path, voice):
+    """Natürliche deutsche Stimme (Chatterbox, lokal) – Satz für Satz, mit Pausen und leichtem Tempo-Wechsel."""
+    from . import chatterbox
+    import io
+    tmp = out.with_name(out.stem + "_cb.wav")
+    t0, spoken = time.time(), 0.0
+
+    def synth(s, speed):
+        nonlocal spoken
+        ex = 0.65 if s.rstrip().endswith("!") else 0.5   # Ausrufe etwas lebhafter
+        r = chatterbox.synth(cfg, s, tmp, voice=voice, exaggeration=ex)
+        spoken += r["secs"]
+        with wave.open(io.BytesIO(tmp.read_bytes()), "rb") as rf:
+            sr_ = rf.getframerate()
+            pcm = np.frombuffer(rf.readframes(rf.getnframes()), np.int16)
+        return pcm.astype(np.float32) / 32768, sr_, speed * settings(cfg)["speed"]
+    samples, sr = _expressive(cfg, text, synth, pitch=False)
+    tmp.unlink(missing_ok=True)
+    _write_wav(out, samples, sr)
+    print(f"   🎙 Chatterbox: {spoken:.0f} s Sprache in {time.time() - t0:.0f} s")
+    return out
 
 
 _PIPER = {}
@@ -710,7 +745,7 @@ def _tts_piper(cfg, text, out: Path, voice=None):
             sr_ = rf.getframerate()
             pcm = np.frombuffer(rf.readframes(rf.getnframes()), np.int16)
         return pcm.astype(np.float32) / 32768, sr_, speed * settings(cfg)["speed"]
-    samples, sr = _expressive(cfg, text, synth)
+    samples, sr = _expressive(cfg, text, synth, pitch=False)
     _write_wav(out, samples, sr)
     return out
 

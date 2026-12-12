@@ -1248,23 +1248,74 @@ def review(cid):
 @app.post("/voice/sample")
 def voice_sample():
     """Hörprobe der gewählten (oder übergebenen) Stimme erzeugen."""
-    from shorts import animated, studio
+    from shorts import animated, chatterbox, studio
     c = cfg()
-    v = request.form.get("voice")
+    de = request.args.get("lang") == "de" or request.form.get("lang") == "de"
+    key = "voice_de" if de else "voice"
+    v = request.form.get(key)
     if v in animated.VOICES:
-        c.setdefault("animated", {})["voice"] = v
+        c.setdefault("animated", {})[key] = v
         C.save(c)
 
     def job(c2, d2):
         out = studio.sdir(c2) / "voice_sample.wav"
-        text = ("Big news in AI today! A new humanoid robot just learned to fold laundry by watching people. "
-                "Would you let one into your home?")
-        print(f"🔊 Hörprobe: {animated.VOICES.get(animated.settings(c2)['voice'])}")
-        animated.tts(c2, text, out)
+        text = chatterbox.SAMPLE_DE if de else (
+            "Big news in AI today! A new humanoid robot just learned to fold laundry by watching people. "
+            "Would you let one into your home?")
+        voice = animated.settings(c2)[key]
+        print(f"🔊 Hörprobe: {animated.VOICES.get(voice, voice)}")
+        animated.tts(c2, text, out, voice)
         print("Fertig – im Reiter „Avatar“ bei den Stimmen anhören.")
     ok = start_job("Hörprobe", job)
     return redirect(url_for("index", tab="avatar", msg="🔊 Hörprobe wird erzeugt – in ein paar Sekunden die Seite neu laden."
                             if ok else "Es läuft gerade ein anderer Job.") + "#hosts")
+
+
+@app.post("/chatterbox/install")
+def chatterbox_install():
+    from shorts import chatterbox
+
+    def job(c, d):
+        chatterbox.install(c, print)
+        c2 = C.load(CFG_PATH)  # deutsche Stimmen automatisch umstellen (Standard + Profile), wenn noch Piper
+        changed = []
+        for a in [c2["animated"]] + [t["animated"] for t in c2["topics"] if C.has_profile(t)]:
+            for k, new in (("voice_de", "cb:standard"), ("voice2_de", "cb:thorsten")):
+                if not str(a.get(k) or "de_").startswith("cb:"):
+                    a[k] = new
+                    changed.append(k)
+        if changed:
+            C.save(c2)
+            print("🇩🇪 Deutsche Stimmen umgestellt: Moderator 1 → Chatterbox Standard, Moderator 2 → Thorsten-Klang "
+                  "(änderbar im Reiter „Avatar“).")
+    ok = start_job("Chatterbox installieren", job)
+    return go("start" if ok else "avatar", msg=None if ok else "Es läuft gerade ein anderer Job.")
+
+
+@app.post("/avatar/voiceprobe/<int:slot>")
+def avatar_voiceprobe(slot):
+    """Eigene Stimmprobe (10–20 s) für Chatterbox: wird auf 20 s gekürzt und als WAV gespeichert."""
+    import subprocess as sp
+    from shorts import studio
+    if slot not in (1, 2):
+        abort(404)
+    c, f = cfg(), request.files.get("file")
+    dst = studio.sdir(c) / f"voice_probe{slot}.wav"
+    if request.form.get("delete"):
+        dst.unlink(missing_ok=True)
+        return redirect(url_for("index", tab="avatar", msg="Stimmprobe entfernt.") + "#voices")
+    if not f or not f.filename:
+        return redirect(url_for("index", tab="avatar", msg="Keine Datei gewählt.") + "#voices")
+    raw = dst.with_suffix(".upload")
+    f.save(raw)
+    r = sp.run(["ffmpeg", "-v", "error", "-y", "-i", str(raw), "-t", "20", "-ac", "1", "-ar", "24000",
+                "-af", "silenceremove=start_periods=1:start_threshold=-45dB,loudnorm", str(dst)],
+               capture_output=True, text=True)
+    raw.unlink(missing_ok=True)
+    if r.returncode != 0:
+        return redirect(url_for("index", tab="avatar", msg="Datei nicht lesbar: " + r.stderr[-150:]) + "#voices")
+    return redirect(url_for("index", tab="avatar", msg=f"✓ Stimmprobe für Moderator {slot} gespeichert – "
+                            f"jetzt „Chatterbox – eigene Stimmprobe Moderator {slot}“ wählen.") + "#voices")
 
 
 @app.post("/ai/install")
@@ -1525,6 +1576,8 @@ def _avatar_info(c):
     d = studio.sdir(c)
     return {"current": (d / "avatar_source.png").exists() and (d / "avatar_rgba.png").exists(),
             "has2": (d / "avatar2_source.png").exists(), "voices": animated.VOICES,
+            "cb": __import__("shorts.chatterbox", fromlist=["status"]).status(c),
+            "probe": {sl: (d / f"voice_probe{sl}.wav").exists() for sl in (1, 2)},
             "mouth": {sl: _mouth_info(c, sl) for sl in (1, 2)},
             "motion": {sl: [p.name for p in motion.clips(c, sl)] for sl in (1, 2)}, "motion_prompt": motion.PROMPT,
             "locked": studio.locked(c), "gallery": studio.gallery(c), "presets": list(studio.PRESETS),
@@ -2050,15 +2103,34 @@ Die App spielt die Clips abwechselnd vor- und rückwärts und legt die KI-Lippen
 <option value="alternate" {{'selected' if c.animated.host_mode=='alternate'}}>Abwechselnd pro Short</option>
 <option value="duo" {{'selected' if c.animated.host_mode=='duo'}}>👩‍🚀👨‍🚀 Duo: beide im Dialog</option></select></label>
 <label>Name Moderator 1<br><input type="text" name="host1_name" value="{{c.animated.host1_name or 'Nova'}}" maxlength="20"></label>
-<label>Stimme Moderator 1<br><select name="voice">{% for v,l in av.voices.items() %}<option value="{{v}}" {{'selected' if c.animated.voice==v}}>{{l}}</option>{% endfor %}</select></label>
+<label>Stimme Moderator 1<br><select name="voice">{% for v,l in av.voices.items() if not v.startswith('cb:') %}<option value="{{v}}" {{'selected' if c.animated.voice==v}}>{{l}}</option>{% endfor %}</select></label>
 <label>Name Moderator 2<br><input type="text" name="host2_name" value="{{c.animated.host2_name or 'Max'}}" maxlength="20"></label>
-<label>Stimme Moderator 2<br><select name="voice2">{% for v,l in av.voices.items() %}<option value="{{v}}" {{'selected' if (c.animated.voice2 or 'kokoro:am_michael')==v}}>{{l}}</option>{% endfor %}</select></label>
-<label>🇩🇪 Deutsche Stimme Moderator 1<br><select name="voice_de">{% for v,l in av.voices.items() if v.startswith('de_') %}<option value="{{v}}" {{'selected' if (c.animated.voice_de or 'de_DE-kerstin-low')==v}}>{{l}}</option>{% endfor %}</select></label>
-<label>🇩🇪 Deutsche Stimme Moderator 2<br><select name="voice2_de">{% for v,l in av.voices.items() if v.startswith('de_') %}<option value="{{v}}" {{'selected' if (c.animated.voice2_de or 'de_DE-thorsten-high')==v}}>{{l}}</option>{% endfor %}</select></label>
-<div class="wide"><button>Speichern</button> <button formaction="/voice/sample" class="sec" {{'disabled' if job}} title="Hörprobe mit der Stimme von Moderator 1">🔊 Hörprobe</button></div></form>
+<label>Stimme Moderator 2<br><select name="voice2">{% for v,l in av.voices.items() if not v.startswith('cb:') %}<option value="{{v}}" {{'selected' if (c.animated.voice2 or 'kokoro:am_michael')==v}}>{{l}}</option>{% endfor %}</select></label>
+<label>🇩🇪 Deutsche Stimme Moderator 1<br><select name="voice_de">{% for v,l in av.voices.items() if v.startswith('de_') or v.startswith('cb:') %}<option value="{{v}}" {{'selected' if (c.animated.voice_de or 'de_DE-kerstin-low')==v}}>{{l}}</option>{% endfor %}</select></label>
+<label>🇩🇪 Deutsche Stimme Moderator 2<br><select name="voice2_de">{% for v,l in av.voices.items() if v.startswith('de_') or v.startswith('cb:') %}<option value="{{v}}" {{'selected' if (c.animated.voice2_de or 'de_DE-thorsten-high')==v}}>{{l}}</option>{% endfor %}</select></label>
+<div class="wide"><button>Speichern</button> <button formaction="/voice/sample" class="sec" {{'disabled' if job}} title="Hörprobe mit der englischen Stimme von Moderator 1">🔊 Hörprobe 🇬🇧</button>
+<button formaction="/voice/sample?lang=de" class="sec" {{'disabled' if job}} title="Hörprobe mit der deutschen Stimme von Moderator 1">🔊 Hörprobe 🇩🇪</button></div></form>
 {% if sample %}<audio src="/studio/img/voice_sample.wav?{{sample}}" controls style="width:100%;margin-top:8px"></audio>{% endif %}
 <p class="mut">Duo und „abwechselnd“ brauchen beide Moderatoren und das YouTuber-Layout (Einstellungen → Shorts → Layout).
 Die Namen nutzt die KI im Dialog. Die ★-Stimmen (Kokoro) klingen am natürlichsten.</p></div>
+
+<div class="card" id="voices"><h2>🇩🇪 Natürliche deutsche Stimme (Chatterbox)</h2>
+<p class="mut">Chatterbox (Resemble AI, frei nutzbar, MIT-Lizenz) spricht Deutsch viel natürlicher als Piper. Es läuft lokal auf deinem Server –
+kein Konto, keine Kosten. Einmalig installieren: ca. 1–2 GB Programme + 3 GB Sprachmodell, 10–20 Min.
+Danach braucht jeder deutsche Short etwas mehr Rechenzeit (gemessene Zeit siehst du hier). Jede Aufnahme enthält ein unhörbares Wasserzeichen.</p>
+<p>{% if av.cb.installed %}<span class="pill ok">installiert</span>{% if av.cb.speed and av.cb.speed.factor %} <span class="mut">gemessen: ca. {{av.cb.speed.factor}} s Rechenzeit pro Sekunde Sprache
+(≈ {{((av.cb.speed.factor*45)/60)|round(1)}} Min. für einen 45-s-Short)</span>{% endif %}{% else %}<span class="pill warn">noch nicht installiert</span>{% endif %}</p>
+<form method="post" action="/chatterbox/install"><button {{'disabled' if job}} class="{{'mini sec' if av.cb.installed}}">{{'⬇ Neu installieren' if av.cb.installed else '⬇ Chatterbox installieren'}}</button></form>
+<p class="mut" style="margin-top:10px">Nach der Installation stellt die App die deutschen Stimmen automatisch um: Moderator 1 → <b>Standardstimme</b> (weiblich),
+Moderator 2 → <b>Thorsten-Klang</b> (männlich, aus der freien Thorsten-Stimme). Oben bei den Moderatoren änderbar, mit „🔊 Hörprobe 🇩🇪“ anhören.</p>
+<h3 style="margin:14px 0 4px;font-size:15px">🎙 Eigene Stimmprobe (optional)</h3>
+<p class="mut">Chatterbox kann jede Stimme aus 10–20 Sekunden Aufnahme nachsprechen: ruhig, deutlich, ohne Musik, am besten deutsch.
+<b>Nur Stimmen, an denen du die Rechte hast</b> – z. B. deine eigene oder eine mit schriftlicher Erlaubnis. Keine Promis oder fremden YouTuber.</p>
+<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px">{% for sl in [1,2] %}<div>
+<b>Moderator {{sl}}</b> {% if av.probe[sl] %}<span class="pill ok">Stimmprobe da</span>{% endif %}
+<form class="row" method="post" action="/avatar/voiceprobe/{{sl}}" enctype="multipart/form-data" style="margin-top:6px"><input type="file" name="file" accept="audio/*,video/*" required><button class="mini sec">Hochladen</button></form>
+{% if av.probe[sl] %}<audio src="/studio/img/voice_probe{{sl}}.wav?{{av.v}}" controls style="width:100%;margin-top:6px"></audio>
+<form method="post" action="/avatar/voiceprobe/{{sl}}"><input type="hidden" name="delete" value="1"><button class="mini sec">Entfernen</button></form>{% endif %}</div>{% endfor %}</div></div>
 
 <div class="card" id="studio"><h2>🏙 Studio & Senderkennung</h2>
 <p class="mut">Das Studio hinter dem Moderator. Mehrere Studio-Bilder = Kameraschnitte. KI-Vorschläge brauchen Cloudflare (Einstellungen → Zugänge).</p>

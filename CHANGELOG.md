@@ -1,5 +1,16 @@
 # Neuerungen
 
+## 2.27.0 – Natürliche deutsche Stimme
+- 🇩🇪 Chatterbox (Resemble AI, MIT-Lizenz) als deutsche Stimme: läuft lokal auf dem Server, kein Konto, keine Kosten.
+  Reiter „Avatar“ → „🇩🇪 Natürliche deutsche Stimme“ → „Chatterbox installieren“ (eigene Python-Umgebung, damit die
+  App unberührt bleibt; ca. 1–2 GB Programme + 3 GB Modell, 10–20 Min.).
+- Stimmen: Standardstimme (weiblich), Thorsten-Klang (männlich, aus der freien Thorsten-Stimme, CC0) oder eine eigene
+  Stimmprobe pro Moderator (10–20 s, nur Stimmen, an denen du die Rechte hast). Nach der Installation werden die
+  deutschen Stimmen automatisch umgestellt.
+- Neue Knöpfe „🔊 Hörprobe 🇬🇧“ und „🔊 Hörprobe 🇩🇪“; die gemessene Rechenzeit wird angezeigt.
+- Ist Chatterbox nicht installiert oder fällt aus, spricht automatisch Piper „Thorsten“.
+- Piper klingt weniger blechern: keine künstliche Tonhöhen-Verschiebung mehr, nur noch Pausen und sanfte Tempo-Wechsel.
+
 ## 2.26.0 – Eigene Profile pro Thema
 - 🎛 Jedes Thema kann ein eigenes Profil bekommen (Reiter „Avatar“ oder Einstellungen → „Einstellungen für: …“):
   eigener Moderator & Studio (eigener Ordner), eigene Stimmen und Namen, Senderkennung, Layout, Länge, Tempo,
