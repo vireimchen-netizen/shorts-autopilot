@@ -63,7 +63,7 @@ def settings(cfg):
             "host1_name": a.get("host1_name", "Nova"), "host2_name": a.get("host2_name", "Max"),
             "layout": a.get("layout", "youtuber"), "mix_video": bool(a.get("mix_video", False)),
             "trend_check": bool(a.get("trend_check", True)), "min_heat": int(a.get("min_heat", 0)),
-            "yt_trend_checks": int(a.get("yt_trend_checks", 3))}
+            "yt_trend_checks": int(a.get("yt_trend_checks", 3)), "expressive": bool(a.get("expressive", True))}
 
 
 KOKORO_FILES = {"model": "kokoro-v1.0.int8.onnx", "voices": "voices-v1.0.bin"}
@@ -298,6 +298,9 @@ FACTS YOU MAY USE (from Wikipedia):
 
 RULES FOR THE SCRIPT:
 - about {words} words, simple spoken English, short sentences
+- write it to be SPOKEN with energy, like a top YouTuber: mix very short punchy sentences (2-5 words) with longer
+  ones, use rhetorical questions, contractions (it's, you'll, that's), "..." before a reveal, and "!" where something
+  is genuinely surprising; react to the facts ("Wait, it gets better.", "Here's the crazy part.")
 - first sentence is the hook: max 12 words, a question or surprising statement
 - only facts from the FACTS section or common knowledge; never invent numbers, dates, quotes or names
 - end with a punchline or a question to the viewer
@@ -494,15 +497,80 @@ def tts_ready(cfg):
     return voice_path(cfg).exists()
 
 
+_KOKORO = {}
+
+
+def _sentences(text):
+    """Text in Sprech-Einheiten: Sätze und dramatische Pausen („…“, „ – “)."""
+    text = re.sub(r"\s+", " ", text).strip()
+    parts = re.split(r"(?<=[.!?…])\s+|(?<=\.\.\.)\s*|\s+[–—]\s+", text)
+    return [p.strip() for p in parts if p and p.strip(" .")]
+
+
+def _prosody(s, i, n, rnd):
+    """(Tempo-Faktor, Tonhöhe in Halbtönen, Pause danach in s, Lautstärke-Faktor) für einen Satz."""
+    words = len(s.split())
+    speed, pitch, pause, gain = 1.0, 0.0, 0.30, 1.0
+    if s.endswith("?"):
+        speed, pitch, pause = 0.97, 0.6, 0.45        # Frage: etwas höher, Pause zum Nachdenken
+    elif s.endswith("!"):
+        speed, pitch, pause, gain = 1.06, 0.9, 0.32, 1.12   # Ausruf: schneller, höher, lauter
+    elif s.endswith("...") or s.endswith("…"):
+        speed, pitch, pause = 0.93, -0.4, 0.60       # Spannung vor der Auflösung
+    elif words <= 5:
+        speed, pitch, pause, gain = 0.92, -0.5, 0.40, 1.08  # kurzer, betonter Satz: langsamer, tiefer
+    elif words >= 18:
+        speed, pitch, pause = 1.05, -0.2, 0.32       # lange Erklärung: zügig, ruhiger
+    if i == 0:
+        speed, pause, gain = speed * 1.03, max(pause, 0.45), gain * 1.08  # Hook mit Energie, danach Luft
+    if i == n - 1:
+        pause = 0.0
+    elif i == n - 2:
+        pause = max(pause, 0.45)                     # Pause vor dem Schlusssatz
+    speed *= 1 + rnd.uniform(-0.035, 0.035)
+    pitch += rnd.uniform(-0.45, 0.45)
+    pause *= rnd.uniform(0.85, 1.15)
+    return speed, pitch, pause, gain
+
+
+def _pitch_shift(x, sr, semitones):
+    """Tonhöhe verschieben, Dauer beibehalten (ffmpeg asetrate + atempo)."""
+    if abs(semitones) < 0.05:
+        return x
+    f = 2 ** (semitones / 12)
+    r = subprocess.run(["ffmpeg", "-v", "error", "-f", "f32le", "-ar", str(sr), "-ac", "1", "-i", "-",
+                        "-af", f"asetrate={sr * f:.0f},aresample={sr},atempo={1 / f:.5f}",
+                        "-f", "f32le", "-ar", str(sr), "-ac", "1", "-"],
+                       input=np.asarray(x, np.float32).tobytes(), capture_output=True)
+    y = np.frombuffer(r.stdout, np.float32)
+    return y if r.returncode == 0 and len(y) else x
+
+
 def _tts_kokoro(cfg, text, out: Path, voice=None):
     from kokoro_onnx import Kokoro
     d = kokoro_dir(cfg)
     if not all((d / f).exists() for f in KOKORO_FILES.values()):
         raise RuntimeError("Kokoro-Stimme fehlt – Einstellungen → „KI-Werkzeuge installieren“.")
-    k = Kokoro(str(d / KOKORO_FILES["model"]), str(d / KOKORO_FILES["voices"]))
+    key = str(d)
+    if key not in _KOKORO:
+        _KOKORO[key] = Kokoro(str(d / KOKORO_FILES["model"]), str(d / KOKORO_FILES["voices"]))
+    k = _KOKORO[key]
     voice = (voice or settings(cfg)["voice"]).split(":", 1)[1]
     lang = "en-gb" if voice.startswith("b") else "en-us"
-    samples, sr = k.create(text, voice=voice, speed=settings(cfg)["speed"], lang=lang)
+    base = settings(cfg)["speed"]
+    sents = _sentences(text)
+    if settings(cfg).get("expressive", True) and sents:
+        # 🎭 Lebendig: jeder Satz mit eigenem Tempo, eigener Tonhöhe und passender Pause danach
+        rnd = random.Random(hash(text) & 0xFFFFFFFF)
+        chunks, sr = [], 24000
+        for i, s in enumerate(sents):
+            sp, pt, pause, gain = _prosody(s, i, len(sents), rnd)
+            smp, sr = k.create(s, voice=voice, speed=max(0.6, min(1.6, base * sp)), lang=lang)
+            smp = _pitch_shift(np.asarray(smp, np.float32), sr, pt) * gain
+            chunks += [smp, np.zeros(int(sr * pause), np.float32)]
+        samples = np.concatenate(chunks)
+    else:
+        samples, sr = k.create(text, voice=voice, speed=base, lang=lang)
     pcm = (np.clip(np.asarray(samples, dtype=np.float32), -1, 1) * 32767).astype(np.int16)
     out.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(out), "wb") as wf:

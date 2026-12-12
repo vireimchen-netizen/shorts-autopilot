@@ -1,5 +1,13 @@
 # Neuerungen
 
+## 2.14.0
+- 🎭 Lebendige Stimme (Kokoro): jeder Satz bekommt eigenes Tempo, eigene Tonhöhe und eine passende Pause –
+  Fragen etwas höher mit Nachdenk-Pause, Ausrufe schneller und lauter, kurze Sätze betont und tiefer, „…“ baut
+  Spannung auf, Luft nach dem Hook und vor dem Schlusssatz. Abschaltbar unter Einstellungen
+- Skripte werden „zum Sprechen“ geschrieben: Wechsel aus sehr kurzen und längeren Sätzen, rhetorische Fragen,
+  Reaktionen („Here's the crazy part…“)
+- Kokoro-Modell wird nur noch einmal pro Lauf geladen (schneller)
+
 ## 2.13.0
 - ✨ Mund-Nachschärfung (GFPGAN 1.4, kostenlos, Apache-2.0): Wenn der Moderator groß zu sehen ist und spricht,
   werden Lippen und Zähne nachgeschärft (nur Mund/Kinn, der Rest des Gesichts bleibt original). Kostet ca. 1–1,5 s
