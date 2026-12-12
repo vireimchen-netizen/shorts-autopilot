@@ -1,5 +1,15 @@
 # Neuerungen
 
+## 2.22.0
+- 🩺 Quellen prüfen (Tab Eingaben): Die App testet jeden Feed (erreichbar? wie viele frische Meldungen in 48 h?) und
+  zeigt die Bilanz: wie viele Skripte daraus entstanden, Ø Prüfnote, wie viele freigegeben/abgelehnt.
+  Urteil pro Quelle: ❌ nicht erreichbar · 💤 kaum frische Meldungen · 👍 liefert gute Storys · 👎 schwache Storys · 🆗.
+- 🔎 Google-News-Suche als Quelle: Suchbegriff eingeben (z. B. „humanoid robot“), EN oder DE – wird als Feed mit den
+  Meldungen der letzten 2 Tage angelegt.
+- Mehr Quellen-Vorschläge: The Decoder (EN/DE), Ars Technica AI, VentureBeat AI, New Atlas Robotik, OpenAI News,
+  Google DeepMind, NVIDIA Blog, Hacker News.
+- Claude-Befehl `agent sources --topic T` (Quellen-Bilanz als JSON) für die Kanal-Analyse.
+
 ## 2.21.1
 - Logos nur noch für echte Firmen/Produkte (keine Allgemeinbegriffe wie „AI solutions“), jedes Logo max. 2× pro Short.
 - Prüfinstanz strenger: unbelegte Behauptungen → Sinn max. 4, vage Zukunfts-Hype ohne konkreten Fakt → max. 5,

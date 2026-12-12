@@ -352,6 +352,38 @@ def inputs_language():
     return go("inputs", tn, msg="Sprache gespeichert.")
 
 
+SRC_REPORT = {}
+
+
+@app.post("/inputs/sources_check")
+def inputs_sources_check():
+    from shorts import news
+    c = cfg()
+    tn = cur_topic(c)
+    t = C.topic(c, tn) or abort(404)
+    SRC_REPORT[tn] = news.source_report(db(c), t)
+    bad = sum(1 for r in SRC_REPORT[tn] if "❌" in r["verdict"])
+    return go("inputs", tn, msg=f"Quellen geprüft: {len(SRC_REPORT[tn])} Feeds" + (f", {bad} nicht erreichbar" if bad else "")
+              + " – Ergebnis steht bei jeder Quelle.")
+
+
+@app.post("/inputs/google_news")
+def inputs_google_news():
+    from shorts import news
+    c = cfg()
+    tn = cur_topic(c)
+    t = C.topic(c, tn) or abort(404)
+    q = request.form.get("q", "").strip()[:80]
+    lang = "de" if request.form.get("lang") == "de" else "en"
+    if q:
+        url = news.google_news_url(q, lang)
+        feeds = t["inputs"].setdefault("feeds", [])
+        if url not in [f["url"] for f in feeds]:
+            feeds.append({"url": url, "label": f"{'🇩🇪 ' if lang == 'de' else ''}Google News: {q}"})
+            C.save(c)
+    return go("inputs", tn, msg=f"Google-News-Suche „{q}“ hinzugefügt.")
+
+
 @app.post("/inputs/goals")
 def inputs_goals():
     c = cfg()
@@ -1408,7 +1440,7 @@ def index():
         PAGE, c=c, tab=tab, providers=providers.PROVIDERS,
         sample=_mtime(__import__("shorts.studio", fromlist=["sdir"]).sdir(c) / "voice_sample.wav") if tab == "settings" else 0, av=_avatar_info(c) if tab == "avatar" else None, studio=_studio_info(c) if tab == "settings" else None, suggested_feeds=__import__("shorts.news", fromlist=["SUGGESTED"]).SUGGESTED,
         music=sorted(p.name for p in __import__("shorts.animated", fromlist=["music_dir"]).music_dir(c).glob("*") if p.is_file()) if tab == "settings" and __import__("shorts.animated", fromlist=["music_dir"]).music_dir(c).exists() else [], voices=__import__("shorts.animated", fromlist=["VOICES"]).VOICES, msg=request.args.get("msg"), tn=tn, topic=C.topic(c, tn),
-        groups=groups, counts=counts, scripts=_scripts_view(d, tn) if tab == "scripts" else None, report=learn.report(d, None if tn in (None, "*") else tn),
+        groups=groups, counts=counts, src_report=SRC_REPORT if tab == "inputs" else None, scripts=_scripts_view(d, tn) if tab == "scripts" else None, report=learn.report(d, None if tn in (None, "*") else tn),
         job=JOB["name"], port=PORT, now=time.strftime("%H:%M"),
         version=version_info() if tab == "settings" else None, app_version=read_version(),
         yt_today=pipeline.youtube_today(d), disk=_disk(c),
@@ -1561,8 +1593,17 @@ erfolgreiche YouTube-Videos (offizielle Schnittstelle, kein Download), recherchi
 {% if topic.mode=='animated' %}<div class="card"><h2>📰 News-Feeds</h2>
 <p class="mut">Aktuelle Tech-Meldungen als Ideen: Die App liest Schlagzeile und Kurztext, die KI erzählt die Fakten in eigenen Worten
 neu, die Quelle steht in der Beschreibung. Ideal für „AI &amp; Robot News in 40 Sekunden“.</p>
-<table>{% for fd in topic.inputs.feeds %}<tr><td style="word-break:break-all"><b>{{fd.label or fd.url}}</b>{% if fd.label %}<br><span class="mut">{{fd.url}}</span>{% endif %}</td>
+{% set rep = src_report.get(topic.name) if src_report else None %}
+<table>{% for fd in topic.inputs.feeds %}{% set r = (rep|selectattr('url','equalto',fd.url)|list|first) if rep else None %}<tr><td style="word-break:break-all"><b>{{fd.label or fd.url}}</b>{% if fd.label %}<br><span class="mut">{{fd.url[:90]}}</span>{% endif %}
+{% if r %}<br><span class="pill {{'ok' if '👍' in r.verdict else 'warn' if ('❌' in r.verdict or '👎' in r.verdict or '💤' in r.verdict) else ''}}">{{r.verdict}}</span>
+<span class="mut" style="font-size:12px">{% if r.ok %}{{r.fresh}} Meldungen in 48 h{% if r.newest_h is not none %} · neueste vor {{r.newest_h}} h{% endif %}{% else %}{{r.error}}{% endif %}{% if r.scripts %} · {{r.scripts}} Skripte, Ø {{r.avg or '–'}}/10, {{r.good}} freigegeben, {{r.rejected}} abgelehnt{% endif %}</span>{% endif %}</td>
 <td align=right><form class="inline" method="post" action="/inputs/del/feed/{{loop.index0}}"><button class="mini sec">Entfernen</button></form></td></tr>{% endfor %}</table>
+{% if topic.inputs.feeds %}<form method="post" action="/inputs/sources_check" style="margin-top:8px"><button class="mini">🩺 Quellen prüfen</button>
+<span class="mut" style="font-size:12px">testet jede Quelle und zeigt, wie gut ihre Storys bisher bewertet wurden</span></form>{% endif %}
+<p class="mut" style="margin:12px 0 6px"><b>🔎 Google-News-Suche als Quelle</b> – liefert Meldungen der letzten 2 Tage zu einem Begriff
+(z. B. „humanoid robot“, „OpenAI“, „Figure AI“). Gut für gezielte Themen; der Kurztext ist dort knapp.</p>
+<form class="row" method="post" action="/inputs/google_news"><input type="text" name="q" placeholder="Suchbegriff, z. B. humanoid robot" required>
+<select name="lang"><option value="en">🇬🇧 englische News</option><option value="de">🇩🇪 deutsche News</option></select><button class="sec">Hinzufügen</button></form>
 <p class="mut" style="margin:10px 0 6px">Schnell hinzufügen:</p><div class="btns" style="margin-top:0">
 {% for label, url in suggested_feeds.items() if url not in topic.inputs.feeds|map(attribute='url')|list %}
 <form method="post" action="/inputs/add"><input type="hidden" name="kind" value="feed"><input type="hidden" name="url" value="{{url}}"><input type="hidden" name="label" value="{{label}}"><button class="mini sec">+ {{label}}</button></form>{% endfor %}</div><br>

@@ -15,16 +15,87 @@ import requests
 UA = {"User-Agent": "ShortsAutopilot/2.3 (self-hosted; RSS reader)"}
 
 SUGGESTED = {
+    # harte Tech-News (Englisch)
     "The Verge – AI": "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml",
     "TechCrunch – AI": "https://techcrunch.com/category/artificial-intelligence/feed/",
     "TechCrunch – Robotics": "https://techcrunch.com/category/robotics/feed/",
+    "The Decoder (EN)": "https://the-decoder.com/feed/",
+    "Ars Technica – AI": "https://arstechnica.com/ai/feed/",
+    "VentureBeat – AI": "https://venturebeat.com/category/ai/feed/",
     "IEEE Spectrum – Robotics": "https://spectrum.ieee.org/feeds/topic/robotics.rss",
-    "MIT Technology Review – AI": "https://www.technologyreview.com/topic/artificial-intelligence/feed",
     "The Robot Report": "https://www.therobotreport.com/feed/",
+    "New Atlas – Robotics": "https://newatlas.com/robotics/index.rss",
+    "MIT Technology Review – AI": "https://www.technologyreview.com/topic/artificial-intelligence/feed",
+    # direkt von den Firmen (Ankündigungen = echte News)
+    "OpenAI News": "https://openai.com/news/rss.xml",
+    "Google DeepMind Blog": "https://deepmind.google/blog/rss.xml",
+    "NVIDIA Blog": "https://blogs.nvidia.com/feed/",
+    # was die Tech-Szene gerade diskutiert
+    "Hacker News – KI (100+ Punkte)": "https://hnrss.org/newest?q=AI+OR+LLM+OR+robot&points=100",
+    # Deutsch
+    "🇩🇪 The Decoder": "https://the-decoder.de/feed/",
     "🇩🇪 heise – KI": "https://www.heise.de/thema/Kuenstliche-Intelligenz.xml",
     "🇩🇪 t3n – KI": "https://t3n.de/tag/kuenstliche-intelligenz/rss.xml",
     "🇩🇪 golem – KI": "https://rss.golem.de/rss.php?tp=ki&feed=RSS2.0",
 }
+
+
+def google_news_url(query, lang="en"):
+    """Google-News-Suche als Feed (nur Meldungen der letzten 2 Tage)."""
+    from urllib.parse import quote_plus
+    q = quote_plus(f"{query} when:2d")
+    if lang == "de":
+        return f"https://news.google.com/rss/search?q={q}&hl=de&gl=DE&ceid=DE:de"
+    return f"https://news.google.com/rss/search?q={q}&hl=en-US&gl=US&ceid=US:en"
+
+
+def check(url, timeout=12):
+    """Quelle testen: erreichbar? wie viele Meldungen, wie viele aus den letzten 48 h, neueste wann?"""
+    try:
+        items = fetch(url, timeout=timeout)
+    except Exception as ex:  # noqa: BLE001
+        return {"ok": False, "error": str(ex)[:120], "items": 0, "fresh": 0, "newest_h": None}
+    now = time.time()
+    pubs = [i["published"] for i in items if i["published"]]
+    fresh = sum(1 for p in pubs if now - p < 48 * 3600)
+    return {"ok": bool(items), "error": "" if items else "keine Meldungen im Feed", "items": len(items),
+            "fresh": fresh, "newest_h": round((now - max(pubs)) / 3600, 1) if pubs else None,
+            "sample": items[0]["title"] if items else ""}
+
+
+def source_report(db, t):
+    """Pro Quelle des Themas: Erreichbarkeit + was daraus wurde (Skripte, Ø Note, freigegeben, produziert)."""
+    import json as _json
+    from concurrent.futures import ThreadPoolExecutor
+    feeds = t["inputs"].get("feeds", [])
+    with ThreadPoolExecutor(8) as ex:
+        checks = list(ex.map(lambda f: check(f["url"]), feeds))
+    stats = {}
+    for r in db.q("SELECT idea, status, score FROM scripts WHERE topic=?", (t["name"],)):
+        try:
+            ch = _json.loads(r["idea"]).get("channel", "")
+        except ValueError:
+            continue
+        s = stats.setdefault(ch, {"scripts": 0, "scores": [], "good": 0, "produced": 0, "rejected": 0})
+        s["scripts"] += 1
+        if r["score"] is not None:
+            s["scores"].append(r["score"])
+        s["good"] += r["status"] in ("approved", "produced")
+        s["produced"] += r["status"] == "produced"
+        s["rejected"] += r["status"] == "rejected"
+    out = []
+    for f, c in zip(feeds, checks):
+        s = stats.get(f.get("label") or "", None) or stats.get(f["url"], None) or \
+            next((v for k, v in stats.items() if k and (k in (f.get("label") or "") or (f.get("label") or "") in k)), None) \
+            or {"scripts": 0, "scores": [], "good": 0, "produced": 0, "rejected": 0}
+        avg = round(sum(s["scores"]) / len(s["scores"]), 1) if s["scores"] else None
+        verdict = ("❌ nicht erreichbar" if not c["ok"] else "💤 kaum frische Meldungen" if c["fresh"] == 0
+                   else "👍 liefert gute Storys" if avg and avg >= 7 else "👎 Storys meist schwach" if avg and avg < 6
+                   else "🆗")
+        out.append({"label": f.get("label") or f["url"], "url": f["url"], **c, "scripts": s["scripts"],
+                    "avg": avg, "good": s["good"], "produced": s["produced"], "rejected": s["rejected"],
+                    "verdict": verdict})
+    return out
 
 
 def _text(el):

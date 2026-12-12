@@ -17,6 +17,7 @@
   python main.py agent script ID                     # Skript (EN/DE) mit Bewertung
   python main.py agent script-approve ID [ID …] | script-reject ID [ID …]
   python main.py agent script-review ID --file BEWERTUNG.json   # Claude-Bewertung speichern
+  python main.py agent sources --topic T              # jede Quelle testen + Bilanz (Skripte, Ø Note, freigegeben)
   python main.py agent ideas --topic T [--limit N]   # aktuelle Story-Ideen mit Trend-Wert (für Claude)
   python main.py agent produce --topic T --file SKRIPT.json [--check]
                                               # von Claude geschriebenes Skript (EN/DE) als Short produzieren
@@ -257,6 +258,12 @@ def run(cfg, db, a):
                 db.set_script(i, status="approved" if cmd == "script-approve" else "rejected",
                               note="von Claude " + ("freigegeben" if cmd == "script-approve" else "abgelehnt"))
             _out({"ok": True, cmd: ids})
+    elif cmd == "sources":
+        from . import news
+        t = _topic(cfg, a.topic)
+        _out({"topic": t["name"], "sources": news.source_report(db, t),
+              "suggested_not_used": {k: v for k, v in news.SUGGESTED.items()
+                                     if v not in [f["url"] for f in t["inputs"].get("feeds", [])]}})
     elif cmd == "ideas":
         from . import animated
         t = _topic(cfg, a.topic)

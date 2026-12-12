@@ -37,6 +37,7 @@ bewerten kann (messbar/prüfbar, z. B. „Jeder Short endet mit einer Frage zum 
 Anwenden **nur nach OK**:
 - `.venv/bin/python main.py agent goals --topic NAME --set "…" [--min 6.5]`
 - `.venv/bin/python main.py agent style --topic NAME --set "…"`
+- `.venv/bin/python main.py agent sources --topic NAME` – jede Quelle testen + Bilanz (Skripte, Ø Note); ❌/👎-Quellen zum Entfernen vorschlagen
 - `.venv/bin/python main.py agent feeds --topic NAME --add URL --label NAME` / `--remove URL`
 - `.venv/bin/python main.py agent queries --topic NAME --add "…"` / `--remove "…"`
 
