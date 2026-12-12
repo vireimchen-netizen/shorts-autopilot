@@ -330,3 +330,82 @@ def enhance(cfg, frame, lm5, strength=0.85):
     m = mask[y0:y1, x0:x1]
     frame[y0:y1, x0:x1] = (frame[y0:y1, x0:x1] * (1 - m) + back[y0:y1, x0:x1] * m).astype(np.uint8)
     return frame
+
+
+# ---------------------------------------------------------------- EDTalk (256 px): deutlich feinere Lippen als Wav2Lip
+ED_MODEL = "edtalk_256.onnx"
+ED_URL = "https://github.com/facefusion/facefusion-assets/releases/download/models-3.3.0/" + ED_MODEL
+_ed = None
+_ed_mask = None
+
+
+def _ed_session(cfg, log=print):
+    """EDTalk-Modell (~270 MB, einmalig laden)."""
+    global _ed
+    if _ed is None:
+        import onnxruntime as ort
+        p = C.work_dir(cfg) / "models" / ED_MODEL
+        if not p.exists() or p.stat().st_size < 250_000_000:
+            import requests
+            p.parent.mkdir(parents=True, exist_ok=True)
+            log("   ⬇ Lippen-Modell EDTalk wird einmalig geladen (~270 MB) …")
+            part = p.with_suffix(".part")
+            with requests.get(ED_URL, stream=True, timeout=60) as r:
+                r.raise_for_status()
+                with open(part, "wb") as f:
+                    for chunk in r.iter_content(1 << 20):
+                        f.write(chunk)
+            part.replace(p)
+        so = ort.SessionOptions()
+        so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        _ed = ort.InferenceSession(str(p), so, providers=["CPUExecutionProvider"])
+    return _ed
+
+
+def _ed_lip_mask():
+    """Weiche Maske nur für Lippen und Mundumgebung im 256er-Raster (Augen/Nase bleiben original)."""
+    global _ed_mask
+    if _ed_mask is None:
+        m = np.zeros((256, 256), np.float32)
+        cv2.ellipse(m, (128, 187), (52, 34), 0, 0, 360, 1.0, -1, cv2.LINE_AA)
+        _ed_mask = cv2.GaussianBlur(m, (0, 0), 9)
+    return _ed_mask
+
+
+def edtalk(cfg, frame, lm5, mel, weight=1.0, prev=None):
+    """Mund im Bild per EDTalk zur Sprache bewegen. mel: (80,16). prev: geglättete Ausgabe des Vorbilds (gegen Flackern).
+    Rückgabe: Ausgabe-Gesicht (256×256, float) für die Glättung im nächsten Bild."""
+    T = FFHQ * (256 / 512)
+    M, _ = cv2.estimateAffinePartial2D(np.asarray(lm5, np.float32), T, method=cv2.LMEDS)
+    if M is None:
+        return prev
+    crop = cv2.warpAffine(frame, M, (256, 256), borderMode=cv2.BORDER_REPLICATE, flags=cv2.INTER_AREA)
+    x = (crop[:, :, ::-1].astype(np.float32) / 255.0).transpose(2, 0, 1)[None]
+    sess = _ed_session(cfg)
+    y = sess.run(None, {"source": np.asarray(mel, np.float32)[None, None], "target": x,
+                        "weight": np.array([weight], np.float32)})[0][0]
+    out = np.clip(y, 0, 1).transpose(1, 2, 0)[:, :, ::-1] * 255.0
+    if prev is not None and prev.shape == out.shape:
+        out = out * 0.75 + prev * 0.25  # leichte zeitliche Glättung
+    mask = _ed_lip_mask()
+    # Farbe an das Original angleichen (EDTalk verschiebt Hautton leicht)
+    w3 = mask[..., None]
+    diff = ((crop.astype(np.float32) - out) * w3).sum((0, 1)) / max(w3.sum(), 1)
+    fixed = np.clip(out + diff * 0.8, 0, 255)
+    h, w = frame.shape[:2]
+    inv = cv2.invertAffineTransform(M)
+    # nur den Bereich um den Mund zurückrechnen (schneller als das ganze Bild)
+    pts = cv2.transform(np.array([[[0, 120], [256, 120], [0, 256], [256, 256]]], np.float32), inv)[0]
+    x0, y0 = np.floor(pts.min(0)).astype(int)
+    x1, y1 = np.ceil(pts.max(0)).astype(int)
+    x0, y0, x1, y1 = max(0, x0), max(0, y0), min(w, x1), min(h, y1)
+    if x1 - x0 < 4 or y1 - y0 < 4:
+        return out
+    inv_s = inv.copy()
+    inv_s[:, 2] -= (x0, y0)
+    back = cv2.warpAffine(fixed.astype(np.float32), inv_s, (x1 - x0, y1 - y0), flags=cv2.INTER_CUBIC,
+                          borderMode=cv2.BORDER_REPLICATE)
+    m = cv2.warpAffine(mask, inv_s, (x1 - x0, y1 - y0))[..., None]
+    reg = frame[y0:y1, x0:x1].astype(np.float32)
+    frame[y0:y1, x0:x1] = np.clip(reg * (1 - m) + back * m, 0, 255).astype(np.uint8)
+    return out

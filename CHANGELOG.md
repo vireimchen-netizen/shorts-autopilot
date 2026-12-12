@@ -1,5 +1,11 @@
 # Neuerungen
 
+## 2.17.0
+- 👄 Bessere Lippen: neues KI-Lippenmodell EDTalk (256 px statt 96 px bei Wav2Lip) für die Gestik-Clips. Echte
+  Lippenformen mit geschlossenen Lippen, Zähnen und runden Vokalen, nur die Mundpartie wird ersetzt, Hautton
+  angeglichen, leicht geglättet gegen Flackern. Einmaliger Download ~270 MB. Code-Lizenz Apache-2.0.
+  Einstellungen → Animierte Shorts → „KI-Lippen“ (Wav2Lip bleibt wählbar und springt automatisch ein, falls EDTalk fehlt).
+
 ## 2.16.0
 - 🇬🇧+🇩🇪 Jede Story in beiden Sprachen: neue Standard-Einstellung „Englisch UND Deutsch“ (Eingänge → Sprache). Die Story
   wird einmal recherchiert und geprüft, dann ins Deutsche übertragen und mit denselben KI-Bildern produziert.

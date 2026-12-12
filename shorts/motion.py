@@ -191,8 +191,16 @@ def render_base(cfg, slot, audio: Path, spans, out: Path, fps=FPS, lips=True, sh
                 log(f"   ⚠ Nachschärfung nicht verfügbar: {str(ex)[:120]}")
                 sharp = None
     mels = lipsync.mel_chunks(wav, n, fps) if lips else None
+    state = {}
+    if lips and lip_engine(cfg) == "edtalk":
+        try:
+            lipsync._ed_session(cfg, log)
+            log(f"   👄 EDTalk-Lippen für {int(on.sum())} Bilder (ca. {on.sum() * 0.8 / 60:.0f} Min.) …")
+        except Exception as ex:  # noqa: BLE001
+            log(f"   ⚠ EDTalk nicht verfügbar ({str(ex)[:100]}) – nutze Wav2Lip")
+            state["ed_failed"] = True
     if lips:
-        lipsync._session(cfg)  # Modell vorab laden (Download beim ersten Mal)
+        lipsync._session(cfg)  # Wav2Lip als Rückfall vorab laden (Download beim ersten Mal)
     all_boxes = []
     out.parent.mkdir(parents=True, exist_ok=True)
     enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}",
@@ -212,10 +220,10 @@ def render_base(cfg, slot, audio: Path, spans, out: Path, fps=FPS, lips=True, sh
                 all_boxes.append(box)
                 fi += 1
                 if len(buf) == 32:
-                    _flush(cfg, buf, on, mels, enc, lips, sharp)
+                    _flush(cfg, buf, on, mels, enc, lips, sharp, state)
                     buf = []
             if buf:
-                _flush(cfg, buf, on, mels, enc, lips, sharp)
+                _flush(cfg, buf, on, mels, enc, lips, sharp, state)
             cap.release()
         enc.stdin.close()
     except BrokenPipeError:
@@ -227,9 +235,34 @@ def render_base(cfg, slot, audio: Path, spans, out: Path, fps=FPS, lips=True, sh
     return out, med
 
 
-def _flush(cfg, buf, on, mels, enc, lips, sharp=None):
+def lip_engine(cfg):
+    """„edtalk“ (256 px, natürlichere Lippen, langsamer) oder „wav2lip“ (96 px, schnell)."""
+    return (cfg.get("animated") or {}).get("lip_engine", "edtalk")
+
+
+def _flush(cfg, buf, on, mels, enc, lips, sharp=None, state=None):
     from . import lipsync
     todo = [(fr, box, i) for fr, box, i in buf if lips and on[i] and box[2] - box[0] > 20 and box[3] - box[1] > 20]
+    state = state if state is not None else {}
+    if todo and lip_engine(cfg) == "edtalk" and not state.get("ed_failed"):
+        try:
+            for fr, box, i in todo:
+                lm = landmarks(cfg, fr)
+                if not lm:
+                    state["prev"] = None
+                    continue
+                prev = state.get("prev") if state.get("last") == i - 1 else None
+                state["prev"] = lipsync.edtalk(cfg, fr, lm, mels[i], 1.0, prev)
+                state["last"] = i
+                if sharp is not None and sharp[i]:
+                    try:
+                        lipsync.enhance(cfg, fr, lm, 0.6)
+                    except Exception:  # noqa: BLE001
+                        pass
+            todo = []
+        except Exception as ex:  # noqa: BLE001
+            print(f"   ⚠ EDTalk nicht verfügbar ({str(ex)[:100]}) – nutze Wav2Lip")
+            state["ed_failed"] = True
     if todo:
         lms = {i: landmarks(cfg, fr) for fr, _, i in todo if sharp is not None and sharp[i]}
         prepped = [lipsync.prep(fr, box) for fr, box, _ in todo]

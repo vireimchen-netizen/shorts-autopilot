@@ -706,6 +706,8 @@ def animated_settings():
         a["layout"] = f["layout"]
         a["mix_video"] = bool(f.get("mix_video"))
         a["lip_enhance"] = bool(f.get("lip_enhance"))
+        if f.get("lip_engine") in ("edtalk", "wav2lip"):
+            a["lip_engine"] = f["lip_engine"]
         a["expressive"] = bool(f.get("expressive"))
     if "tag" in f:
         a["tag"] = f.get("tag", "").strip()[:40]
@@ -1810,6 +1812,9 @@ oder <a href="https://www.pexels.com/api/" target="_blank">Pexels</a> eintragen 
 <option value="pip" {{'selected' if c.animated.layout=='pip'}}>⭕ Moderator klein im Kreis, Bilder bildschirmfüllend</option>
 <option value="panel" {{'selected' if c.animated.layout=='panel'}}>🖥 Studio mit Bildschirm</option></select></label>
 <label><br><input type="checkbox" name="mix_video" value="1" {{'checked' if c.animated.mix_video}}> Kurze Videoausschnitte (Pixabay) zwischen die KI-Bilder mischen</label>
+<label>👄 KI-Lippen (bei Gestik-Clips)<br><select name="lip_engine">
+<option value="edtalk" {{'selected' if (c.animated.lip_engine or 'edtalk')=='edtalk'}}>EDTalk 256 px – natürlichste Lippen (Standard, ca. 0,6 s/Bild)</option>
+<option value="wav2lip" {{'selected' if c.animated.lip_engine=='wav2lip'}}>Wav2Lip 96 px – schneller, gröber</option></select></label>
 <label><br><input type="checkbox" name="lip_enhance" value="1" {{'checked' if c.animated.lip_enhance is not defined or c.animated.lip_enhance}}> ✨ Mund nachschärfen, wenn der Moderator groß zu sehen ist (mit Gestik-Clips; ca. 1–1,5 s Rechenzeit pro Bild)</label>
 <label><br><input type="checkbox" name="expressive" value="1" {{'checked' if c.animated.expressive is not defined or c.animated.expressive}}> 🎭 Lebendige Stimme: Pausen, wechselnde Tonhöhe und Tempo pro Satz (Kokoro)</label>
 <label>Cloudflare Account-ID (optional) {% if c.animated.cf_token %}<span class="pill ok">eingerichtet</span>{% endif %}<br><input type="text" name="cf_account" value="{{c.animated.cf_account or ''}}" placeholder="für zuverlässigere KI-Bilder"></label>
