@@ -5,6 +5,7 @@ startest Läufe und siehst die Auswertung.
 """
 import contextlib
 import io
+import json
 import os
 import re
 import threading
@@ -359,6 +360,8 @@ def inputs_goals():
     t["goals"] = request.form.get("goals", "").strip()[:1500]
     try:
         t["review_min"] = max(0.0, min(9.0, float(request.form.get("review_min", 6))))
+        if "auto_release" in request.form:
+            t["auto_release"] = max(0.0, min(10.0, float(request.form["auto_release"])))
     except ValueError:
         pass
     C.save(c)
@@ -1205,6 +1208,50 @@ def clip_file(cid):
     return send_file(Path(row[0]["path"]).resolve(), mimetype="video/mp4")
 
 
+def _scripts_view(d, tn):
+    """Skript-Liste für den Reiter „Skripte“, gruppiert nach Status."""
+    rows = d.scripts(None if tn in (None, "*") else tn, None, 300)
+    out = {"approved": [], "pool": [], "rejected": [], "done": []}
+    for r in rows:
+        data = json.loads(r["data"] or "{}")
+        idea = json.loads(r["idea"] or "{}")
+        k = {"approved": "approved", "pool": "pool", "rejected": "rejected"}.get(r["status"], "done")
+        scs = data.get("scripts") or {}
+        first = scs.get("en") or scs.get("de") or {}
+        out[k].append({"id": r["id"], "topic": r["topic"], "status": r["status"], "score": r["score"],
+                       "review": json.loads(r["review"]) if r["review"] else None, "note": r["note"],
+                       "title": first.get("title") or r["title"], "hook": first.get("hook", ""),
+                       "src_title": idea.get("title", ""), "src": idea.get("channel", ""), "url": idea.get("url", ""),
+                       "heat": idea.get("heat"), "scripts": scs,
+                       "created": time.strftime("%d.%m. %H:%M", time.localtime(r["created_at"] or 0))})
+    out["done"].sort(key=lambda x: -x["id"])
+    return out
+
+
+@app.post("/script/<int:sid>/<action>")
+def script_action(sid, action):
+    c = cfg()
+    d = db(c)
+    r = d.script(sid) or abort(404)
+    if action == "approve":
+        d.set_script(sid, status="approved", note="von dir freigegeben")
+    elif action == "reject":
+        d.set_script(sid, status="rejected", note="von dir abgelehnt")
+    elif action == "pool":
+        d.set_script(sid, status="pool", note="")
+    elif action == "produce":
+        from shorts import animated
+        t = C.topic(c, r["topic"])
+        if not t:
+            abort(404)
+        d.set_script(sid, status="approved")
+        ok = start_job(f"Skript #{sid} produzieren",
+                       lambda c2, d2: animated.produce_script_row(c2, d2, C.topic(c2, r["topic"]), d2.script(sid)))
+        return redirect(url_for("index", tab="start" if ok else "scripts",
+                                msg=None if ok else "Es läuft gerade schon etwas – bitte warten."))
+    return redirect(url_for("index", tab="scripts") + f"#s{sid}")
+
+
 @app.post("/clip/<int:cid>/review")
 def clip_review(cid):
     c = cfg()
@@ -1354,12 +1401,13 @@ def index():
         t["clips"] = d.q("SELECT COUNT(*) n FROM clips WHERE topic=?", (t["name"],))[0]["n"]
     counts = {"clips": d.q("SELECT COUNT(*) n FROM clips")[0]["n"],
               "uploads": d.q("SELECT COUNT(*) n FROM uploads")[0]["n"],
-              "open": sum(opened.values()), "views": sum(views.values())}
+              "open": sum(opened.values()), "views": sum(views.values()),
+              "pool": d.q("SELECT COUNT(*) n FROM scripts WHERE status='pool'")[0]["n"]}
     resp = app.make_response(render_template_string(
         PAGE, c=c, tab=tab, providers=providers.PROVIDERS,
         sample=_mtime(__import__("shorts.studio", fromlist=["sdir"]).sdir(c) / "voice_sample.wav") if tab == "settings" else 0, av=_avatar_info(c) if tab == "avatar" else None, studio=_studio_info(c) if tab == "settings" else None, suggested_feeds=__import__("shorts.news", fromlist=["SUGGESTED"]).SUGGESTED,
         music=sorted(p.name for p in __import__("shorts.animated", fromlist=["music_dir"]).music_dir(c).glob("*") if p.is_file()) if tab == "settings" and __import__("shorts.animated", fromlist=["music_dir"]).music_dir(c).exists() else [], voices=__import__("shorts.animated", fromlist=["VOICES"]).VOICES, msg=request.args.get("msg"), tn=tn, topic=C.topic(c, tn),
-        groups=groups, counts=counts, report=learn.report(d, None if tn in (None, "*") else tn),
+        groups=groups, counts=counts, scripts=_scripts_view(d, tn) if tab == "scripts" else None, report=learn.report(d, None if tn in (None, "*") else tn),
         job=JOB["name"], port=PORT, now=time.strftime("%H:%M"),
         version=version_info() if tab == "settings" else None, app_version=read_version(),
         yt_today=pipeline.youtube_today(d), disk=_disk(c),
@@ -1428,8 +1476,8 @@ a.dl.mini{padding:4px 10px;font-size:13px}
  .grid{grid-template-columns:repeat(2,1fr)}.stats{grid-template-columns:repeat(2,1fr)}.stats b{font-size:22px}}details summary{cursor:pointer;color:var(--mut);font-size:13px}
 </style></head><body>
 <header><b>🎬 Shorts Autopilot <span class="mut" style="font-weight:400;font-size:12px">v{{app_version}}</span></b><nav>
-{% for k,l in [('start','Start'),('topics','Themen'),('inputs','Eingänge'),('outputs','Ausgänge'),('clips','Vorschläge'),('stats','Auswertung'),('avatar','Avatar'),('settings','Einstellungen')] %}
-<a href="/?tab={{k}}" class="{{'on' if tab==k}}">{{l}}{% if k=='clips' and counts.open %} <span class="badge">{{counts.open}}</span>{% endif %}</a>{% endfor %}</nav></header><main>
+{% for k,l in [('start','Start'),('topics','Themen'),('inputs','Eingänge'),('outputs','Ausgänge'),('scripts','Skripte'),('clips','Vorschläge'),('stats','Auswertung'),('avatar','Avatar'),('settings','Einstellungen')] %}
+<a href="/?tab={{k}}" class="{{'on' if tab==k}}">{{l}}{% if k=='clips' and counts.open %} <span class="badge">{{counts.open}}</span>{% endif %}{% if k=='scripts' and counts.pool %} <span class="badge">{{counts.pool}}</span>{% endif %}</a>{% endfor %}</nav></header><main>
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 {% if job and tab!='start' %}<div class="msg" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
 <span>⏳ Läuft: <b>{{job}}</b> · <a href="/?tab=start">Protokoll</a></span>
@@ -1532,13 +1580,16 @@ produziert, mit denselben Bildern. Im Reiter „Konten“ stellst du bei jedem K
 <b>Hook</b> (stoppt es das Scrollen?), <b>Viralität</b> (Neugier, Überraschung, Tempo, Pointe),
 <b>Sinnhaftigkeit</b> (eine klare Story, logisch, durch Fakten gedeckt) und <b>Passung zu deinen Zielen</b>.
 Liegt es unter dem Mindestwert, schreibt die KI es einmal mit der Kritik neu. Ist es dann immer noch schwach, wird
-die Story übersprungen.</p>
+die Story übersprungen. Alle bewerteten Skripte landen im Reiter <a href="/?tab=scripts">„Skripte“</a>; produziert wird nur,
+was freigegeben ist (von dir oder automatisch ab der eingestellten Note).</p>
 <form method="post" action="/inputs/goals">
 <label class="mut">Ziele dieses Kanals (Deutsch ist ok): Zielgruppe, was Zuschauer mitnehmen sollen, Ton, No-Gos</label>
 <textarea name="goals" rows="5" style="width:100%;margin:6px 0;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit"
 placeholder="z. B. Zielgruppe: Tech-Interessierte 18–35 ohne Fachwissen. Ziel: in unter 60 Sekunden die wichtigste KI-/Roboter-News des Tages verstehen und staunen. Jeder Short endet mit einer Frage, die zum Kommentieren anregt. Ziel: Abonnenten gewinnen. No-Gos: Panikmache, unbelegte Behauptungen, Clickbait, der nicht eingelöst wird.">{{topic.goals or ''}}</textarea>
 <div class="row"><label class="mut">Mindestwert <select name="review_min">
 {% for v in [0,5,5.5,6,6.5,7,7.5,8] %}<option value="{{v}}" {{'selected' if (topic.review_min if topic.review_min is defined else 6)|float==v}}>{{'aus (keine Prüfung)' if v==0 else v}}</option>{% endfor %}</select></label>
+<label class="mut">Skripte automatisch freigeben ab <select name="auto_release">
+{% for v in [0,6,6.5,7,7.5,8,8.5] %}<option value="{{v}}" {{'selected' if (topic.auto_release if topic.auto_release is defined else 7)|float==v}}>{{'nie (alles selbst freigeben)' if v==0 else v}}</option>{% endfor %}</select></label>
 <button class="sec">Ziele speichern</button></div></form>
 <p class="mut" style="margin-top:8px">Empfehlung: 6 zum Start. Höher = weniger, aber bessere Shorts. Die Noten siehst du später bei jedem Clip (🧪).</p></div>
 <div class="card"><h2>⭐ Vorbilder & Stil</h2>
@@ -1622,6 +1673,31 @@ oder ein direkter Datei-Link (nur „eigen/lizenziert“). Wird beim nächsten L
 <form class="row" method="post" action="/outputs/add"><input type="hidden" name="type" value="instagram"><select name="topic" title="Thema" required>{% for t in c.topics %}<option value="{{t.name}}" {{'selected' if tn==t.name}}>{{t.name}}</option>{% endfor %}</select>
 <select name="language" title="Sprache der Videos für dieses Konto"><option value="">🌍 alle Sprachen</option><option value="en" {{'selected' if ''=='en'}}>🇬🇧 nur Englisch</option><option value="de" {{'selected' if ''=='de'}}>🇩🇪 nur Deutsch</option></select><input type="text" name="name" placeholder="Name, z. B. insta-haupt" required><input type="text" name="user_id" placeholder="Instagram User-ID" required>
 <input type="password" name="access_token" placeholder="Access-Token" required><input type="text" name="hashtags" placeholder="#reels #motivation"><button>Hinzufügen</button></form></div>
+
+{% elif tab=='scripts' %}
+<div class="card"><h2>📝 Skript-Liste{% if tn and tn!='*' %} für „{{tn}}“{% endif %}</h2>
+<p class="mut">Die App sammelt die Storys aus deinen Quellen, schreibt dazu Skripte (Englisch + Deutsch) und lässt
+jedes bewerten: Hook, Viralität, Sinn, Kanalziele. <b>Produziert werden nur freigegebene Skripte</b>, die besten zuerst.
+Das spart Rechenzeit und Bild-Kontingent. Automatische Freigabe ab einer Note stellst du unter Eingänge → 🎯 Kanalziele ein.</p></div>
+{% for key, label, open_ in [('approved','✅ Freigegeben – wird beim nächsten Lauf produziert',True),('pool','⏳ Wartet auf Freigabe',True),('rejected','✗ Abgelehnt',False),('done','📦 Erledigt / verfallen',False)] %}
+<div class="card"><details {{'open' if open_ and scripts[key]}}><summary><b style="font-size:16px;color:var(--fg)">{{label}} ({{scripts[key]|length}})</b></summary>
+{% for s in scripts[key] %}<div id="s{{s.id}}" style="border-top:1px solid var(--line);padding:12px 0;margin-top:10px">
+<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:start"><div style="flex:1 1 300px">
+{% if s.review %}<span class="pill {{'ok' if s.review.total>=7 else 'warn' if s.review.total<6 else ''}}">🧪 {{s.review.total}}/10</span>
+<span class="mut" style="font-size:12px">Hook {{s.review.hook|int}} · Viral {{s.review.virality|int}} · Sinn {{s.review.sense|int}} · Ziele {{s.review.goal_fit|int}}{% if s.review.by=='claude' %} · geprüft von Claude{% endif %}</span>{% else %}<span class="pill">ohne Bewertung</span>{% endif %}
+{% if s.heat is not none %} <span class="pill">🔥 {{s.heat}}</span>{% endif %}
+<div style="margin-top:6px"><b>{{s.title}}</b>{% if s.hook %}<br><span class="mut">Hook: „{{s.hook}}“</span>{% endif %}</div>
+{% if s.review and s.review.verdict %}<div class="mut" style="font-size:13px;margin-top:4px">💬 {{s.review.verdict}}</div>{% endif %}
+{% if s.review and s.review.problems %}<ul class="mut" style="font-size:13px;margin:4px 0 0 18px;padding:0">{% for p_ in s.review.problems[:3] %}<li>{{p_}}</li>{% endfor %}</ul>{% endif %}
+<div class="mut" style="font-size:12px;margin-top:4px">#{{s.id}} · {{s.created}} · Quelle: {% if s.url %}<a href="{{s.url}}" target="_blank">{{s.src or 'Link'}}</a>{% else %}{{s.src}}{% endif %}{% if tn=='*' %} · {{s.topic}}{% endif %}{% if s.note %} · {{s.note}}{% endif %}</div>
+{% for lg, sc in s.scripts.items() %}<details style="margin-top:6px"><summary>{{'🇩🇪 Deutsch' if lg=='de' else '🇬🇧 Englisch'}}: {{sc.title}} ({{sc.script.split()|length}} Wörter, ca. {{(sc.script.split()|length/2.6)|round|int}} s)</summary>
+<p style="white-space:pre-wrap;font-size:14px;margin:6px 0">{{sc.script}}</p></details>{% endfor %}
+</div><div class="btns" style="margin:0">
+{% if s.status in ('pool','rejected','expired','failed') %}<form method="post" action="/script/{{s.id}}/approve"><button class="mini">✅ Freigeben</button></form>{% endif %}
+{% if s.status in ('pool','approved') %}<form method="post" action="/script/{{s.id}}/reject"><button class="mini sec">✗ Ablehnen</button></form>{% endif %}
+{% if s.status=='approved' %}<form method="post" action="/script/{{s.id}}/pool"><button class="mini sec">Zurück in die Warteliste</button></form>{% endif %}
+{% if s.status in ('pool','approved','failed') and s.scripts %}<form method="post" action="/script/{{s.id}}/produce"><button class="mini sec">🎬 Jetzt produzieren</button></form>{% endif %}
+</div></div></div>{% else %}<p class="mut">Keine.</p>{% endfor %}</details></div>{% endfor %}
 
 {% elif tab=='clips' %}
 <div class="card"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:start">

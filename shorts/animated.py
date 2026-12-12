@@ -1044,14 +1044,15 @@ def normalize_script(j, fallback_title="", duo=False):
             "entities": [str(e) for e in (j.get("entities") or []) if str(e).strip()][:6]}
 
 
-def produce_scripts(cfg, db, t, idea, scripts, review=None):
+def produce_scripts(cfg, db, t, idea, scripts, review=None, facts=None):
     """Fertige Skripte (z. B. von Claude geschrieben und geprüft) direkt produzieren: {"en": {...}, "de": {...}}."""
     host, duo, _ = hosts(cfg, db, t)
     langs = [lg for lg in ("en", "de") if lg in scripts]
     norm = {lg: normalize_script(scripts[lg], idea["title"], duo) for lg in langs}  # erst alles prüfen
     seed0 = int(hashlib.sha1(idea["id"].encode()).hexdigest()[:8], 16) % 10 ** 6
-    facts = [{"title": idea.get("channel", ""), "text": idea.get("description", ""), "lang": "news",
-              "url": idea.get("url", "")}] if idea.get("kind") == "news" else []
+    if facts is None:
+        facts = [{"title": idea.get("channel", ""), "text": idea.get("description", ""), "lang": "news",
+                  "url": idea.get("url", "")}] if idea.get("kind") == "news" else []
     made = 0
     for lg in langs:
         print(f"🎬 Produziere {lg.upper()}: „{norm[lg]['title']}“ ({len(norm[lg]['script'].split())} Wörter)")
@@ -1062,6 +1063,10 @@ def produce_scripts(cfg, db, t, idea, scripts, review=None):
 
 class ScriptRejected(RuntimeError):
     """Die Prüfinstanz hat das Skript (auch nach Überarbeitung) abgelehnt – nächste Idee nehmen."""
+
+    def __init__(self, msg, review=None, script=None):
+        super().__init__(msg)
+        self.review, self.script = review, script
 
 
 REVIEW = """You are a strict, experienced YouTube Shorts editor. Judge this finished voice-over script BEFORE it is
@@ -1157,7 +1162,7 @@ def checked_script(cfg, t, idea, facts, examples, duo, lang):
         sc, r = sc2, r2
     if r["total"] < min_score or r["sense"] < 5:
         raise ScriptRejected(f"Prüfinstanz: Skript abgelehnt ({r['total']}/10, Mindestwert {min_score:g}) – "
-                             f"{r['verdict'][:120]}")
+                             f"{r['verdict'][:120]}", r, sc)
     return sc, r
 
 
@@ -1209,12 +1214,13 @@ def hosts(cfg, db, t):
     return host, duo, ((st_["host1_name"], st_["host2_name"]) if duo else None)
 
 
-def make_short(cfg, db, t, idea, examples=()):
-    """Ein Top-Thema → je ein Short pro Sprache (Standard: Englisch + Deutsch). Gibt die Zahl der Shorts zurück."""
+def script_story(cfg, db, t, idea, examples=()):
+    """Story recherchieren, Skript schreiben, prüfen und übersetzen – OHNE Produktion.
+    Rückgabe: {"scripts": {lang: sc}, "review": {...}|None, "facts": [...]}. ScriptRejected bei zu schwachem Skript."""
     if idea.get("kind") == "news":
         print(f"📰 News: „{idea['title'][:80]}“ ({idea['channel']})")
     else:
-        print(f"💡 Idee: „{idea['title'][:80]}“ ({idea['views']:,} Aufrufe, {idea['channel']})")
+        print(f"💡 Idee: „{idea['title'][:80]}“ ({idea.get('views') or 0:,} Aufrufe, {idea['channel']})")
     facts = []
     try:
         # News: keine allgemeinen Themen-Artikel als Fallback – sonst schweift das Skript auf andere Themen ab
@@ -1224,29 +1230,30 @@ def make_short(cfg, db, t, idea, examples=()):
         print(f"  (Wikipedia nicht erreichbar: {str(ex)[:80]})")
     if idea.get("kind") == "news" and idea.get("description"):
         facts.insert(0, {"title": idea["channel"], "text": idea["description"], "lang": "news", "url": idea["url"]})
-    host, duo, duo_names = hosts(cfg, db, t)
+    _, duo, duo_names = hosts(cfg, db, t)
     langs = topic_langs(t)
-    # gleicher Startwert für beide Sprachen → identische Bild-Beschreibungen treffen den Bild-Zwischenspeicher
-    seed0 = int(hashlib.sha1(idea["id"].encode()).hexdigest()[:8], 16) % 10 ** 6
     master = langs[0]
     print(f"  ✍ KI schreibt eigenes Skript" + (" auf Deutsch" if master == "de" else "")
           + (f" (Duo: {duo_names[0]} & {duo_names[1]})" if duo else "") + " …")
     sc, review = checked_script(cfg, t, idea, facts, examples, duo_names, master)
-    made = 0
-    for lang in langs:
-        if lang != master:
-            print("  🇩🇪 Deutsche Fassung (gleiche Story, gleiche Bilder) …")
-            sc_l = translate_script(cfg, sc)
-            if not sc_l:
-                print("  (Übersetzung uneinheitlich – KI schreibt die deutsche Fassung direkt)")
-                sc_l = write_script(cfg, idea, facts, t["name"], examples, t["inputs"].get("style", ""),
-                                    duo=duo_names, lang=lang, goals=(t.get("goals") or "").strip())
-            print(f"  „{sc_l['title']}“ – {len(sc_l['script'].split())} Wörter")
-        else:
-            sc_l = sc
-        made += _produce(cfg, db, t, idea, facts, sc_l, lang, host, duo, seed0, review,
-                         suffix=f"_{lang}" if len(langs) > 1 else "")
-    return made
+    out = {master: sc}
+    for lang in langs[1:]:
+        print("  🇩🇪 Deutsche Fassung (gleiche Story, gleiche Bilder) …")
+        sc_l = translate_script(cfg, sc)
+        if not sc_l:
+            print("  (Übersetzung uneinheitlich – KI schreibt die deutsche Fassung direkt)")
+            sc_l = write_script(cfg, idea, facts, t["name"], examples, t["inputs"].get("style", ""),
+                                duo=duo_names, lang=lang, goals=(t.get("goals") or "").strip())
+        print(f"  „{sc_l['title']}“ – {len(sc_l['script'].split())} Wörter")
+        out[lang] = sc_l
+    return {"scripts": out, "review": review,
+            "facts": [{"title": f["title"], "lang": f["lang"], "url": f.get("url", "")} for f in facts]}
+
+
+def make_short(cfg, db, t, idea, examples=()):
+    """Ein Top-Thema → je ein Short pro Sprache (ohne Skript-Liste). Gibt die Zahl der Shorts zurück."""
+    st = script_story(cfg, db, t, idea, examples)
+    return produce_scripts(cfg, db, t, idea, st["scripts"], st["review"], st["facts"])
 
 
 def _produce(cfg, db, t, idea, facts, sc, lang, host, duo, seed0, review=None, suffix=""):
@@ -1410,6 +1417,111 @@ def collect_ideas(cfg, db, t):
     return ideas
 
 
+POOL_MAX = 8          # so viele bewertete Skripte dürfen höchstens auf Freigabe/Produktion warten
+SCRIPTS_PER_RUN = 3   # so viele neue Skripte schreibt ein Lauf höchstens (nur Text – schnell, kein Bild-Kontingent)
+POOL_DAYS = 4         # News-Skripte älter als das verfallen (Nachricht ist dann nicht mehr frisch)
+
+
+def pool_settings(t):
+    return {"auto_release": float(t.get("auto_release", 7.0)), "max": int(t.get("pool_max", POOL_MAX)),
+            "per_run": int(t.get("scripts_per_run", SCRIPTS_PER_RUN))}
+
+
+def produce_script_row(cfg, db, t, row):
+    """Ein Skript aus der Liste produzieren (alle Sprachen). Gibt die Zahl der Shorts zurück."""
+    idea, data = json.loads(row["idea"]), json.loads(row["data"])
+    review = json.loads(row["review"]) if row["review"] else None
+    print(f"\n🎬 Skript #{row['id']} ({row['score'] or '–'}/10): „{row['title'][:70]}“")
+    try:
+        n = produce_scripts(cfg, db, t, idea, data["scripts"], review, data.get("facts"))
+    except Exception as ex:
+        db.set_script(row["id"], status="failed", note=str(ex)[:300])
+        raise
+    db.set_script(row["id"], status="produced", note="")
+    return n
+
+
+def run_pool(cfg, db, t, examples=(), push_err=None):
+    """1) neue Storys skripten + bewerten (Skript-Liste), 2) Gute automatisch freigeben, 3) Freigegebene produzieren."""
+    s, ps = settings(cfg), pool_settings(t)
+    name = t["name"]
+    # alte News-Skripte verfallen lassen
+    for r in db.scripts(name, ("pool", "approved")):
+        if json.loads(r["idea"]).get("kind") == "news" and time.time() - r["created_at"] > POOL_DAYS * 86400:
+            db.set_script(r["id"], status="expired", note="Nachricht älter als %d Tage" % POOL_DAYS)
+    waiting = db.scripts(name, ("pool", "approved"))
+    print(f"📝 Skript-Liste: {len(waiting)} bewertete Skripte warten")
+    # 1) auffüllen
+    if len(waiting) < ps["max"] and ps["per_run"] > 0:
+        ideas = collect_ideas(cfg, db, t)
+        known = recent_titles(db, t) + [r["title"] for r in db.scripts(name, ("pool", "approved", "produced"), 100)
+                                        if time.time() - r["created_at"] < 7 * 86400]
+        written, last_err, same = 0, None, 0
+        for idea in ideas:
+            if written >= ps["per_run"] or len(waiting) + written >= ps["max"]:
+                break
+            if db.script_known(idea["id"], name):
+                continue
+            dup = next((k for k in known if same_story(idea["title"], k)), None)
+            if dup:
+                print(f"  ⏭ „{idea['title'][:60]}“ – Story schon in der Liste/gemacht („{dup[:45]}“)")
+                continue
+            try:
+                st = script_story(cfg, db, t, idea, examples)
+                sid = db.add_script(name, idea, {"scripts": st["scripts"], "facts": st["facts"]}, st["review"])
+                print(f"  📝 In die Skript-Liste: #{sid} ({(st['review'] or {}).get('total', '–')}/10)")
+                written += 1
+                known.append(idea["title"])
+                last_err, same = None, 0
+            except ScriptRejected as ex:
+                sc_ = {"scripts": {topic_langs(t)[0]: ex.script}} if ex.script else {"scripts": {}}
+                db.add_script(name, idea, sc_, ex.review, status="rejected", note=str(ex)[:300])
+                print(f"  ⏭ {str(ex)[:200]}")
+            except Exception as ex:  # noqa: BLE001
+                db.add_failed(idea["id"], ex)
+                print(f"  ✗ {str(ex)[:200]}")
+                key = re.sub(r"0x[0-9a-f]+|\d+", "", str(ex))[:80]
+                same = same + 1 if key == last_err else 1
+                last_err = key
+                if same >= 2:
+                    print("  ⏹ Zweimal derselbe Fehler – Skripten für diesen Lauf beendet.")
+                    if push_err:
+                        push_err(cfg, f"Skripten abgebrochen (wiederholter Fehler): {str(ex)[:150]}")
+                    break
+    # 2) automatisch freigeben
+    if ps["auto_release"] > 0:
+        for r in db.scripts(name, "pool"):
+            if (r["score"] or 0) >= ps["auto_release"]:
+                db.set_script(r["id"], status="approved", note=f"automatisch freigegeben (≥ {ps['auto_release']:g})")
+                print(f"  ✅ Skript #{r['id']} automatisch freigegeben ({r['score']}/10)")
+    # 3) produzieren: beste freigegebene zuerst
+    todo = db.scripts(name, "approved")
+    rest = len(db.scripts(name, "pool"))
+    if not todo:
+        print("  Kein freigegebenes Skript zum Produzieren" + (f" – {rest} warten auf deine Freigabe (Reiter „Skripte“)."
+                                                                 if rest else "."))
+        return 0
+    made, stories = 0, 0
+    recent = recent_titles(db, t)
+    for r in todo:
+        if stories >= s["per_run"]:
+            break
+        if any(same_story(r["title"], x) for x in recent):
+            db.set_script(r["id"], status="expired", note="Story wurde inzwischen schon produziert")
+            continue
+        try:
+            n = produce_script_row(cfg, db, t, r)
+            made += n
+            stories += 1 if n else 0
+            recent.append(r["title"])
+        except Exception as ex:  # noqa: BLE001
+            print(f"  ✗ {str(ex)[:200]}")
+            if push_err and ("fehlt" in str(ex) or "ungültig" in str(ex) or "gebraucht" in str(ex)):
+                push_err(cfg, str(ex))
+                break
+    return made
+
+
 def run_topic(cfg, db, t, push_err=None):
     from . import news
     s = settings(cfg)
@@ -1425,6 +1537,8 @@ def run_topic(cfg, db, t, push_err=None):
     if examples or t["inputs"].get("style", "").strip():
         print(f"⭐ Vorbilder: {len(examples)}" + (" + Stil-Beschreibung" if t["inputs"].get("style", "").strip() else "")
               + f" → Ziel ca. {target_words(cfg, examples)} Wörter")
+    if t.get("pool", True):  # Standard: erst Skript-Liste füllen und bewerten, dann nur Freigegebenes produzieren
+        return run_pool(cfg, db, t, examples, push_err)
     ideas = collect_ideas(cfg, db, t)
     if not ideas:
         return 0

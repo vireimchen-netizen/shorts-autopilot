@@ -13,6 +13,10 @@
   python main.py agent queries --topic T [--add "…" | --remove "…"]
   python main.py agent language --topic T --set both|en|de
   python main.py agent output NAME --language en|de|all
+  python main.py agent scripts [--status pool|approved|rejected|produced] [--topic T]   # Skript-Liste
+  python main.py agent script ID                     # Skript (EN/DE) mit Bewertung
+  python main.py agent script-approve ID [ID …] | script-reject ID [ID …]
+  python main.py agent script-review ID --file BEWERTUNG.json   # Claude-Bewertung speichern
   python main.py agent ideas --topic T [--limit N]   # aktuelle Story-Ideen mit Trend-Wert (für Claude)
   python main.py agent produce --topic T --file SKRIPT.json [--check]
                                               # von Claude geschriebenes Skript (EN/DE) als Short produzieren
@@ -213,6 +217,46 @@ def run(cfg, db, a):
             o["language"] = "" if a.language == "all" else a.language
             C.save(cfg)
         _out({"name": o["name"], "language": o.get("language") or "all"})
+    elif cmd in ("scripts", "script", "script-approve", "script-reject", "script-review"):
+        def row(r, full=False):
+            data, idea = json.loads(r["data"] or "{}"), json.loads(r["idea"] or "{}")
+            scs = data.get("scripts") or {}
+            d = {"id": r["id"], "topic": r["topic"], "status": r["status"], "score": r["score"], "note": r["note"],
+                 "story": r["title"], "source": idea.get("channel"), "url": idea.get("url"),
+                 "trend_heat": idea.get("heat"),
+                 "created": time.strftime("%Y-%m-%d %H:%M", time.localtime(r["created_at"] or 0)),
+                 "review": json.loads(r["review"]) if r["review"] else None,
+                 "titles": {lg: sc.get("title") for lg, sc in scs.items()}}
+            if full:
+                d.update(summary=idea.get("description", "")[:1500], facts=data.get("facts"),
+                         scripts={lg: {k: sc.get(k) for k in ("title", "hook", "script", "hashtags", "entities")}
+                                  for lg, sc in scs.items()})
+            return d
+        if cmd == "scripts":
+            _out([row(r) for r in db.scripts(a.topic, a.status or ("pool", "approved"), a.limit)])
+        elif cmd == "script":
+            r = db.script(int(args[0]))
+            _out(row(r, True) if r else {"error": "nicht gefunden"})
+        elif cmd == "script-review":
+            r = db.script(int(args[0]))
+            if not r or not a.file:
+                raise SystemExit(json.dumps({"error": "ID und --file nötig"}))
+            rv = json.loads(Path(a.file).read_text())
+            try:
+                rv = {k: float(rv[k]) for k in ("hook", "virality", "sense", "goal_fit")} | {
+                    "verdict": str(rv.get("verdict", ""))[:200],
+                    "problems": [str(x)[:200] for x in rv.get("problems", [])][:5], "by": "claude"}
+            except (KeyError, TypeError, ValueError):
+                raise SystemExit(json.dumps({"error": "review braucht hook, virality, sense, goal_fit (1-10)"}))
+            rv["total"] = round(0.25 * rv["hook"] + 0.3 * rv["virality"] + 0.3 * rv["sense"] + 0.15 * rv["goal_fit"], 1)
+            db.set_script(r["id"], review=rv, score=rv["total"])
+            _out(row(db.script(r["id"])))
+        else:
+            ids = [int(x) for x in args]
+            for i in ids:
+                db.set_script(i, status="approved" if cmd == "script-approve" else "rejected",
+                              note="von Claude " + ("freigegeben" if cmd == "script-approve" else "abgelehnt"))
+            _out({"ok": True, cmd: ids})
     elif cmd == "ideas":
         from . import animated
         t = _topic(cfg, a.topic)

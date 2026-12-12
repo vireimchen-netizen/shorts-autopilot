@@ -21,6 +21,10 @@ CREATE TABLE IF NOT EXISTS uploads (
 CREATE TABLE IF NOT EXISTS failed (
   video_id TEXT PRIMARY KEY, failed_at REAL, reason TEXT
 );
+CREATE TABLE IF NOT EXISTS scripts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, idea_id TEXT, topic TEXT, title TEXT, idea TEXT, data TEXT,
+  review TEXT, score REAL, status TEXT, note TEXT, created_at REAL, updated_at REAL
+);
 CREATE TABLE IF NOT EXISTS stats (
   upload_id INTEGER, fetched_at REAL, views INTEGER, likes INTEGER,
   comments INTEGER, shares INTEGER, saves INTEGER
@@ -98,6 +102,44 @@ class DB:
             " s.license AS src_license FROM clips c JOIN sources s ON s.video_id=c.source_id"
             f" WHERE {cond} AND c.id NOT IN (SELECT clip_id FROM uploads WHERE platform=?)"
             " ORDER BY c.score DESC", args)
+
+    # ---------------------------------------------------------- Skript-Liste (Backlog vor der Produktion)
+    # status: pool (bewertet, wartet) | approved (freigegeben) | rejected | produced | expired | failed
+    def add_script(self, topic, idea, data, review, status="pool", note=""):
+        score = (review or {}).get("total") if review else None
+        now = time.time()
+        return self.exec("INSERT INTO scripts (idea_id,topic,title,idea,data,review,score,status,note,created_at,updated_at)"
+                         " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                         (idea["id"], topic, idea["title"], json.dumps(idea, default=str), json.dumps(data),
+                          json.dumps(review) if review else None, score, status, note, now, now))
+
+    def scripts(self, topic=None, status=None, limit=200):
+        cond, args = [], []
+        if topic:
+            cond.append("topic=?")
+            args.append(topic)
+        if status:
+            st = [status] if isinstance(status, str) else list(status)
+            cond.append("status IN (" + ",".join("?" * len(st)) + ")")
+            args += st
+        where = (" WHERE " + " AND ".join(cond)) if cond else ""
+        return self.q(f"SELECT * FROM scripts{where} ORDER BY COALESCE(score,0) DESC, created_at DESC LIMIT ?",
+                      (*args, limit))
+
+    def script(self, sid):
+        r = self.q("SELECT * FROM scripts WHERE id=?", (sid,))
+        return r[0] if r else None
+
+    def set_script(self, sid, **kw):
+        kw["updated_at"] = time.time()
+        for k in ("data", "review", "idea"):
+            if k in kw and not isinstance(kw[k], str) and kw[k] is not None:
+                kw[k] = json.dumps(kw[k])
+        sets = ",".join(f"{k}=?" for k in kw)
+        self.exec(f"UPDATE scripts SET {sets} WHERE id=?", (*kw.values(), sid))
+
+    def script_known(self, idea_id, topic):
+        return bool(self.q("SELECT 1 FROM scripts WHERE idea_id=? AND topic=?", (idea_id, topic)))
 
     def add_failed(self, vid, reason):
         self.exec("INSERT OR REPLACE INTO failed VALUES (?,?,?)", (vid, time.time(), str(reason)[:300]))

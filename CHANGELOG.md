@@ -1,5 +1,14 @@
 # Neuerungen
 
+## 2.20.0
+- 📝 Skript-Liste (neuer Reiter „Skripte“): Die App sammelt Storys aus allen Quellen, schreibt Skripte (EN + DE) und
+  bewertet sie – **ohne** sofort zu produzieren. Produziert werden nur freigegebene Skripte, die besten zuerst.
+  Freigabe von dir (✅ / ✗ / 🎬 Jetzt produzieren) oder automatisch ab einer Note (Standard 7, Eingänge → Kanalziele).
+  Abgelehnte Storys bleiben mit Begründung sichtbar, alte News-Skripte verfallen nach 4 Tagen.
+  Pro Lauf höchstens 3 neue Skripte, höchstens 8 warten gleichzeitig.
+- Claude-Skills: Skript-Liste prüfen und mit eigener Bewertung ranken (`agent scripts`, `script`, `script-review`,
+  `script-approve`, `script-reject`).
+
 ## 2.19.0
 - Optional: Claude kann über den Skill **short-skripten** selbst ein Skript (EN + DE) schreiben, bewerten und von der
   App produzieren lassen (`agent ideas`, `agent produce --file … [--check]`). Der automatische Betrieb (App schreibt

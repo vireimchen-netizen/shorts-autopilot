@@ -40,3 +40,15 @@ Freigegebene Clips werden von der App automatisch **öffentlich hochgeladen**. D
 - **Nie** `agent post` ohne ausdrückliche Anweisung für genau diesen Clip und Kanal – das veröffentlicht sofort.
 
 Danach knapp berichten, was geändert wurde.
+
+## Skript-Liste (vor der Produktion)
+Die App schreibt zuerst Skripte in eine Liste und produziert nur freigegebene. Wenn der Nutzer
+„Prüf die Skripte“ / „Was steht in der Skript-Liste?“ sagt:
+- `.venv/bin/python main.py agent scripts` (wartende + freigegebene), Details: `… agent script ID`
+- Jede Story wie oben beurteilen (Sinn, Fakten anhand `summary`/`url`, Hook, Viralität, Kanalziele).
+  Eigene, ehrliche Bewertung speichern (ersetzt die Note des lokalen Modells):
+  JSON-Datei `{"hook": n, "virality": n, "sense": n, "goal_fit": n, "verdict": "…", "problems": ["…"]}` →
+  `.venv/bin/python main.py agent script-review ID --file data/agent/bewertung.json`
+- Ranking-Tabelle zeigen: beste Storys zuerst, mit Empfehlung.
+- Freigeben/Ablehnen nur mit OK: `… agent script-approve ID …` / `… agent script-reject ID …`
+  (freigegebene Skripte werden beim nächsten Lauf produziert, danach landen die Videos unter „Vorschläge“).
