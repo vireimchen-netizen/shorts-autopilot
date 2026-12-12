@@ -186,7 +186,8 @@ def render_base(cfg, slot, audio: Path, spans, out: Path, fps=FPS, lips=True, sh
         if sharp.any():
             try:
                 lipsync._enh_session(cfg)
-                log(f"   ✨ Mund-Nachschärfung für {int(sharp.sum())} Bilder (ca. {sharp.sum() * 1.3 / 60:.0f} Min.) …")
+                log(f"   ✨ Mund-Nachschärfung für {int(sharp.sum())} Bilder (je nach Server 1–4 s pro Bild, "
+                    "Fortschritt folgt) …")
             except Exception as ex:  # noqa: BLE001
                 log(f"   ⚠ Nachschärfung nicht verfügbar: {str(ex)[:120]}")
                 sharp = None
@@ -235,6 +236,17 @@ def render_base(cfg, slot, audio: Path, spans, out: Path, fps=FPS, lips=True, sh
     return out, med
 
 
+def _progress(state, sharp, every=40):
+    """Fortschritt der Mund-Nachschärfung mit echter Restzeit (gemessen auf diesem Rechner)."""
+    import time as _t
+    st = state.setdefault("sharp", {"done": 0, "t0": _t.time(), "total": int(sharp.sum()) if sharp is not None else 0})
+    st["done"] += 1
+    if st["done"] % every == 0 and st["total"]:
+        per = (_t.time() - st["t0"]) / st["done"]
+        left = (st["total"] - st["done"]) * per
+        print(f"   ✨ Nachschärfen {st['done']}/{st['total']} Bilder · {per:.1f} s/Bild · noch ca. {left / 60:.0f} Min.")
+
+
 def lip_engine(cfg):
     """„edtalk“ (256 px, natürlichere Lippen, langsamer) oder „wav2lip“ (96 px, schnell)."""
     return (cfg.get("animated") or {}).get("lip_engine", "wav2lip")
@@ -259,6 +271,7 @@ def _flush(cfg, buf, on, mels, enc, lips, sharp=None, state=None):
                         lipsync.enhance(cfg, fr, lm, 0.6)
                     except Exception:  # noqa: BLE001
                         pass
+                    _progress(state, sharp)
             todo = []
         except Exception as ex:  # noqa: BLE001
             print(f"   ⚠ EDTalk nicht verfügbar ({str(ex)[:100]}) – nutze Wav2Lip")
@@ -274,6 +287,7 @@ def _flush(cfg, buf, on, mels, enc, lips, sharp=None, state=None):
                     lipsync.enhance(cfg, fr, lms[i])
                 except Exception:  # noqa: BLE001
                     pass
+                _progress(state, sharp)
     for fr, _, _ in buf:
         enc.stdin.write(np.ascontiguousarray(fr).tobytes())
 

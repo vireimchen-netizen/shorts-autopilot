@@ -1091,6 +1091,12 @@ Score each from 1 to 10:
   no claims that are not backed by the source facts or common knowledge, no filler or nonsense sentences?
 - goal_fit: does it serve the channel goals?
 
+HARD RULES (apply them strictly):
+- if ANY claim is not backed by the source facts or common knowledge: sense max 4
+- vague futurism or hype without one concrete, new, checkable fact (who did what, when): sense max 5, virality max 5
+- repetitive (the same idea said twice or more): virality max 6
+- a scene, sentence or idea that has nothing to do with the main story: sense max 5
+
 Answer only with JSON: {{"hook": n, "virality": n, "sense": n, "goal_fit": n, "verdict": "one short sentence",
 "problems": ["concrete problem", ...], "improvements": ["concrete instruction for the rewrite", ...]}}"""
 
@@ -1122,6 +1128,16 @@ def review_script(cfg, sc, idea, facts, topic_name, goals):
     sc_ = {k: num(k) for k in ("hook", "virality", "sense", "goal_fit")}
     if any(v is None for v in sc_.values()):
         return None  # Prüfer hat nicht sauber geantwortet → nicht blockieren
+    # kleine lokale Modelle bewerten zu milde: eigene Kritik muss sich in der Note niederschlagen
+    probs = " ".join(str(x) for x in (j.get("problems") or []) if isinstance(j.get("problems"), list)).lower()
+    if re.search(r"not (supported|backed|accurate|verified)|unsupported|invent|made.up|speculat|no (source|evidence)|"
+                 r"inaccura|false|wrong|unbelegt|nicht belegt|erfunden", probs):
+        sc_["sense"] = min(sc_["sense"], 4.0)
+    if re.search(r"vague|generic|hype|unclear|no concrete|not specific|abstract|vage|allgemein", probs):
+        sc_["sense"] = min(sc_["sense"], 5.0)
+        sc_["virality"] = min(sc_["virality"], 5.0)
+    if re.search(r"repetit|redundan|repeats|wiederhol", probs):
+        sc_["virality"] = min(sc_["virality"], 6.0)
     total = round(0.25 * sc_["hook"] + 0.30 * sc_["virality"] + 0.30 * sc_["sense"] + 0.15 * sc_["goal_fit"], 1)
     lst = lambda k: [str(x)[:200] for x in (j.get(k) or []) if str(x).strip()][:5] if isinstance(j.get(k), list) else []
     return {**sc_, "total": total, "verdict": str(j.get("verdict", ""))[:200],

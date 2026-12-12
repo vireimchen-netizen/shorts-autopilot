@@ -1,5 +1,11 @@
 # Neuerungen
 
+## 2.21.1
+- Logos nur noch für echte Firmen/Produkte (keine Allgemeinbegriffe wie „AI solutions“), jedes Logo max. 2× pro Short.
+- Prüfinstanz strenger: unbelegte Behauptungen → Sinn max. 4, vage Zukunfts-Hype ohne konkreten Fakt → max. 5,
+  Wiederholungen → Viralität max. 6. Die eigene Kritik des Prüfers zieht die Note jetzt auch wirklich runter.
+- Mund-Nachschärfung: echte Fortschrittsanzeige mit gemessener Restzeit statt einer zu optimistischen Schätzung.
+
 ## 2.21.0
 - 🎯 Eyecatcher-Startbild: Die ersten ~2 Sekunden jedes Shorts (= Vorschaubild im Feed) zeigen den Hook in großer,
   kräftiger Schrift, das Schlüsselwort (Zahl, Firma, Produkt) farbig hervorgehoben, dazu ein Signal-Aufkleber

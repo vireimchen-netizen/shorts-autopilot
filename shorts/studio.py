@@ -419,11 +419,34 @@ def logo_card(cfg, name, logo: Path):
     return out
 
 
-def logo_events(cfg, entities, script, words, dur, max_logos=7, show=2.4):
-    """Wann welches Logo erscheint: bei jeder Erwähnung der Firma/des Produkts (mit Mindestabstand)."""
+GENERIC = {"ai", "ki", "solutions", "solution", "robot", "robots", "roboter", "technology", "technologies", "tech",
+           "company", "companies", "startup", "startups", "industry", "artificial", "intelligence", "intelligenz",
+           "künstliche", "machine", "learning", "model", "models", "chatbot", "chatbots", "software", "hardware",
+           "chip", "chips", "data", "cloud", "future", "zukunft", "research", "scientists", "experts", "humanoid",
+           "humanoids", "agents", "agent", "systems", "system", "the", "and", "of", "for", "new"}
+
+
+def real_entity(e):
+    """Nur echte Firmen/Produkte bekommen ein Logo – keine Allgemeinbegriffe wie „AI solutions“."""
+    e = str(e).strip()
+    if not e or e.lower() in KNOWN:
+        return bool(e)
+    words = re.findall(r"[\w.+-]+", e)
+    if not words or len(words) > 4:
+        return False
+    if all(w.lower() in GENERIC for w in words):
+        return False
+    # Eigennamen: jedes Wort beginnt mit Großbuchstabe/Ziffer (z. B. „Figure AI“, „Unitree G1“)
+    return all(w[:1].isupper() or w[:1].isdigit() for w in words) and any(w.lower() not in GENERIC for w in words)
+
+
+def logo_events(cfg, entities, script, words, dur, max_logos=7, show=2.4, per_logo=2):
+    """Wann welches Logo erscheint: bei Erwähnung der Firma/des Produkts (Mindestabstand, max. per_logo× je Firma)."""
     names = []
     for e in entities or []:
         e = str(e).strip()
+        if not real_entity(e):
+            continue
         if e and e.lower() not in [n.lower() for n, _ in names]:
             names.append((e, KNOWN.get(e.lower(), e)))
     low = script.lower()
@@ -434,14 +457,17 @@ def logo_events(cfg, entities, script, words, dur, max_logos=7, show=2.4):
     toks = [re.sub(r"[^\w-]", "", w["word"].lower()) for w in words]
     hits = []
     for name, query in names:
-        first = re.sub(r"[^\w-]", "", name.lower().split()[0])
+        parts = [w for w in name.lower().split() if w not in GENERIC] or name.lower().split()
+        first = re.sub(r"[^\w-]", "", parts[0])
         if not first:
             continue
         hits += [(words[i]["start"], name, query) for i, tk in enumerate(toks) if tk.startswith(first)]
     hits.sort()
-    cards, last = {}, {}
+    cards, last, count = {}, {}, {}
     for j, (t0, name, query) in enumerate(hits):
         if t0 < busy_until or t0 > dur - 1.0 or t0 - last.get(query, -99) < 6.0:  # gleiche Firma max. alle 6 s
+            continue
+        if count.get(query, 0) >= per_logo:
             continue
         if query not in cards:
             logo = fetch_logo(cfg, query)
@@ -454,6 +480,7 @@ def logo_events(cfg, entities, script, words, dur, max_logos=7, show=2.4):
             end = max(t0 + 1.1, nxt - 0.2)
         events.append({"name": name, "card": cards[query], "start": max(0.0, t0 - 0.15), "end": end})
         last[query] = t0
+        count[query] = count.get(query, 0) + 1
         busy_until = end + 0.05
         if len(events) >= max_logos:
             break
