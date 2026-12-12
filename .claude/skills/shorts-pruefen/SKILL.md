@@ -8,13 +8,13 @@ description: Fertige Shorts-Vorschläge redaktionell prüfen - Skript auf Sinn, 
 Ausgabe aller Befehle ist JSON. Im Repo-Ordner ausführen.
 
 ## 1. Vorschläge holen
-`python3 main.py agent clips --status suggested` (optional `--topic NAME`)
+`.venv/bin/python main.py agent clips --status suggested` (optional `--topic NAME`)
 
-Für jeden Clip die Details lesen: `python3 main.py agent clip ID` → `script`, `source` (Quelle + Lizenztext mit
+Für jeden Clip die Details lesen: `.venv/bin/python main.py agent clip ID` → `script`, `source` (Quelle + Lizenztext mit
 Fakten-Herkunft), `review` (Note der eingebauten Prüfinstanz), `lang`.
 
 ## 2. Jeden Clip beurteilen
-Als strenger Shorts-Redakteur, gemessen an den Kanalzielen (`python3 main.py agent goals --topic NAME`):
+Als strenger Shorts-Redakteur, gemessen an den Kanalzielen (`.venv/bin/python main.py agent goals --topic NAME`):
 - **Sinn:** eine klare Story, logisch, keine Widersprüche, keine Füllsätze, verständlich für Laien.
 - **Fakten:** Behauptungen müssen zur Quelle passen. Erfundene Zahlen, Daten, Zitate → ablehnen.
   Nicht prüfbar? Im Zweifel als Risiko nennen, nicht raten.
@@ -33,10 +33,10 @@ Freigegebene Clips werden von der App automatisch **öffentlich hochgeladen**. D
 - Freigeben/Ablehnen nur, wenn der Nutzer es in dieser Unterhaltung ausdrücklich gesagt hat
   (z. B. „gib die guten frei“). Sonst Vorschlag zeigen und fragen.
 - Verbesserte Titel/Hooks dürfen vorgeschlagen werden; anwenden nach OK:
-  `python3 main.py agent edit ID --title "…" --hook "…" --hashtags "#ai #robots #shorts"`
+  `.venv/bin/python main.py agent edit ID --title "…" --hook "…" --hashtags "#ai #robots #shorts"`
   (Der Hook ist Text im fertigen Video und ändert sich durch `edit` nicht mehr im Video – nur Titel und Hashtags
   wirken sicher auf den Upload.)
-- `python3 main.py agent approve ID …` / `python3 main.py agent reject ID …`
+- `.venv/bin/python main.py agent approve ID …` / `.venv/bin/python main.py agent reject ID …`
 - **Nie** `agent post` ohne ausdrückliche Anweisung für genau diesen Clip und Kanal – das veröffentlicht sofort.
 
 Danach knapp berichten, was geändert wurde.

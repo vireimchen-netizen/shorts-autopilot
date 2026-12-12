@@ -7,7 +7,7 @@ description: Überblick über den YouTube-Kanal „AI&Robotics“ und die Shorts
 
 Alle Befehle im Repo-Ordner ausführen (dort liegt `config.yaml`). Ausgabe ist JSON.
 
-1. `python3 main.py agent status`
+1. `.venv/bin/python main.py agent status`
 2. Wenn `recent_failures` Einträge hat: Ursachen gruppieren (gleiche Fehlerart zusammenfassen) und erklären.
    Bekannte Muster:
    - "Prüfinstanz: Skript abgelehnt" → normal, Story war zu schwach; nur auffällig, wenn fast alles abgelehnt wird
@@ -18,7 +18,7 @@ Alle Befehle im Repo-Ordner ausführen (dort liegt `config.yaml`). Ausgabe ist J
    - Kanal mit `connected: false` oder `enabled: false`
    - Thema mit `language: both`, aber ein YouTube-Kanal des Themas hat `language: all` → er bekommt beide
      Sprachen. Meist soll der englische Kanal `en` und der deutsche `de` haben
-     (`python3 main.py agent output NAME --language en`; erst nach OK des Nutzers ändern).
+     (`.venv/bin/python main.py agent output NAME --language en`; erst nach OK des Nutzers ändern).
    - `goals` leer → Kanalziele fehlen, die Prüfinstanz nutzt nur Standardziele. Skill `kanal-analyse` anbieten.
    - viele `suggested` Clips → Skill `shorts-pruefen` anbieten.
 4. Antwort auf Deutsch, kurz: Zustand in 3–6 Punkten, dann konkrete nächste Schritte.
