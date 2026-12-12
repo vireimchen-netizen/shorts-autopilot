@@ -18,6 +18,8 @@
   python main.py agent script-approve ID [ID …] | script-reject ID [ID …]
   python main.py agent script-review ID --file BEWERTUNG.json   # Claude-Bewertung speichern
   python main.py agent sources --topic T              # jede Quelle testen + Bilanz (Skripte, Ø Note, freigegeben)
+  python main.py agent benchmark --topic T [--check]  # Top-Shorts der Nische + abgeleitete Regeln (--check = neu analysieren)
+  python main.py agent benchmark-rules --topic T --file REGELN.json   # Claudes eigene Regeln ({"rules": [...]}) – gehen an die Skript-KI
   python main.py agent ideas --topic T [--limit N]   # aktuelle Story-Ideen mit Trend-Wert (für Claude)
   python main.py agent produce --topic T --file SKRIPT.json [--check]
                                               # von Claude geschriebenes Skript (EN/DE) als Short produzieren
@@ -264,6 +266,28 @@ def run(cfg, db, a):
         _out({"topic": t["name"], "sources": news.source_report(db, t),
               "suggested_not_used": {k: v for k, v in news.SUGGESTED.items()
                                      if v not in [f["url"] for f in t["inputs"].get("feeds", [])]}})
+    elif cmd == "benchmark":
+        from . import benchmark
+        t = _topic(cfg, a.topic)
+        if a.check:
+            import contextlib
+            import io
+            with contextlib.redirect_stdout(io.StringIO()):
+                b = benchmark.analyze(cfg, db, t)
+        else:
+            b = benchmark.load(cfg, t["name"])
+        _out({"topic": t["name"], "used_for_scripts": t.get("benchmark_use", True), "benchmark": b,
+              "prompt_block": benchmark.prompt_block(cfg, t)})
+    elif cmd == "benchmark-rules":
+        from . import benchmark
+        t = _topic(cfg, a.topic)
+        j = json.loads(Path(a.file).read_text())
+        rules = [str(x).strip()[:220] for x in (j.get("rules") if isinstance(j, dict) else j) or [] if str(x).strip()][:6]
+        b = benchmark.load(cfg, t["name"]) or {"at": time.time(), "topic": t["name"], "features": {}, "top": [],
+                                                 "own": [], "lessons": {}}
+        b["claude"] = {"rules": rules, "at": time.time()}
+        benchmark.save(cfg, t["name"], b)
+        _out({"ok": True, "rules": rules})
     elif cmd == "ideas":
         from . import animated
         t = _topic(cfg, a.topic)

@@ -12,6 +12,8 @@ Im Repo-Ordner ausführen, Ausgabe JSON.
 - `.venv/bin/python main.py agent stats --days 30` (optional `--topic NAME`) – sortiert nach `perf`
   (Views/Stunde, max. 7 Tage, plus Engagement-Bonus)
 - Für Top- und Flop-Clips das Skript lesen: `.venv/bin/python main.py agent clip ID`
+- Top-Shorts der Nische (Vorbild-Analyse): `.venv/bin/python main.py agent benchmark --topic NAME`
+  (`--check` analysiert neu, kostet ca. 300 YouTube-Einheiten – nur wenn älter als ein paar Tage)
 
 Clips mit `hours_online` < 24 nur vorsichtig bewerten (Shorts brauchen 1–3 Tage).
 Unter ~10 Uploads: ehrlich sagen, dass die Datenbasis klein ist; Tendenzen statt Regeln.
@@ -22,6 +24,10 @@ Vergleiche Top-Drittel gegen Rest:
 - Länge (`seconds`), Sprache (`lang`, EN- und DE-Kanal getrennt betrachten), Thema/Firma, Trend-Wert (`trend_heat`)
 - Passt die eingebaute Prüfnote (`review`) zu echten Ergebnissen? Wenn nicht: Mindestwert oder Ziele anpassen.
 - Engagement-Quote (Likes+Kommentare / Views), Upload-Uhrzeit
+
+Vorbild-Vergleich: Was machen die Top-Shorts der Nische (`benchmark.top`, `features`) anders als unsere
+(`benchmark.own`, `stats`)? Titel-Muster, Länge, erster Satz, Themenwahl. Die automatisch abgeleiteten Regeln
+(`lessons.rules`) kritisch prüfen: passen sie zu unserem Format (eine News, Roboter-Moderator, nur Fakten)?
 
 ## 3. Bericht (Deutsch, kurz)
 - 3 Top-Shorts mit Grund, warum sie liefen
@@ -40,5 +46,8 @@ Anwenden **nur nach OK**:
 - `.venv/bin/python main.py agent sources --topic NAME` – jede Quelle testen + Bilanz (Skripte, Ø Note); ❌/👎-Quellen zum Entfernen vorschlagen
 - `.venv/bin/python main.py agent feeds --topic NAME --add URL --label NAME` / `--remove URL`
 - `.venv/bin/python main.py agent queries --topic NAME --add "…"` / `--remove "…"`
+- Eigene, bessere Regeln aus dem Vorbild-Vergleich (max. 6, kurz, Englisch, Befehlsform) – gehen zusätzlich zu den
+  automatischen an Skript-KI und Prüfinstanz: JSON `{"rules": ["…"]}` in eine Datei schreiben, dann
+  `.venv/bin/python main.py agent benchmark-rules --topic NAME --file regeln.json`
 
 Feeds vorher prüfen (RSS/Atom muss erreichbar sein). Keine Werte erfinden; Zahlen nur aus den JSON-Daten.

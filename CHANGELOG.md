@@ -1,5 +1,15 @@
 # Neuerungen
 
+## 2.24.0 – Vorbild-Analyse
+- 🏆 „Was machen die besten Shorts der Nische?“ (Reiter Auswertung): Die App holt die meistgesehenen Shorts der letzten
+  30 Tage zu deinen Suchbegriffen (EN, bei Deutsch zusätzlich DE; nur Titel, Beschreibung, Länge und Zahlen über die
+  offizielle YouTube-API), misst Muster (Länge, Zahl/Frage/Emoji im Titel, Hashtags, Uhrzeiten, Likes je Aufruf),
+  vergleicht mit deinen eigenen Shorts und lässt die KI ableiten: Stärken, Regeln, Titel-Formeln, Beispiel-Einstiege, No-Gos.
+- Die Regeln gehen automatisch an die Skript-KI und die Prüfinstanz (abschaltbar per Häkchen).
+- Läuft einmal pro Woche automatisch mit (ca. 300 von 10.000 YouTube-Einheiten), oder per Knopf „Jetzt analysieren“.
+- Claude (Remote Control): `agent benchmark --topic T [--check]` und `agent benchmark-rules` für eigene, bessere Regeln;
+  Skill „kanal-analyse“ nutzt den Vorbild-Vergleich.
+
 ## 2.23.0 – Aufgeräumt
 - Reiter in der Reihenfolge des Ablaufs und mit klaren Namen: Start · Themen · **Quellen** · Skripte · Vorschläge · **Konten** ·
   Auswertung · Avatar · Einstellungen.

@@ -426,7 +426,7 @@ def write_script(cfg, idea, facts, topic_name, examples=(), style="", duo=None, 
     if duo:
         prompt += DUO.format(n1=duo[0], n2=duo[1])
     if goals:
-        prompt += f"\n\nCHANNEL GOALS (the script must serve them):\n{goals[:800]}"
+        prompt += f"\n\nCHANNEL GOALS (the script must serve them):\n{goals[:2400]}"
     if feedback:
         prompt += ("\n\nAN EDITOR REJECTED THE PREVIOUS DRAFT. Write a clearly better new version and fix exactly these "
                    f"points:\n{feedback}")
@@ -1108,7 +1108,7 @@ def review_script(cfg, sc, idea, facts, topic_name, goals):
     """Prüfinstanz: bewertet Hook, Viralität, Sinnhaftigkeit und Passung zu den Kanalzielen (je 1-10)."""
     s = settings(cfg)
     fact_txt = " | ".join(f"{f['title']}: {f['text'][:600]}" for f in facts)[:2000] or "(none)"
-    prompt = REVIEW.format(topic=topic_name, goals=(goals or DEFAULT_GOALS)[:800], title=idea["title"],
+    prompt = REVIEW.format(topic=topic_name, goals=(goals or DEFAULT_GOALS)[:2400], title=idea["title"],
                            facts=fact_txt, s_title=sc["title"], s_hook=sc["hook"], script=sc["script"])
     j = {}
     for _ in range(2):
@@ -1151,9 +1151,19 @@ def _print_review(r, n):
         print(f"     – {p_[:140]}")
 
 
+def full_goals(cfg, t):
+    """Kanalziele + Erkenntnisse der Vorbild-Analyse (Top-Shorts der Nische)."""
+    from . import benchmark
+    goals = (t.get("goals") or "").strip()
+    bm = benchmark.prompt_block(cfg, t)
+    if bm:
+        goals = ((goals or DEFAULT_GOALS) + "\n\n" + bm).strip()
+    return goals
+
+
 def checked_script(cfg, t, idea, facts, examples, duo, lang):
     """Skript schreiben und von der Prüfinstanz bewerten lassen; zu schwach → einmal mit Kritik neu schreiben."""
-    name, goals = t["name"], (t.get("goals") or "").strip()
+    name, goals = t["name"], full_goals(cfg, t)
     min_score = float(t.get("review_min", 6))
     style = t["inputs"].get("style", "")
     sc = write_script(cfg, idea, facts, name, examples, style, duo=duo, lang=lang, goals=goals)
@@ -1259,7 +1269,7 @@ def script_story(cfg, db, t, idea, examples=()):
         if not sc_l:
             print("  (Übersetzung uneinheitlich – KI schreibt die deutsche Fassung direkt)")
             sc_l = write_script(cfg, idea, facts, t["name"], examples, t["inputs"].get("style", ""),
-                                duo=duo_names, lang=lang, goals=(t.get("goals") or "").strip())
+                                duo=duo_names, lang=lang, goals=full_goals(cfg, t))
         print(f"  „{sc_l['title']}“ – {len(sc_l['script'].split())} Wörter")
         out[lang] = sc_l
     return {"scripts": out, "review": review,
@@ -1483,6 +1493,8 @@ def run_pool(cfg, db, t, examples=(), push_err=None):
     for r in db.scripts(name, ("pool", "approved")):
         if json.loads(r["idea"]).get("kind") == "news" and time.time() - r["created_at"] > POOL_DAYS * 86400:
             db.set_script(r["id"], status="expired", note="Nachricht älter als %d Tage" % POOL_DAYS)
+    from . import benchmark
+    benchmark.maybe_refresh(cfg, db, t)
     waiting = db.scripts(name, ("pool", "approved"))
     print(f"📝 Skript-Liste: {len(waiting)} bewertete Skripte warten")
     # 1) auffüllen

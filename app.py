@@ -355,6 +355,29 @@ def inputs_language():
 SRC_REPORT = {}
 
 
+@app.post("/benchmark/<path:name>/run")
+def benchmark_run(name):
+    from shorts import benchmark
+    c = cfg()
+    t = C.topic(c, name)
+    if not t:
+        abort(404)
+    ok = start_job(f"Vorbild-Analyse {name}", lambda c2, d2: benchmark.analyze(c2, d2, C.topic(c2, name)))
+    return go("start" if ok else "stats", name, msg=None if ok else "Es läuft gerade ein anderer Job.")
+
+
+@app.post("/benchmark/<path:name>/use")
+def benchmark_use(name):
+    c = cfg()
+    t = C.topic(c, name)
+    if not t:
+        abort(404)
+    t["benchmark_use"] = bool(request.form.get("use"))
+    C.save(c)
+    return go("stats", name, msg="✓ Erkenntnisse werden beim Skripten verwendet." if t["benchmark_use"]
+              else "Erkenntnisse werden nicht mehr verwendet.")
+
+
 @app.post("/inputs/sources_check")
 def inputs_sources_check():
     from shorts import news
@@ -1254,6 +1277,21 @@ def clip_file(cid):
     return send_file(Path(row[0]["path"]).resolve(), mimetype="video/mp4")
 
 
+def _bench_view(c, tn):
+    """Vorbild-Analysen der gewählten Themen für den Reiter „Auswertung“."""
+    from shorts import benchmark
+    out = []
+    for t in c["topics"]:
+        if tn not in (None, "*") and t["name"] != tn:
+            continue
+        b = benchmark.load(c, t["name"])
+        if b:
+            b["when"] = time.strftime("%d.%m. %H:%M", time.localtime(b.get("at", 0)))
+            b["age_days"] = int((time.time() - b.get("at", 0)) / 86400)
+        out.append({"topic": t["name"], "use": t.get("benchmark_use", True), "b": b})
+    return out
+
+
 def _scripts_view(d, tn):
     """Skript-Liste für den Reiter „Skripte“, gruppiert nach Status."""
     rows = d.scripts(None if tn in (None, "*") else tn, None, 300)
@@ -1454,7 +1492,8 @@ def index():
         sample=_mtime(__import__("shorts.studio", fromlist=["sdir"]).sdir(c) / "voice_sample.wav") if tab == "avatar" else 0, av=_avatar_info(c) if tab == "avatar" else None, studio=_studio_info(c) if tab == "avatar" else None,
         clipmode=any(t.get("mode") != "animated" for t in c["topics"]), suggested_feeds=__import__("shorts.news", fromlist=["SUGGESTED"]).SUGGESTED,
         music=sorted(p.name for p in __import__("shorts.animated", fromlist=["music_dir"]).music_dir(c).glob("*") if p.is_file()) if tab == "settings" and __import__("shorts.animated", fromlist=["music_dir"]).music_dir(c).exists() else [], voices=__import__("shorts.animated", fromlist=["VOICES"]).VOICES, msg=request.args.get("msg"), tn=tn, topic=C.topic(c, tn),
-        groups=groups, counts=counts, src_report=SRC_REPORT if tab == "inputs" else None, scripts=_scripts_view(d, tn) if tab == "scripts" else None, report=learn.report(d, None if tn in (None, "*") else tn),
+        groups=groups, counts=counts, src_report=SRC_REPORT if tab == "inputs" else None, scripts=_scripts_view(d, tn) if tab == "scripts" else None,
+        bench=_bench_view(c, tn) if tab == "stats" else None, report=learn.report(d, None if tn in (None, "*") else tn),
         job=JOB["name"], port=PORT, now=time.strftime("%H:%M"),
         version=version_info() if tab == "settings" else None, app_version=read_version(),
         yt_today=pipeline.youtube_today(d), disk=_disk(c),
@@ -1803,6 +1842,39 @@ Das spart Rechenzeit und Bild-Kontingent. Automatische Freigabe ab einer Note st
 </div></details></div>{% endif %}{% endfor %}
 
 {% elif tab=='stats' %}
+{% for bv in bench %}{% set b = bv.b %}<div class="card" id="bench"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:start">
+<div><h2>🏆 Was machen die besten Shorts der Nische?{% if bench|length > 1 %} – {{bv.topic}}{% endif %}</h2>
+<p class="mut">Die App holt jede Woche die meistgesehenen Shorts der letzten 30 Tage zu deinen Suchbegriffen (nur Titel, Beschreibung und Zahlen über die
+offizielle YouTube-Schnittstelle), vergleicht sie mit deinen Shorts und leitet Regeln ab. Diese Regeln bekommen die Skript-KI und die Prüfinstanz mit.</p></div>
+<form method="post" action="/benchmark/{{bv.topic|urlencode}}/run"><button {{'disabled' if job}}>🔎 {{'Neu analysieren' if b else 'Jetzt analysieren'}}</button></form></div>
+<form method="post" action="/benchmark/{{bv.topic|urlencode}}/use" style="margin:4px 0 10px"><label><input type="checkbox" name="use" value="1" {{'checked' if bv.use}} onchange="this.form.submit()">
+Erkenntnisse beim Skripten und Prüfen verwenden</label></form>
+{% if b %}{% set f = b.features %}{% set l = b.lessons %}
+<p class="mut">Stand {{b.when}}{% if b.age_days >= 7 %} – wird beim nächsten Lauf erneuert{% endif %} · {{f.n}} Top-Shorts ausgewertet · ca. 300 von 10.000 YouTube-Einheiten</p>
+{% if l.summary_de %}<div class="msg">💡 {{l.summary_de}}</div>{% endif %}
+<div class="kv" style="margin:10px 0">
+<div><span class="mut">Ø Länge Top-Shorts</span><b>{{f.median_seconds}} s</b></div>
+<div><span class="mut">Ideal laut KI</span><b>{{l.ideal_seconds}} s</b></div>
+<div><span class="mut">Titel mit Zahl</span><b>{{f.title_number}} %</b></div>
+<div><span class="mut">Titel als Frage</span><b>{{f.title_question}} %</b></div>
+<div><span class="mut">Titel mit Emoji</span><b>{{f.title_emoji}} %</b></div>
+<div><span class="mut">Wörter im Titel</span><b>{{f.title_words}}</b></div>
+<div><span class="mut">Likes je Aufruf</span><b>{{f.median_like_rate}} %</b></div></div>
+<p class="mut" style="margin:0 0 10px">Häufige Hashtags: {{f.top_hashtags|join(' ') or '–'}} · Beste Upload-Stunden (Server-Zeit): {{f.top_hours|map('string')|join(', ')}} Uhr ·
+Deine Länge jetzt: ca. {{(c.animated.words/2.6)|round|int}} s ({{c.animated.words}} Wörter)</p>
+<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px">
+<div><b>👍 Das machen sie gut</b><ul class="mut" style="margin:6px 0 0 18px;padding:0">{% for x in l.strengths %}<li>{{x}}</li>{% endfor %}</ul></div>
+<div><b>✅ Übernehmen wir (geht an die Skript-KI)</b><ul style="margin:6px 0 0 18px;padding:0;font-size:14px">{% for x in (b.claude.rules if b.claude else []) %}<li>{{x}} <span class="pill">Claude</span></li>{% endfor %}{% for x in l.rules %}<li>{{x}}</li>{% endfor %}</ul></div>
+<div><b>🏷 Titel-Formeln</b><ul class="mut" style="margin:6px 0 0 18px;padding:0">{% for x in l.title_formulas %}<li>{{x}}</li>{% endfor %}</ul>
+<b>🎬 Beispiel-Einstiege</b><ul class="mut" style="margin:6px 0 0 18px;padding:0">{% for x in l.hook_examples %}<li>„{{x}}“</li>{% endfor %}</ul></div>
+<div><b>🚫 Vermeiden</b><ul class="mut" style="margin:6px 0 0 18px;padding:0">{% for x in l.avoid %}<li>{{x}}</li>{% endfor %}</ul></div></div>
+<details style="margin-top:12px"><summary>Die Top-Shorts ansehen ({{b.top|length}})</summary><table style="margin-top:8px">
+{% for x in b.top[:15] %}<tr><td><a href="{{x.url}}" target="_blank">{{x.title}}</a><br><span class="mut">{{x.channel}} · {{'🇩🇪' if x.lang=='de' else '🇬🇧'}} · {{x.seconds}} s</span></td>
+<td align=right style="white-space:nowrap"><b>{{"{:,}".format(x.views).replace(",",".")}}</b><br><span class="mut">{{x.views_h|round|int}}/h · ♥ {{x.like_rate}} %</span></td></tr>{% endfor %}</table></details>
+{% if b.own %}<details style="margin-top:6px"><summary>Zum Vergleich: deine Shorts</summary><table style="margin-top:8px">
+{% for x in b.own %}<tr><td>{{x.title}}</td><td align=right class="mut" style="white-space:nowrap">{{x.views}} Aufrufe · {{x.perf}}/h · {{x.seconds}} s</td></tr>{% endfor %}</table></details>{% endif %}
+{% else %}<p class="mut">Noch keine Analyse – oben „Jetzt analysieren“ tippen (braucht ein verbundenes YouTube-Konto und die lokale KI, dauert 1–3 Minuten).</p>{% endif %}
+</div>{% endfor %}
 <div class="card"><h2>Was läuft gut?{% if tn and tn!='*' %} – {{tn}}{% endif %}</h2><p class="mut">Aktualisieren: Start → ③ Statistiken holen (läuft auch automatisch mit dem Zeitplan).</p><pre>{{report}}</pre></div>
 
 {% elif tab=='avatar' %}
