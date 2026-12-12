@@ -489,7 +489,7 @@ def voice_commands(audio: Path, path: Path, step=1 / 15, targets=("eq@av",), spa
 
 
 # ---------------------------------------------------------------- Zusammensetzen
-def render(cfg, words, audio: Path, shots, out: Path, hook=None, music=None, logos=(), tag=None):
+def render(cfg, words, audio: Path, shots, out: Path, hook=None, music=None, logos=(), tag=None, cover=None):
     from .animated import audio_seconds, settings
     from .render import _ass
     dur = audio_seconds(audio)
@@ -497,8 +497,9 @@ def render(cfg, words, audio: Path, shots, out: Path, hook=None, music=None, log
     tmp = out.with_name(out.stem + ".tmp.mp4")
     ass = out.with_suffix(".ass")
     cmds = out.with_suffix(".cmd")
-    _ass(words, 0, dur, ass, cfg["clips"].get("subtitle_style", "bold"),
-         hook if cfg["clips"].get("hook_overlay", True) else None, cfg["clips"].get("hook_seconds", 3),
+    # während des Startbilds keine Untertitel (der große Hook-Text ersetzt sie)
+    _ass([w for w in words if not cover or w["start"] >= 1.9], 0, dur, ass, cfg["clips"].get("subtitle_style", "bold"),
+         hook if cfg["clips"].get("hook_overlay", True) and not cover else None, cfg["clips"].get("hook_seconds", 3),
          margin_v=H - CAPTION_Y, tag=tag)
     esc = lambda p: str(p).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")  # noqa: E731
     px, py, pw, ph = PANEL
@@ -561,7 +562,11 @@ def render(cfg, words, audio: Path, shots, out: Path, hook=None, music=None, log
         ch.append(f"[{k}:v]format=yuva420p,sendcmd=f='{esc(cmds)}',eq@av=contrast=1[avt];"
                   f"[{cur}][avt]overlay=x=0:y='{H - AVATAR_H}+7*sin(2*PI*t/2.6)':shortest=1[a1]")
         cur = "a1"
-    ch.append(f"[{cur}]ass='{esc(ass)}',drawbox=x=0:y=ih-14:w=iw*t/{dur:.3f}:h=14:color=0x00e5ff@0.9:t=fill[v]")
+    ch.append(f"[{cur}]ass='{esc(ass)}',drawbox=x=0:y=ih-14:w=iw*t/{dur:.3f}:h=14:color=0x00e5ff@0.9:t=fill"
+              + ("[pre]" if cover else "[v]"))
+    if cover:  # Eyecatcher-Startbild über die ersten Sekunden (= Vorschaubild im Feed)
+        from . import cover as _cov
+        ch.append(_cov.ffmpeg_overlay(add(*_cov.input_args(cover)), "pre", "v"))
     voice_in = add("-i", str(audio))
     amap = f"{voice_in}:a"
     if music:
@@ -819,7 +824,8 @@ def _enable(spans):
     return "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in spans) or "0"
 
 
-def render_presenter(cfg, words, audio: Path, segs, out: Path, hook=None, music=None, logos=(), tag=None):
+def render_presenter(cfg, words, audio: Path, segs, out: Path, hook=None, music=None, logos=(), tag=None,
+                     cover=None):
     """segs: [{"role": "A"|"B"|"T", "dur", "speaker": 1|2, "kind": "image"|"video", "path"}] (zeitlich geordnet).
     A = Sprecher groß, B = Zwischenbild mit Sprecher im Eckbild, T = beide Moderatoren zusammen (Duo)."""
     from .animated import audio_seconds, settings
@@ -834,8 +840,9 @@ def render_presenter(cfg, words, audio: Path, segs, out: Path, hook=None, music=
         segs[-1]["dur"] += dur - total
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp, ass, cmds = out.with_name(out.stem + ".tmp.mp4"), out.with_suffix(".ass"), out.with_suffix(".cmd")
-    _ass(words, 0, dur, ass, cfg["clips"].get("subtitle_style", "bold"),
-         hook if cfg["clips"].get("hook_overlay", True) else None, cfg["clips"].get("hook_seconds", 3),
+    # während des Startbilds keine Untertitel (der große Hook-Text ersetzt sie)
+    _ass([w for w in words if not cover or w["start"] >= 1.9], 0, dur, ass, cfg["clips"].get("subtitle_style", "bold"),
+         hook if cfg["clips"].get("hook_overlay", True) and not cover else None, cfg["clips"].get("hook_seconds", 3),
          margin_v=H - PRES_CAPTION_Y, tag=tag)
     esc = lambda p: str(p).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")  # noqa: E731
     inputs, ch = [], []
@@ -1035,7 +1042,11 @@ def render_presenter(cfg, words, audio: Path, segs, out: Path, hook=None, music=
                   f"[{cur}][lg{j}]overlay=x=(W-w)/2:y='440+max(0,140*(1-(t-{st:.2f})/0.28))':"
                   f"enable='between(t,{st:.2f},{en:.2f})'[l{j}]")
         cur = f"l{j}"
-    ch.append(f"[{cur}]ass='{esc(ass)}',drawbox=x=0:y=ih-14:w=iw*t/{dur:.3f}:h=14:color=0x00e5ff@0.9:t=fill[v]")
+    ch.append(f"[{cur}]ass='{esc(ass)}',drawbox=x=0:y=ih-14:w=iw*t/{dur:.3f}:h=14:color=0x00e5ff@0.9:t=fill"
+              + ("[pre]" if cover else "[v]"))
+    if cover:  # Eyecatcher-Startbild über die ersten Sekunden (= Vorschaubild im Feed)
+        from . import cover as _cov
+        ch.append(_cov.ffmpeg_overlay(add(*_cov.input_args(cover)), "pre", "v"))
     vi = add("-i", str(audio))
     amap = f"{vi}:a"
     if music:

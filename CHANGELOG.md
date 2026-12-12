@@ -1,5 +1,12 @@
 # Neuerungen
 
+## 2.21.0
+- 🎯 Eyecatcher-Startbild: Die ersten ~2 Sekunden jedes Shorts (= Vorschaubild im Feed) zeigen den Hook in großer,
+  kräftiger Schrift, das Schlüsselwort (Zahl, Firma, Produkt) farbig hervorgehoben, dazu ein Signal-Aufkleber
+  („BREAKING“, „NEU“, „KRASS“ …) und ggf. das Firmenlogo. 4 Layouts × 6 Farben × wechselnde Aufkleber – jeder Short
+  sieht anders aus. Danach blendet es weich aus. Abschaltbar unter Einstellungen → Animierte Shorts.
+- Schrift „Anton“ (SIL Open Font License) mitgeliefert.
+
 ## 2.20.0
 - 📝 Skript-Liste (neuer Reiter „Skripte“): Die App sammelt Storys aus allen Quellen, schreibt Skripte (EN + DE) und
   bewertet sie – **ohne** sofort zu produzieren. Produziert werden nur freigegebene Skripte, die besten zuerst.

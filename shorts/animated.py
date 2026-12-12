@@ -73,7 +73,7 @@ def settings(cfg):
     return {"pexels_key": a.get("pexels_key", ""), "pixabay_key": a.get("pixabay_key", ""),
             "model": a.get("model", "qwen2.5:7b"),
             "voice": a.get("voice", "en_US-ryan-high"), "words": int(a.get("words", 120)),
-            "voice_de": a.get("voice_de", "de_DE-kerstin-low"), "voice2_de": a.get("voice2_de", "de_DE-thorsten-high"),
+            "voice_de": a.get("voice_de", "de_DE-kerstin-low"), "cover": bool(a.get("cover", True)), "voice2_de": a.get("voice2_de", "de_DE-thorsten-high"),
             "per_run": int(a.get("per_run", 2)), "cut_seconds": float(a.get("cut_seconds", 2.5)),
             "music_volume": float(a.get("music_volume", 0.12)), "speed": float(a.get("speed", 1.0)),
             "visual_mode": a.get("visual_mode", "studio"),
@@ -1301,12 +1301,30 @@ def _produce(cfg, db, t, idea, facts, sc, lang, host, duo, seed0, review=None, s
     music = pick_music(cfg)
     if music:
         print(f"  🎵 Musik: {music.name}")
+    cov = None
+    if st_["cover"] and (mode == "studio" or segs is not None):
+        try:
+            from . import cover as _cover
+            from . import studio as _s2
+            lg = None
+            try:
+                ev = _s2.logo_events(cfg, sc.get("entities"), sc["script"], words, dur)
+                lg = ev[0]["card"] if ev else None
+            except Exception:  # noqa: BLE001
+                lg = None
+            cov = _cover.make(work / "cover.png", sc["hook"] or sc["title"], lang, seed=idea["id"],
+                              entities=sc.get("entities") or (), logo=lg, title=sc["title"])
+            print("  🎯 Eyecatcher-Startbild erstellt")
+        except Exception as ex:  # noqa: BLE001
+            print(f"  (Startbild übersprungen: {str(ex)[:80]})")
+            cov = None
     if segs is not None:
         from . import studio
         logos = studio.logo_events(cfg, sc.get("entities"), sc["script"], words, dur)
         if logos:
             print("  🏷 Logos: " + ", ".join(e["name"] for e in logos))
-        studio.render_presenter(cfg, words, audio, segs, out, sc["hook"], music, logos, studio.tag_text(cfg, name))
+        studio.render_presenter(cfg, words, audio, segs, out, sc["hook"], music, logos, studio.tag_text(cfg, name),
+                                cover=cov)
     elif mode == "studio":
         from . import studio
         shots = broll if broll and isinstance(broll[0], dict) else \
@@ -1315,7 +1333,7 @@ def _produce(cfg, db, t, idea, facts, sc, lang, host, duo, seed0, review=None, s
         if logos:
             print("  🏷 Logos: " + ", ".join(e["name"] for e in logos))
         print("  🤖 Studio" + (" mit Moderator" if studio.avatar_path(cfg) else " (noch kein Moderator gewählt)"))
-        studio.render(cfg, words, audio, shots, out, sc["hook"], music, logos, studio.tag_text(cfg, name))
+        studio.render(cfg, words, audio, shots, out, sc["hook"], music, logos, studio.tag_text(cfg, name), cover=cov)
     else:
         render(cfg, sc["script"], words, audio, broll, out, sc["hook"], music)
     feats = highlights._features(sc["script"], dur, np.ones(4), np.ones(4), lang)

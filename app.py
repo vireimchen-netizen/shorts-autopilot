@@ -709,6 +709,7 @@ def animated_settings():
         a["layout"] = f["layout"]
         a["mix_video"] = bool(f.get("mix_video"))
         a["lip_enhance"] = bool(f.get("lip_enhance"))
+        a["cover"] = bool(f.get("cover"))
         if f.get("lip_engine") in ("edtalk", "wav2lip"):
             a["lip_engine"] = f["lip_engine"]
         a["expressive"] = bool(f.get("expressive"))
@@ -1888,6 +1889,7 @@ oder <a href="https://www.pexels.com/api/" target="_blank">Pexels</a> eintragen 
 <option value="pip" {{'selected' if c.animated.layout=='pip'}}>⭕ Moderator klein im Kreis, Bilder bildschirmfüllend</option>
 <option value="panel" {{'selected' if c.animated.layout=='panel'}}>🖥 Studio mit Bildschirm</option></select></label>
 <label><br><input type="checkbox" name="mix_video" value="1" {{'checked' if c.animated.mix_video}}> Kurze Videoausschnitte (Pixabay) zwischen die KI-Bilder mischen</label>
+<label><br><input type="checkbox" name="cover" value="1" {{'checked' if c.animated.cover is not defined or c.animated.cover}}> 🎯 Eyecatcher-Startbild (großer Hook-Text in den ersten 2 s = Vorschaubild im Feed; Layout und Farbe wechseln)</label>
 <label>👄 KI-Lippen (bei Gestik-Clips)<br><select name="lip_engine">
 <option value="wav2lip" {{'selected' if (c.animated.lip_engine or 'wav2lip')=='wav2lip'}}>Wav2Lip + Nachschärfen (Standard)</option>
 <option value="edtalk" {{'selected' if c.animated.lip_engine=='edtalk'}}>EDTalk 256 px (Test, langsamer)</option></select></label>
