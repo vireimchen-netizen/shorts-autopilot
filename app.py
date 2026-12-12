@@ -223,7 +223,7 @@ def full_run(c, d):
 
 
 JOBS = {
-    "inputs": ("Eingänge verarbeiten", pipeline.run_inputs),
+    "inputs": ("Skripte & Shorts erstellen", pipeline.run_inputs),
     "upload": ("Hochladen", pipeline.upload),
     "track": ("Statistiken holen", pipeline.track),
     "cleanup": ("Aufräumen", storage.cleanup),
@@ -446,7 +446,7 @@ def topics_add():
         if q.strip():
             C.topic(c, name)["inputs"]["search_queries"].append(q.strip())
     C.save(c)
-    return go("topics", name, msg=f"Thema „{name}“ angelegt – jetzt Eingänge und ein Konto hinzufügen.")
+    return go("topics", name, msg=f"Thema „{name}“ angelegt – jetzt Quellen und ein Konto hinzufügen.")
 
 
 @app.post("/topics/<name>/<action>")
@@ -705,7 +705,7 @@ def update_install():
     if not version_info()["git"]:
         return redirect(url_for("index", tab="settings", msg="Updates per Knopf gehen nur bei Installation über GitHub."))
     ok = start_job("Update", _do_update)
-    return go("start" if ok else "settings", msg=None if ok else "Es läuft gerade ein anderer Job.")
+    return go("start" if ok else "avatar", msg=None if ok else "Es läuft gerade ein anderer Job.")
 
 
 @app.post("/animated/settings")
@@ -737,13 +737,11 @@ def animated_settings():
         a["cut_seconds"] = max(1.2, min(8.0, float(f.get("cut_seconds") or 2.5)))
     if f.get("visual_mode") in ("studio", "ai", "stock"):
         a["visual_mode"] = f["visual_mode"]
+        a["mix_video"] = bool(f.get("mix_video"))
     if f.get("layout") in ("youtuber", "pip", "panel"):
         a["layout"] = f["layout"]
-        a["mix_video"] = bool(f.get("mix_video"))
         a["lip_enhance"] = bool(f.get("lip_enhance"))
         a["cover"] = bool(f.get("cover"))
-        if f.get("lip_engine") in ("edtalk", "wav2lip"):
-            a["lip_engine"] = f["lip_engine"]
         a["expressive"] = bool(f.get("expressive"))
     if "tag" in f:
         a["tag"] = f.get("tag", "").strip()[:40]
@@ -759,7 +757,8 @@ def animated_settings():
     if "speed" in f:
         a["speed"] = max(0.8, min(1.3, float(f.get("speed") or 100) / 100))
     C.save(c)
-    return redirect(url_for("index", tab="settings", msg="Gespeichert.") + "#animated")
+    sec = f.get("section") or "animated"
+    return redirect(url_for("index", tab="avatar" if sec == "studio" else "settings", msg="Gespeichert.") + "#" + sec)
 
 
 @app.post("/music/upload")
@@ -803,7 +802,7 @@ def studio_generate(kind):
         abort(404)
     ok = start_job("Moderator-Vorschläge" if kind == "avatar" else "Studio-Vorschläge",
                    lambda c, d: studio.generate_candidates(c, kind))
-    return go("start" if ok else "settings", msg=None if ok else "Es läuft gerade ein anderer Job.")
+    return go("start" if ok else "avatar", msg=None if ok else "Es läuft gerade ein anderer Job.")
 
 
 @app.post("/studio/pick/<kind>/<int:n>")
@@ -816,8 +815,8 @@ def studio_pick(kind, n):
     try:
         studio.choose(c, kind, src)
     except RuntimeError as ex:
-        return redirect(url_for("index", tab="settings", msg=str(ex)) + "#studio")
-    return redirect(url_for("index", tab="settings", msg="Übernommen.") + "#studio")
+        return redirect(url_for("index", tab="avatar", msg=str(ex)) + "#studio")
+    return redirect(url_for("index", tab="avatar", msg="Übernommen.") + "#studio")
 
 
 @app.post("/studio/upload/<kind>")
@@ -826,7 +825,7 @@ def studio_upload(kind):
     c = cfg()
     files = [f for f in request.files.getlist("file") if f and f.filename]
     if kind not in ("avatar", "background") or not files:
-        return redirect(url_for("index", tab="settings", msg="Keine Datei gewählt.") + "#studio")
+        return redirect(url_for("index", tab="avatar", msg="Keine Datei gewählt.") + "#studio")
     n = 0
     for i, file in enumerate(files[:20]):  # Studio: mehrere Bilder auf einmal (Kameraschnitte)
         tmp = studio.sdir(c) / f"upload_{kind}_{i}{Path(file.filename).suffix.lower() or '.png'}"
@@ -835,17 +834,17 @@ def studio_upload(kind):
             studio.choose(c, kind, tmp)
             n += 1
         except Exception as ex:  # noqa: BLE001
-            return redirect(url_for("index", tab="settings", msg=f"Bild nicht verwendbar: {ex}") + "#studio")
+            return redirect(url_for("index", tab="avatar", msg=f"Bild nicht verwendbar: {ex}") + "#studio")
         finally:
             tmp.unlink(missing_ok=True)
-    return redirect(url_for("index", tab="settings", msg=f"{n} Bild(er) übernommen.") + "#studio")
+    return redirect(url_for("index", tab="avatar", msg=f"{n} Bild(er) übernommen.") + "#studio")
 
 
 @app.post("/studio/bg/delete/<name>")
 def studio_bg_delete(name):
     from shorts import studio
     (studio.bg_dir(cfg()) / Path(name).name).unlink(missing_ok=True)
-    return redirect(url_for("index", tab="settings") + "#studio")
+    return redirect(url_for("index", tab="avatar") + "#studio")
 
 
 @app.post("/avatar/generate")
@@ -1066,7 +1065,7 @@ def studio_reset(kind):
         return go("avatar", msg="Der Moderator ist fixiert – erst entsperren.")
     d = studio.sdir(cfg())
     (d / ("avatar_rgba.png" if kind == "avatar" else "background.png")).unlink(missing_ok=True)
-    return redirect(url_for("index", tab="settings") + "#studio")
+    return redirect(url_for("index", tab="avatar") + "#studio")
 
 
 @app.post("/studio/preview")
@@ -1106,7 +1105,7 @@ def studio_preview():
                           studio.tag_text(c, "AI & Robotics"))
         print("Vorschau fertig – unter Einstellungen → Moderator & Studio ansehen.")
     ok = start_job("Studio-Vorschau", job)
-    return go("start" if ok else "settings", msg=None if ok else "Es läuft gerade ein anderer Job.")
+    return go("start" if ok else "avatar", msg=None if ok else "Es läuft gerade ein anderer Job.")
 
 
 # ---------------------------------------------------------------- Ein Short, ein Knopf (aus der Push-Nachricht)
@@ -1141,10 +1140,10 @@ def voice_sample():
                 "Would you let one into your home?")
         print(f"🔊 Hörprobe: {animated.VOICES.get(animated.settings(c2)['voice'])}")
         animated.tts(c2, text, out)
-        print("Fertig – unter Einstellungen → Animierte Shorts anhören.")
+        print("Fertig – im Reiter „Avatar“ bei den Stimmen anhören.")
     ok = start_job("Hörprobe", job)
-    return redirect(url_for("index", tab="settings", msg="🔊 Hörprobe wird erzeugt – gleich unten anhören (Seite neu laden)."
-                            if ok else "Es läuft gerade ein anderer Job.") + "#animated")
+    return redirect(url_for("index", tab="avatar", msg="🔊 Hörprobe wird erzeugt – in ein paar Sekunden die Seite neu laden."
+                            if ok else "Es läuft gerade ein anderer Job.") + "#hosts")
 
 
 @app.post("/ai/install")
@@ -1160,7 +1159,7 @@ def ai_install():
             print(line.rstrip())
         proc.wait()
     ok = start_job("KI-Werkzeuge installieren", job)
-    return go("start" if ok else "settings", msg=None if ok else "Es läuft gerade ein anderer Job.")
+    return go("start" if ok else "avatar", msg=None if ok else "Es läuft gerade ein anderer Job.")
 
 
 @app.post("/cookies")
@@ -1195,37 +1194,51 @@ def failed_clear():
 
 @app.post("/settings")
 def settings():
+    """Jede Karte der Einstellungen schickt ihren Abschnitt (section) – gespeichert wird nur, was sie enthält."""
     c, f = cfg(), request.form
-    cl, d, u = c["clips"], c["discovery"], c["upload"]
-    cl["per_video"] = int(f["per_video"]); cl["min_sec"] = int(f["min_sec"]); cl["max_sec"] = int(f["max_sec"])
-    cl["whisper_model"] = f["whisper_model"]; cl["subtitle_style"] = f["subtitle_style"]
-    cl["use_ollama"] = "use_ollama" in f
-    d["min_views"] = int(f["min_views"]); d["max_videos_per_run"] = int(f["max_videos_per_run"])
-    d["sort"] = "views" if f.get("sort") == "views" else "relevance"
-    u["max_uploads_per_run"] = int(f["max_uploads_per_run"]); u["privacy"] = f["privacy"]
-    u["require_approval"] = "require_approval" in f
-    c["notify"]["ntfy_topic"] = re.sub(r"[^A-Za-z0-9_-]", "", f.get("ntfy_topic", ""))[:64]
-    c["notify"]["app_url"] = f.get("app_url", "").strip()
-    if f.get("google_api_key", "").strip():
-        c.setdefault("google", {})["api_key"] = f["google_api_key"].strip()
-    c["debug"] = "debug" in f
-    c["schedule"]["enabled"] = "schedule_enabled" in f
-    c["schedule"]["times"] = sorted({t if len(t) == 5 else "0" + t
-                                     for t in re.findall(r"\b\d{1,2}:\d{2}\b", f.get("schedule_times", ""))})
-    u["hashtags"] = [h if h.startswith("#") else "#" + h for h in f.get("hashtags", "").split()]
-    cl["hook_overlay"] = "hook_overlay" in f
-    cl["hook_seconds"] = max(1.0, min(10.0, float(f.get("hook_seconds") or 3)))
-    u["spread"] = "spread" in f
-    u["gap_hours"] = max(0.25, float(f.get("gap_hours") or 3))
-    m = re.match(r"\s*(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})", f.get("window", ""))
-    u["window"] = f"{m[1].zfill(5)}-{m[2].zfill(5)}" if m else "00:00-24:00"
-    u["youtube_daily_limit"] = max(0, int(f.get("youtube_daily_limit") or 6))
-    st = c["storage"]
-    st["keep_sources"] = "keep_sources" in f
-    st["posted_days"] = max(0, int(f.get("posted_days") or 14))
-    st["rejected_days"] = max(0, int(f.get("rejected_days") or 3))
+    sec = f.get("section", "")
+    cl, d, u, st = c["clips"], c["discovery"], c["upload"], c["storage"]
+
+    def num(k, default, cast=int):
+        try:
+            return cast(f.get(k) or default)
+        except ValueError:
+            return cast(default)
+    if sec == "post":
+        u["require_approval"] = "require_approval" in f
+        u["privacy"] = f.get("privacy") if f.get("privacy") in ("public", "unlisted", "private") else "public"
+        u["hashtags"] = [h if h.startswith("#") else "#" + h for h in f.get("hashtags", "").split()]
+        u["max_uploads_per_run"] = max(1, num("max_uploads_per_run", 1))
+        u["spread"] = "spread" in f
+        u["gap_hours"] = max(0.25, num("gap_hours", 3, float))
+        m = re.match(r"\s*(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})", f.get("window", ""))
+        u["window"] = f"{m[1].zfill(5)}-{m[2].zfill(5)}" if m else "00:00-24:00"
+        u["youtube_daily_limit"] = max(0, num("youtube_daily_limit", 6))
+        c["schedule"]["enabled"] = "schedule_enabled" in f
+        c["schedule"]["times"] = sorted({t if len(t) == 5 else "0" + t
+                                         for t in re.findall(r"\b\d{1,2}:\d{2}\b", f.get("schedule_times", ""))})
+    elif sec == "phone":
+        c["notify"]["ntfy_topic"] = re.sub(r"[^A-Za-z0-9_-]", "", f.get("ntfy_topic", ""))[:64]
+        c["notify"]["app_url"] = f.get("app_url", "").strip()
+    elif sec == "storage":
+        st["keep_sources"] = "keep_sources" in f
+        st["posted_days"] = max(0, num("posted_days", 14))
+        st["rejected_days"] = max(0, num("rejected_days", 3))
+    elif sec == "debug":
+        c["debug"] = "debug" in f
+    elif sec == "clipmode":
+        cl["per_video"] = max(1, num("per_video", 3)); cl["min_sec"] = num("min_sec", 20); cl["max_sec"] = num("max_sec", 59)
+        cl["whisper_model"] = f.get("whisper_model") or cl.get("whisper_model", "small")
+        cl["subtitle_style"] = f.get("subtitle_style") or cl.get("subtitle_style", "bold")
+        cl["use_ollama"] = "use_ollama" in f
+        cl["hook_overlay"] = "hook_overlay" in f
+        cl["hook_seconds"] = max(1.0, min(10.0, num("hook_seconds", 3, float)))
+        d["min_views"] = num("min_views", 0); d["max_videos_per_run"] = num("max_videos_per_run", 3)
+        d["sort"] = "views" if f.get("sort") == "views" else "relevance"
+        if f.get("google_api_key", "").strip():
+            c.setdefault("google", {})["api_key"] = f["google_api_key"].strip()
     C.save(c)
-    return redirect(url_for("index", tab="settings", msg="Gespeichert."))
+    return redirect(url_for("index", tab="settings", msg="Gespeichert.") + (f"#{sec}" if sec else ""))
 
 
 @app.get("/clip/<int:cid>")
@@ -1427,7 +1440,7 @@ def index():
         "(SELECT clip_id FROM uploads) GROUP BY topic")}
     for t in c["topics"]:
         i = t["inputs"]
-        t["n_inputs"] = len(i["search_queries"]) + len(i["channels"]) + len(i["videos"])
+        t["n_inputs"] = len(i["search_queries"]) + len(i["channels"]) + len(i["videos"]) + len(i.get("feeds") or [])
         t["accounts"] = [o for o in c["outputs"] if o.get("topic") == t["name"]]
         t["open"] = opened.get(t["name"], 0)
         t["views"] = views.get(t["name"], 0)
@@ -1438,7 +1451,8 @@ def index():
               "pool": d.q("SELECT COUNT(*) n FROM scripts WHERE status='pool'")[0]["n"]}
     resp = app.make_response(render_template_string(
         PAGE, c=c, tab=tab, providers=providers.PROVIDERS,
-        sample=_mtime(__import__("shorts.studio", fromlist=["sdir"]).sdir(c) / "voice_sample.wav") if tab == "settings" else 0, av=_avatar_info(c) if tab == "avatar" else None, studio=_studio_info(c) if tab == "settings" else None, suggested_feeds=__import__("shorts.news", fromlist=["SUGGESTED"]).SUGGESTED,
+        sample=_mtime(__import__("shorts.studio", fromlist=["sdir"]).sdir(c) / "voice_sample.wav") if tab == "avatar" else 0, av=_avatar_info(c) if tab == "avatar" else None, studio=_studio_info(c) if tab == "avatar" else None,
+        clipmode=any(t.get("mode") != "animated" for t in c["topics"]), suggested_feeds=__import__("shorts.news", fromlist=["SUGGESTED"]).SUGGESTED,
         music=sorted(p.name for p in __import__("shorts.animated", fromlist=["music_dir"]).music_dir(c).glob("*") if p.is_file()) if tab == "settings" and __import__("shorts.animated", fromlist=["music_dir"]).music_dir(c).exists() else [], voices=__import__("shorts.animated", fromlist=["VOICES"]).VOICES, msg=request.args.get("msg"), tn=tn, topic=C.topic(c, tn),
         groups=groups, counts=counts, src_report=SRC_REPORT if tab == "inputs" else None, scripts=_scripts_view(d, tn) if tab == "scripts" else None, report=learn.report(d, None if tn in (None, "*") else tn),
         job=JOB["name"], port=PORT, now=time.strftime("%H:%M"),
@@ -1483,6 +1497,8 @@ pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:
 .inline{display:inline}.tbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
 .tbar a{padding:4px 12px;border:1px solid var(--line);border-radius:99px;color:var(--fg);text-decoration:none;font-size:14px;background:var(--card)}
 .tbar a.on{border-color:var(--acc);color:var(--acc);font-weight:600}
+.sgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.sgrid .wide,.sgrid details{grid-column:1/-1}
+.sgrid label input:not([type=checkbox]),.sgrid label select{width:100%;min-width:0;box-sizing:border-box;margin-top:4px}.sgrid label>span.mut{display:block;margin-top:2px}
 .topics{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:16px}.topics .card{margin:0}
 .kv{display:flex;gap:16px;margin:10px 0;flex-wrap:wrap}.kv div b{display:block;font-size:20px}.badge{background:var(--acc);color:#fff;border-radius:99px;padding:0 7px;font-size:12px}
 nav a.on .badge{background:#fff;color:var(--acc)}
@@ -1509,7 +1525,7 @@ a.dl.mini{padding:4px 10px;font-size:13px}
  .grid{grid-template-columns:repeat(2,1fr)}.stats{grid-template-columns:repeat(2,1fr)}.stats b{font-size:22px}}details summary{cursor:pointer;color:var(--mut);font-size:13px}
 </style></head><body>
 <header><b>🎬 Shorts Autopilot <span class="mut" style="font-weight:400;font-size:12px">v{{app_version}}</span></b><nav>
-{% for k,l in [('start','Start'),('topics','Themen'),('inputs','Eingänge'),('outputs','Ausgänge'),('scripts','Skripte'),('clips','Vorschläge'),('stats','Auswertung'),('avatar','Avatar'),('settings','Einstellungen')] %}
+{% for k,l in [('start','Start'),('topics','Themen'),('inputs','Quellen'),('scripts','Skripte'),('clips','Vorschläge'),('outputs','Konten'),('stats','Auswertung'),('avatar','Avatar'),('settings','Einstellungen')] %}
 <a href="/?tab={{k}}" class="{{'on' if tab==k}}">{{l}}{% if k=='clips' and counts.open %} <span class="badge">{{counts.open}}</span>{% endif %}{% if k=='scripts' and counts.pool %} <span class="badge">{{counts.pool}}</span>{% endif %}</a>{% endfor %}</nav></header><main>
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 {% if job and tab!='start' %}<div class="msg" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
@@ -1522,14 +1538,14 @@ a.dl.mini{padding:4px 10px;font-size:13px}
 
 {% if tab=='start' %}
 <div class="stats"><div><a href="/?tab=topics" style="color:inherit;text-decoration:none"><span class="mut">Themen</span><b>{{c.topics|length}}</b></a></div>
-<div><span class="mut">Ausgänge aktiv</span><b>{{c.outputs|selectattr('enabled')|list|length}}</b></div>
+<div><span class="mut">Konten aktiv</span><b>{{c.outputs|selectattr('enabled')|list|length}}</b></div>
 <div><a href="/?tab=clips" style="color:inherit;text-decoration:none"><span class="mut">Vorschläge offen</span><b>{{counts.open}}</b></a></div><div><span class="mut">Uploads</span><b>{{counts.uploads}}</b></div>
 <div><span class="mut">Views gesamt</span><b>{{"{:,}".format(counts.views).replace(",",".")}}</b></div>
 <div><span class="mut">YouTube heute</span><b>{{yt_today}}/{{c.upload.youtube_daily_limit}}</b></div>
 <div><a href="/?tab=settings" style="color:inherit;text-decoration:none"><span class="mut">Speicher frei</span><b>{{disk.free_h}}</b>
 <div class="bar {{'full' if disk.used_pct>=90 else 'warn' if disk.used_pct>=75}}"><i style="width:{{disk.used_pct}}%"></i></div></a></div></div><br>
-<div class="card"><h2>Läufe starten</h2><p class="mut">{% if c.schedule.enabled %}⏰ Automatisch täglich um {{c.schedule.times|join(', ')}} Uhr.{% else %}Automatik aus – unter <a href="/?tab=settings">Einstellungen → Zeitplan</a> einschalten.{% endif %}</p>
-<form class="row" method="post">{% for k,l in [('inputs','① Eingänge → Clips'),('upload','② Hochladen'),('track','③ Statistiken'),('auto','▶ Komplettlauf')] %}
+<div class="card"><h2>Läufe starten</h2><p class="mut">{% if c.schedule.enabled %}⏰ Automatisch täglich um {{c.schedule.times|join(', ')}} Uhr.{% else %}Automatik aus – unter <a href="/?tab=settings#post">Einstellungen → Posten & Zeitplan</a> einschalten.{% endif %}</p>
+<form class="row" method="post">{% for k,l in [('inputs','① Skripte & Shorts erstellen'),('upload','② Freigegebene posten'),('track','③ Statistiken holen'),('auto','▶ Alles nacheinander')] %}
 <button formaction="/run/{{k}}" class="{{'sec' if k!='auto'}}" {{'disabled' if job}}>{{l}}</button>{% endfor %}</form>
 <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:8px">
 <p class="mut" id="st" style="margin:0"></p><div class="btns" style="margin:0">
@@ -1549,47 +1565,40 @@ var cb=document.getElementById('cancelBtn');if(cb){cb.style.display=r.running?''
 setTimeout(poll,r.running?1500:5000)}poll()</script>
 
 {% elif tab=='topics' %}
-<div class="card"><h2>🗂 Themen</h2><p class="mut">Jedes Thema hat eigene Eingänge (Quellen) und eigene Konten. Clips eines Themas werden nur auf die Konten dieses Themas gepostet, und die App lernt pro Thema, was ankommt.</p>
+<div class="card"><h2>🗂 Themen</h2><p class="mut">Jedes Thema hat eigene Quellen, Kanalziele und Konten. Shorts eines Themas werden nur auf die Konten dieses Themas gepostet, und die App lernt pro Thema, was ankommt.</p>
 <form class="row" method="post" action="/topics/add"><input type="text" name="name" placeholder="Neues Thema, z. B. Motivation" required maxlength="40">
-<select name="mode"><option value="animated">🎨 Animierte Shorts (KI, neu erzählt)</option><option value="clips">✂ Clips aus freien Videos schneiden</option></select>
+{% if clipmode %}<select name="mode"><option value="animated">🎨 Animierte Shorts (KI, neu erzählt)</option><option value="clips">✂ Clips aus freien Videos schneiden</option></select>{% else %}<input type="hidden" name="mode" value="animated">{% endif %}
 <input type="text" name="queries" placeholder="Suchbegriffe, durch Komma getrennt (optional)"><button>Thema anlegen</button></form></div>
-{% if orphans %}<div class="msg">⚠ Konten ohne Thema (pausiert): {{orphans|map(attribute='name')|join(', ')}} – unter „Ausgänge“ → Bearbeiten einem Thema zuordnen.</div>{% endif %}
+{% if orphans %}<div class="msg">⚠ Konten ohne Thema (pausiert): {{orphans|map(attribute='name')|join(', ')}} – unter „Konten“ → Bearbeiten einem Thema zuordnen.</div>{% endif %}
 <div class="topics">{% for t in c.topics %}<div class="card">
-<div style="display:flex;justify-content:space-between;align-items:center"><h2>{{t.name}} <span class="pill">{{'🎨 animiert' if t.mode=='animated' else '✂ Clips'}}</span></h2>
-<form method="post" action="/topics/{{t.name|urlencode}}/run"><button class="mini" {{'disabled' if job}} title="Nur dieses Thema verarbeiten">▶ Clips erstellen</button></form></div>
-<div class="kv"><div><span class="mut">Eingänge</span><b>{{t.n_inputs}}</b></div><div><span class="mut">Clips</span><b>{{t.clips}}</b></div>
+<div style="display:flex;justify-content:space-between;align-items:center"><h2>{{t.name}}{% if clipmode %} <span class="pill">{{'🎨 animiert' if t.mode=='animated' else '✂ Clips'}}</span>{% endif %}</h2>
+<form method="post" action="/topics/{{t.name|urlencode}}/run"><button class="mini" {{'disabled' if job}} title="Nur dieses Thema verarbeiten">▶ Shorts erstellen</button></form></div>
+<div class="kv"><div><span class="mut">Quellen</span><b>{{t.n_inputs}}</b></div><div><span class="mut">Shorts</span><b>{{t.clips}}</b></div>
 <div><span class="mut">Offen</span><b>{{t.open}}</b></div><div><span class="mut">Views</span><b>{{"{:,}".format(t.views).replace(",",".")}}</b></div></div>
 <div class="mut" style="margin-bottom:10px">{% for o in t.accounts %}{{'▶️' if o.type=='youtube' else '📸'}} {{o.name}}
 {% if not o.connected %}<span class="pill warn">nicht verbunden</span>{% elif not o.enabled %}<span class="pill">pausiert</span>{% endif %}<br>
 {% else %}<span class="pill warn">noch kein Konto</span>{% endfor %}</div>
-<div class="btns"><a href="/?tab=inputs&t={{t.name|urlencode}}"><button class="mini sec">Eingänge</button></a>
+<div class="btns"><a href="/?tab=inputs&t={{t.name|urlencode}}"><button class="mini sec">Quellen</button></a>
+<a href="/?tab=scripts&t={{t.name|urlencode}}"><button class="mini sec">Skripte</button></a>
 <a href="/?tab=outputs&t={{t.name|urlencode}}"><button class="mini sec">Konten</button></a>
 <a href="/?tab=clips&t={{t.name|urlencode}}"><button class="mini sec">Vorschläge{% if t.open %} ({{t.open}}){% endif %}</button></a>
 <a href="/?tab=stats&t={{t.name|urlencode}}"><button class="mini sec">Auswertung</button></a></div>
-<details style="margin-top:10px"><summary>Art · umbenennen · löschen</summary>
-<form class="row" method="post" action="/topics/{{t.name|urlencode}}/mode" style="margin-top:8px"><select name="mode" onchange="this.form.submit()">
+<details style="margin-top:10px"><summary>{{'Art · ' if clipmode}}Umbenennen · Löschen</summary>
+{% if clipmode %}<form class="row" method="post" action="/topics/{{t.name|urlencode}}/mode" style="margin-top:8px"><select name="mode" onchange="this.form.submit()">
 <option value="animated" {{'selected' if t.mode=='animated'}}>🎨 Animierte Shorts (KI, neu erzählt)</option>
-<option value="clips" {{'selected' if t.mode!='animated'}}>✂ Clips aus freien Videos schneiden</option></select></form><form class="row" method="post" action="/topics/{{t.name|urlencode}}/rename" style="margin-top:8px">
+<option value="clips" {{'selected' if t.mode!='animated'}}>✂ Clips aus freien Videos schneiden</option></select></form>{% endif %}<form class="row" method="post" action="/topics/{{t.name|urlencode}}/rename" style="margin-top:8px">
 <input type="text" name="new" value="{{t.name}}" maxlength="40"><button class="mini sec">Umbenennen</button></form>
-<form method="post" action="/topics/{{t.name|urlencode}}/delete" onsubmit="return confirm('Thema {{t.name}} löschen? Eingänge gehen verloren, Konten werden pausiert.')" style="margin-top:8px"><button class="mini sec">Thema löschen</button></form></details>
+<form method="post" action="/topics/{{t.name|urlencode}}/delete" onsubmit="return confirm('Thema {{t.name}} löschen? Quellen gehen verloren, Konten werden pausiert.')" style="margin-top:8px"><button class="mini sec">Thema löschen</button></form></details>
 </div>{% else %}<p class="mut">Noch keine Themen – oben das erste anlegen.</p>{% endfor %}</div>
 
 {% elif tab=='inputs' and not topic %}
-<div class="card"><h2>Noch kein Thema</h2><p class="mut">Eingänge gehören immer zu einem Thema.</p><a href="/?tab=topics"><button>Thema anlegen</button></a></div>
+<div class="card"><h2>Noch kein Thema</h2><p class="mut">Quellen gehören immer zu einem Thema.</p><a href="/?tab=topics"><button>Thema anlegen</button></a></div>
 
 {% elif tab=='inputs' %}
-<h2 style="margin:0 0 12px">Eingänge für „{{topic.name}}“</h2>
-{% if topic.mode=='animated' %}<div class="msg">🎨 <b>Animierte Shorts:</b> Suchbegriffe und Kanäle dienen nur als <b>Ideengeber</b>. Die App findet darüber
-erfolgreiche YouTube-Videos (offizielle Schnittstelle, kein Download), recherchiert die Fakten in Wikipedia und lässt die KI ein
-<b>eigenes {{ "deutsches" if topic.language == "de" else "englisches" if topic.language == "en" else "englisches und deutsches" }} Skript</b> schreiben. Jeder YouTube-Kanal ist hier erlaubt.</div>{% endif %}
-<div class="card"><h2>🔎 Suchbegriffe</h2><p class="mut">Sucht passende Videos in Quellen, die Herunterladen und Bearbeiten erlauben – nur mit freier Lizenz
-(CC BY, CC BY-SA, Public Domain). Englische Begriffe finden deutlich mehr.</p>
-{% if topic.mode!='animated' %}<form method="post" action="/inputs/providers" class="provs"><span class="mut">Suchen in:</span>
-{% for key, label in providers.items() %}<label><input type="checkbox" name="p" value="{{key}}" {{'checked' if key in topic.inputs.providers}} onchange="this.form.submit()"> {{label}}</label>{% endfor %}
-<label title="YouTube sperrt Downloads von Cloud-Servern meist"><input type="checkbox" name="p" value="youtube" {{'checked' if 'youtube' in topic.inputs.providers}} onchange="this.form.submit()"> YouTube <span class="mut">(vom Server meist gesperrt)</span></label></form>{% endif %}
-<table>{% for q in topic.inputs.search_queries %}<tr><td>{{q}}</td><td align=right><form class="inline" method="post" action="/inputs/del/query/{{loop.index0}}"><button class="mini sec">Entfernen</button></form></td></tr>{% endfor %}</table><br>
-<form class="row" method="post" action="/inputs/add"><input type="hidden" name="kind" value="query"><input type="text" name="query" placeholder="z. B. robotics lecture"><button>Hinzufügen</button></form></div>
-
+<h2 style="margin:0 0 12px">Quellen für „{{topic.name}}“</h2>
+{% if topic.mode=='animated' %}<div class="msg">🎨 <b>So entsteht ein Short:</b> Quellen liefern Storys → Trend-Check → KI recherchiert und schreibt ein
+{{ "deutsches" if topic.language == "de" else "englisches" if topic.language == "en" else "englisches und deutsches" }} Skript →
+Prüfinstanz bewertet → <a href="/?tab=scripts">Skripte</a> → Video → <a href="/?tab=clips">Vorschläge</a> → Freigabe → Konten.</div>{% endif %}
 {% if topic.mode=='animated' %}<div class="card"><h2>📰 News-Feeds</h2>
 <p class="mut">Aktuelle Tech-Meldungen als Ideen: Die App liest Schlagzeile und Kurztext, die KI erzählt die Fakten in eigenen Worten
 neu, die Quelle steht in der Beschreibung. Ideal für „AI &amp; Robot News in 40 Sekunden“.</p>
@@ -1649,6 +1658,14 @@ placeholder="z. B. Sehr schnell erzählt, lockerer Ton, beginnt mit einer krasse
 <textarea name="transcript" rows="3" style="flex:1 1 100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit"
 placeholder="Optional: Transkript des Vorbilds einfügen (YouTube: „… mehr“ → „Transkript anzeigen“ → kopieren). Die KI lernt daraus Aufbau und Tempo, übernimmt aber keine Formulierungen."></textarea>
 <button>Vorbild hinzufügen</button></form></div>{% endif %}
+<div class="card"><h2>🔎 Suchbegriffe</h2><p class="mut">{% if topic.mode=='animated' %}Findet erfolgreiche YouTube-Videos zu diesen Begriffen und nutzt
+Titel &amp; Beschreibung als Ideen (kein Download). Englische Begriffe finden deutlich mehr.{% else %}Sucht passende Videos in Quellen, die Herunterladen und Bearbeiten erlauben – nur mit freier Lizenz
+(CC BY, CC BY-SA, Public Domain). Englische Begriffe finden deutlich mehr.{% endif %}</p>
+{% if topic.mode!='animated' %}<form method="post" action="/inputs/providers" class="provs"><span class="mut">Suchen in:</span>
+{% for key, label in providers.items() %}<label><input type="checkbox" name="p" value="{{key}}" {{'checked' if key in topic.inputs.providers}} onchange="this.form.submit()"> {{label}}</label>{% endfor %}
+<label title="YouTube sperrt Downloads von Cloud-Servern meist"><input type="checkbox" name="p" value="youtube" {{'checked' if 'youtube' in topic.inputs.providers}} onchange="this.form.submit()"> YouTube <span class="mut">(vom Server meist gesperrt)</span></label></form>{% endif %}
+<table>{% for q in topic.inputs.search_queries %}<tr><td>{{q}}</td><td align=right><form class="inline" method="post" action="/inputs/del/query/{{loop.index0}}"><button class="mini sec">Entfernen</button></form></td></tr>{% endfor %}</table><br>
+<form class="row" method="post" action="/inputs/add"><input type="hidden" name="kind" value="query"><input type="text" name="query" placeholder="z. B. robotics lecture"><button>Hinzufügen</button></form></div>
 <div class="card"><h2>📺 Kanäle</h2><p class="mut">{% if topic.mode=='animated' %}Die neuesten, erfolgreichsten Videos dieser Kanäle werden als Ideen genutzt (nur Titel &amp; Beschreibung).{% else %}Nimmt automatisch die beliebtesten Videos eines Kanals. „Eigen/lizenziert“ nur für Kanäle, an deren Videos du die Rechte hast (dein Kanal, Clip-Programm, schriftliche Erlaubnis).{% endif %}</p>
 <table>{% for ch in topic.inputs.channels %}<tr><td>{{ch.url}}</td>{% if topic.mode!='animated' %}<td><span class="pill {{'ok' if ch.license=='own'}}">{{'eigen/lizenziert' if ch.license=='own' else 'nur CC'}}</span></td><td class="mut">{{ch.max_videos}} Videos/Lauf</td>{% endif %}
 <td align=right><form class="inline" method="post" action="/inputs/del/channel/{{loop.index0}}"><button class="mini sec">Entfernen</button></form></td></tr>{% endfor %}</table><br>
@@ -1682,7 +1699,7 @@ oder ein direkter Datei-Link (nur „eigen/lizenziert“). Wird beim nächsten L
 <form class="row" method="post" action="/inputs/add" enctype="multipart/form-data"><input type="hidden" name="kind" value="video"><input type="file" name="file" accept="video/*"><button class="sec">Eigene Datei hochladen</button></form></div>{% endif %}
 
 {% elif tab=='outputs' %}
-<div class="card"><h2>{{'Alle Konten' if tn=='*' else 'Konten für „'~tn~'“'}}</h2><p class="mut">Jedes Konto bekommt die freigegebenen Clips seines Themas (beste zuerst).</p>
+<div class="card"><h2>{{'Alle Konten' if tn=='*' else 'Konten für „'~tn~'“'}}</h2><p class="mut">Jedes Konto bekommt die freigegebenen Shorts seines Themas (beste zuerst).</p>
 <table>{% for o in c.outputs if tn=='*' or o.topic==tn or not o.topic %}<tr>
 <td>{{'▶️' if o.type=='youtube' else '📸'}} <b>{{o.name}}</b><br><span class="mut">{% if o.topic %}<span class="pill">{{o.topic}}</span>{% else %}<span class="pill warn">kein Thema</span>{% endif %} {{o.type|capitalize}}{% if o.channel_title %} · {{o.channel_title}}{% endif %} · {{(o.hashtags or c.upload.hashtags)|join(' ')}}{% if o.privacy %} · {{o.privacy}}{% endif %}{% if o.language=='en' %} · 🇬🇧 nur Englisch{% elif o.language=='de' %} · 🇩🇪 nur Deutsch{% endif %}</span></td>
 <td>{% if o.connected %}<span class="pill ok">verbunden</span>{% else %}<span class="pill warn">nicht verbunden</span>{% endif %}
@@ -1691,7 +1708,7 @@ oder ein direkter Datei-Link (nur „eigen/lizenziert“). Wird beim nächsten L
 {% if o.type=='youtube' %}<a href="/oauth/start/{{o.name}}"><button class="mini sec">{{'Neu verbinden' if o.connected else 'Verbinden'}}</button></a>{% endif %}
 <form class="inline" method="post" action="/outputs/{{o.name}}/check"><button class="mini sec">Testen</button></form>
 <form class="inline" method="post" action="/outputs/{{o.name}}/toggle"><button class="mini sec">{{'Pausieren' if o.enabled else 'Aktivieren'}}</button></form>
-<form class="inline" method="post" action="/outputs/{{o.name}}/delete" onsubmit="return confirm('Ausgang {{o.name}} löschen?')"><button class="mini sec">Löschen</button></form></td></tr>
+<form class="inline" method="post" action="/outputs/{{o.name}}/delete" onsubmit="return confirm('Konto {{o.name}} löschen?')"><button class="mini sec">Löschen</button></form></td></tr>
 <tr><td colspan=3 style="border:0;padding-top:0"><details><summary>Bearbeiten</summary><form class="row" method="post" action="/outputs/{{o.name}}/edit" style="margin-top:8px">
 <select name="topic" title="Thema">{% for t in c.topics %}<option value="{{t.name}}" {{'selected' if o.topic==t.name}}>{{t.name}}</option>{% endfor %}</select>
 <select name="language" title="Sprache der Videos für dieses Konto"><option value="">🌍 alle Sprachen</option><option value="en" {{'selected' if o.language=='en'}}>🇬🇧 nur Englisch</option><option value="de" {{'selected' if o.language=='de'}}>🇩🇪 nur Deutsch</option></select>
@@ -1699,7 +1716,7 @@ oder ein direkter Datei-Link (nur „eigen/lizenziert“). Wird beim nächsten L
 {% if o.type=='youtube' %}<select name="privacy">{% for p in ['public','unlisted','private'] %}<option {{'selected' if o.privacy==p}}>{{p}}</option>{% endfor %}</select>
 {% else %}<input type="text" name="user_id" value="{{o.user_id}}" placeholder="IG User-ID"><input type="password" name="access_token" placeholder="neuer Token (leer = behalten)">{% endif %}
 <button class="mini">Speichern</button></form></details></td></tr>
-{% else %}<tr><td class="mut">Noch keine Ausgänge.</td></tr>{% endfor %}</table></div>
+{% else %}<tr><td class="mut">Noch keine Konten.</td></tr>{% endfor %}</table></div>
 
 <div class="card"><h2>▶️ YouTube-Kanal hinzufügen</h2>
 {% if not has_secret %}<p class="mut"><b>Einmalig:</b> In der <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank">Google Cloud Console</a> „YouTube Data API v3“ aktivieren → OAuth-Client-ID vom Typ <i>Desktop-App</i> erstellen → JSON herunterladen und hier hochladen. Gilt für alle YouTube-Kanäle.</p>
@@ -1707,20 +1724,20 @@ oder ein direkter Datei-Link (nur „eigen/lizenziert“). Wird beim nächsten L
 {% else %}<p class="mut">Nach „Hinzufügen“ öffnet sich der Google-Login – dort den gewünschten Kanal wählen. <a href="#" onclick="document.getElementById('cs').style.display='flex';return false">client_secret.json ersetzen</a></p>
 <form id="cs" style="display:none" class="row" method="post" action="/client_secret" enctype="multipart/form-data"><input type="file" name="file" accept=".json"><button class="sec">Ersetzen</button></form><br>{% endif %}
 <form class="row" method="post" action="/outputs/add"><input type="hidden" name="type" value="youtube"><select name="topic" title="Thema" required>{% for t in c.topics %}<option value="{{t.name}}" {{'selected' if tn==t.name}}>{{t.name}}</option>{% endfor %}</select>
-<select name="language" title="Sprache der Videos für dieses Konto"><option value="">🌍 alle Sprachen</option><option value="en" {{'selected' if ''=='en'}}>🇬🇧 nur Englisch</option><option value="de" {{'selected' if ''=='de'}}>🇩🇪 nur Deutsch</option></select><input type="text" name="name" placeholder="Name, z. B. hauptkanal" required><input type="text" name="hashtags" placeholder="#shorts #motivation">
+<select name="language" title="Sprache der Videos für dieses Konto"><option value="">🌍 alle Sprachen</option><option value="en">🇬🇧 nur Englisch</option><option value="de">🇩🇪 nur Deutsch</option></select><input type="text" name="name" placeholder="Name, z. B. hauptkanal" required><input type="text" name="hashtags" placeholder="#shorts #motivation">
 <select name="privacy"><option>public</option><option>unlisted</option><option>private</option></select><button {{'disabled' if not has_secret}}>Hinzufügen & verbinden</button></form></div>
 
 <div class="card"><h2>📸 Instagram-Konto hinzufügen</h2><p class="mut">Voraussetzung: Instagram Business-/Creator-Konto mit Facebook-Seite und eine App auf
 <a href="https://developers.facebook.com/apps" target="_blank">developers.facebook.com</a> (Rechte <code>instagram_content_publish</code>, <code>instagram_manage_insights</code>). Dort Long-lived Access-Token und Instagram-User-ID kopieren.</p>
 <form class="row" method="post" action="/outputs/add"><input type="hidden" name="type" value="instagram"><select name="topic" title="Thema" required>{% for t in c.topics %}<option value="{{t.name}}" {{'selected' if tn==t.name}}>{{t.name}}</option>{% endfor %}</select>
-<select name="language" title="Sprache der Videos für dieses Konto"><option value="">🌍 alle Sprachen</option><option value="en" {{'selected' if ''=='en'}}>🇬🇧 nur Englisch</option><option value="de" {{'selected' if ''=='de'}}>🇩🇪 nur Deutsch</option></select><input type="text" name="name" placeholder="Name, z. B. insta-haupt" required><input type="text" name="user_id" placeholder="Instagram User-ID" required>
+<select name="language" title="Sprache der Videos für dieses Konto"><option value="">🌍 alle Sprachen</option><option value="en">🇬🇧 nur Englisch</option><option value="de">🇩🇪 nur Deutsch</option></select><input type="text" name="name" placeholder="Name, z. B. insta-haupt" required><input type="text" name="user_id" placeholder="Instagram User-ID" required>
 <input type="password" name="access_token" placeholder="Access-Token" required><input type="text" name="hashtags" placeholder="#reels #motivation"><button>Hinzufügen</button></form></div>
 
 {% elif tab=='scripts' %}
 <div class="card"><h2>📝 Skript-Liste{% if tn and tn!='*' %} für „{{tn}}“{% endif %}</h2>
 <p class="mut">Die App sammelt die Storys aus deinen Quellen, schreibt dazu Skripte (Englisch + Deutsch) und lässt
 jedes bewerten: Hook, Viralität, Sinn, Kanalziele. <b>Produziert werden nur freigegebene Skripte</b>, die besten zuerst.
-Das spart Rechenzeit und Bild-Kontingent. Automatische Freigabe ab einer Note stellst du unter Eingänge → 🎯 Kanalziele ein.</p></div>
+Das spart Rechenzeit und Bild-Kontingent. Automatische Freigabe ab einer Note stellst du unter Quellen → 🎯 Kanalziele ein.</p></div>
 {% for key, label, open_ in [('approved','✅ Freigegeben – wird beim nächsten Lauf produziert',True),('pool','⏳ Wartet auf Freigabe',True),('rejected','✗ Abgelehnt',False),('done','📦 Erledigt / verfallen',False)] %}
 <div class="card"><details {{'open' if open_ and scripts[key]}}><summary><b style="font-size:16px;color:var(--fg)">{{label}} ({{scripts[key]|length}})</b></summary>
 {% for s in scripts[key] %}<div id="s{{s.id}}" style="border-top:1px solid var(--line);padding:12px 0;margin-top:10px">
@@ -1744,18 +1761,18 @@ Das spart Rechenzeit und Bild-Kontingent. Automatische Freigabe ab einer Note st
 {% elif tab=='clips' %}
 <div class="card"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:start">
 <div><h2>📥 Vorschläge{% if tn and tn!='*' %} für „{{tn}}“{% endif %} – warten auf deine Freigabe ({{groups.suggested|length}})</h2>
-<p class="mut">{% if c.upload.require_approval %}Nur freigegebene Clips werden gepostet – beim nächsten Lauf oder sofort mit „Jetzt posten“.{% else %}Freigabe ist ausgeschaltet (Einstellungen): alle Clips außer abgelehnten werden automatisch gepostet.{% endif %}</p></div>
+<p class="mut">{% if c.upload.require_approval %}Nur freigegebene Shorts werden gepostet – beim nächsten Lauf oder sofort mit „Jetzt posten“. Titel ist änderbar; passt der Inhalt nicht, einfach ablehnen.{% else %}Freigabe ist ausgeschaltet (Einstellungen → Posten): alle Shorts außer abgelehnten werden automatisch gepostet.{% endif %}</p></div>
 {% if groups.suggested %}<form method="post" action="/clips/approve_all" onsubmit="return confirm('Alle {{groups.suggested|length}} Vorschläge freigeben?')"><button class="sec">Alle freigeben</button></form>{% endif %}</div>
-{% for k in groups.suggested %}<form class="sugg" id="c{{k.id}}" method="post" action="/clip/{{k.id}}/review">
+{% for k in groups.suggested %}{% set anim = (k.src_license or '').startswith('Eigener Inhalt') %}<form class="sugg" id="c{{k.id}}" method="post" action="/clip/{{k.id}}/review">
 <video src="/clip/{{k.id}}?v={{k.path|mtime}}#t=1" controls preload="metadata"></video>
 <div><label class="mut">{% if k.lang=='de' %}🇩🇪 Deutsch · {% elif k.lang=='en' %}🇬🇧 Englisch · {% endif %}Titel (für YouTube/Instagram)</label><input type="text" name="title" value="{{k.title}}" maxlength="95" onkeydown="if(event.key==='Enter')event.preventDefault()">
 {% set ft = k.features|fromjson %}{% if ft.heat is defined %}<p style="margin:8px 0 0"><span class="pill {{'ok' if ft.heat>=60 else 'warn' if ft.heat>=30 else ''}}">🔥 Trend {{ft.heat}}/100</span>
 <span class="mut" style="font-size:12px">{{ft.heat_why}}</span></p>{% endif %}
 {% if ft.review is defined %}<p style="margin:6px 0 0"><span class="pill {{'ok' if ft.review.total>=7 else 'warn' if ft.review.total<6 else ''}}">🧪 Prüfung {{ft.review.total}}/10</span>
 <span class="mut" style="font-size:12px">Hook {{ft.review.hook|int}} · Viral {{ft.review.virality|int}} · Sinn {{ft.review.sense|int}} · Ziele {{ft.review.goal_fit|int}}{% if ft.review.verdict %} – {{ft.review.verdict}}{% endif %}</span></p>{% endif %}
-<p class="mut" style="margin:8px 0 4px">{% if tn=='*' %}<span class="pill">{{k.topic or '–'}}</span> {% endif %}⭐ Score {{'%.1f'|format(k.score)}} · {{'%.0f'|format(k.end-k.start)}} s · aus „{{k.src_title}}“ ({{'%d:%02d'|format(k.start//60, k.start%60)}})</p>
+<p class="mut" style="margin:8px 0 4px">{% if tn=='*' %}<span class="pill">{{k.topic or '–'}}</span> {% endif %}⭐ Score {{'%.1f'|format(k.score)}} · {{'%.0f'|format(k.end-k.start)}} s{% if anim %}{% if k.src_title %} · Story: „{{k.src_title}}“{% endif %}{% else %} · aus „{{k.src_title}}“ ({{'%d:%02d'|format(k.start//60, k.start%60)}}){% endif %}</p>
 <textarea readonly>{{k.text}}</textarea>
-<details class="edit" {{'open' if loop.first}}><summary>✂ Bearbeiten: Anfang, Ende, Hook-Text</summary>
+{% if not anim %}<details class="edit" {{'open' if loop.first}}><summary>✂ Bearbeiten: Anfang, Ende, Hook-Text</summary>
 {% if k.src_path|exists %}
 <label class="mut">Hook-Text (groß oben in den ersten Sekunden, leer = keiner · Emojis erscheinen im Video nicht)</label>
 <input type="text" name="hook" value="{{k.hook or ''}}" maxlength="80" placeholder="z. B. Der Fehler, den alle machen" onkeydown="if(event.key==='Enter')event.preventDefault()">
@@ -1766,15 +1783,14 @@ Das spart Rechenzeit und Bild-Kontingent. Automatische Freigabe ab einer Note st
 <div><label class="mut">Länge</label><div class="len">{{'%.0f'|format(k.end-k.start)}} s</div></div></div>
 <p class="mut" style="margin:6px 0 0">Zeiten beziehen sich aufs Originalvideo. Änderungen werden beim Freigeben automatisch übernommen – oder vorher mit „Neu schneiden“ ansehen.</p>
 <button name="action" value="recut" class="mini sec" style="margin-top:8px">✂ Neu schneiden & ansehen</button>
-{% elif (k.src_license or '').startswith('Eigener Inhalt') %}<p class="mut">🎨 Animierter Short – das Skript steht oben. Titel ist änderbar; passt der Inhalt nicht, einfach ablehnen.</p>
 {% else %}<p class="mut">Das Originalvideo wurde schon aufgeräumt – Anfang/Ende lassen sich nicht mehr ändern.</p>{% endif %}
-</details>
+</details>{% endif %}
 <div class="btns"><button name="action" value="approve" class="okb">✓ Freigeben</button>
-<button name="action" value="post" class="okb" title="An alle aktiven Ausgänge">🚀 Freigeben & jetzt posten</button>
+<button name="action" value="post" class="okb" title="An alle aktiven Konten">🚀 Freigeben & jetzt posten</button>
 <button name="action" value="save" class="sec">Titel speichern</button>
 <button name="action" value="reject" class="sec">✗ Ablehnen</button>
 <a href="/clip/{{k.id}}?dl=1" class="dl">⬇ Herunterladen</a></div></div></form>
-{% else %}<p class="mut">Keine offenen Vorschläge. Neue entstehen bei jedem Lauf (Start → ① Eingänge → Clips).</p>{% endfor %}</div>
+{% else %}<p class="mut">Keine offenen Vorschläge. Neue entstehen bei jedem Lauf aus den freigegebenen <a href="/?tab=scripts">Skripten</a>.</p>{% endfor %}</div>
 
 {% for key,label,undo in [('approved','✅ Freigegeben – wird beim nächsten Lauf gepostet',true),('posted','📤 Gepostet',false),('rejected','🗑 Abgelehnt',true)] %}
 {% if groups[key] %}<div class="card"><details {{'open' if key=='approved'}}><summary><b style="font-size:16px;color:var(--fg)">{{label}} ({{groups[key]|length}})</b></summary><div class="grid" style="margin-top:12px">
@@ -1787,13 +1803,13 @@ Das spart Rechenzeit und Bild-Kontingent. Automatische Freigabe ab einer Note st
 </div></details></div>{% endif %}{% endfor %}
 
 {% elif tab=='stats' %}
-<div class="card"><h2>Was läuft gut?{% if tn and tn!='*' %} – {{tn}}{% endif %}</h2><p class="mut">Aktualisieren: Start → ③ Statistiken.</p><pre>{{report}}</pre></div>
+<div class="card"><h2>Was läuft gut?{% if tn and tn!='*' %} – {{tn}}{% endif %}</h2><p class="mut">Aktualisieren: Start → ③ Statistiken holen (läuft auch automatisch mit dem Zeitplan).</p><pre>{{report}}</pre></div>
 
 {% elif tab=='avatar' %}
 {% if c.animated.visual_mode in ('ai','stock') %}<div class="msg" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
 <span>⚠️ Der <b>Studio-Look ist aus</b> (Einstellung „Bilder“) – der Moderator erscheint deshalb nicht in den Shorts.</span>
 <form method="post" action="/avatar/studio_on"><button class="mini">🤖 Studio einschalten</button></form></div>{% endif %}
-<div class="card"><h2>🤖 Deine Moderatoren</h2>
+<div class="card" id="hosts"><h2>🤖 Deine Moderatoren</h2>
 <div class="grid" style="grid-template-columns:repeat(2,1fr);gap:14px">
 {% for slot, ok, img, nm in [(1, av.current, 'avatar_source.png', c.animated.host1_name or 'Nova'), (2, av.has2, 'avatar2_source.png', c.animated.host2_name or 'Max')] %}
 <div><b>Moderator {{slot}}</b> <span class="mut">„{{nm}}“</span>
@@ -1805,7 +1821,6 @@ Das spart Rechenzeit und Bild-Kontingent. Automatische Freigabe ab einer Note st
 <select name="speak" onchange="this.form.submit()" style="width:100%">
 <option value="auto" {{'selected' if mi.mode=='auto'}}>🤖 Automatisch (KI-Lippen bei Gesicht)</option>
 <option value="lipsync" {{'selected' if mi.mode=='lipsync'}}>🗣 KI-Lippensynchron</option>
-<option value="mouth" {{'selected' if mi.mode=='mouth'}}>👄 Einfacher Mund (alt)</option>
 <option value="glow" {{'selected' if mi.mode=='glow'}}>💡 Visier leuchtet</option></select>
 {% if mi.mode!='glow' %}<p class="mut" style="margin:6px 0">{% if mi.m %}👄 Mund {{'markiert' if mi.manual else 'automatisch erkannt'}} (roter Kreis). Falsch? Auf die Mundmitte im Bild tippen.{% if mi.mode in ('auto','lipsync') %} Die KI bewegt Lippen und Kinn passend zur Stimme – die Mundbreite bestimmt den Gesichtsausschnitt (≈ 40 % der Gesichtsbreite).{% endif %}{% else %}Kein Gesicht erkannt – auf die Mundmitte im Bild tippen oder „Visier leuchtet“ wählen.{% endif %}</p>
 {% if mi.m %}<label class="mut">Mundbreite <input type="range" name="w" min="0.03" max="0.35" step="0.005" value="{{mi.m.w}}" onchange="this.form.submit()" style="width:100%"></label>{% endif %}
@@ -1826,7 +1841,7 @@ Die App spielt die Clips abwechselnd vor- und rückwärts und legt die KI-Lippen
 <div class="btns" style="margin-top:10px"><form method="post" action="/avatar/lock"><button class="{{'sec' if av.locked else ''}}">{{'🔓 Entsperren' if av.locked else '🔒 Fixieren'}}</button></form>
 {% if av.current %}<a class="dl" href="/avatar/download/original">⬇ Original 1</a><a class="dl" href="/avatar/download/profile">⬇ Profilbild</a>{% endif %}</div>
 <p class="mut">{% if av.locked %}🔒 Fixiert – beide werden in jedem Short unverändert verwendet.{% else %}🔓 Nicht fixiert.{% endif %}</p>
-<form method="post" action="/avatar/hosts" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:8px">
+<form method="post" action="/avatar/hosts" class="sgrid" style="margin-top:8px">
 <label>Wer moderiert?<br><select name="host_mode">
 <option value="single" {{'selected' if (c.animated.host_mode or 'single')=='single'}}>Nur Moderator 1</option>
 <option value="alternate" {{'selected' if c.animated.host_mode=='alternate'}}>Abwechselnd pro Short</option>
@@ -1837,9 +1852,28 @@ Die App spielt die Clips abwechselnd vor- und rückwärts und legt die KI-Lippen
 <label>Stimme Moderator 2<br><select name="voice2">{% for v,l in av.voices.items() %}<option value="{{v}}" {{'selected' if (c.animated.voice2 or 'kokoro:am_michael')==v}}>{{l}}</option>{% endfor %}</select></label>
 <label>🇩🇪 Deutsche Stimme Moderator 1<br><select name="voice_de">{% for v,l in av.voices.items() if v.startswith('de_') %}<option value="{{v}}" {{'selected' if (c.animated.voice_de or 'de_DE-kerstin-low')==v}}>{{l}}</option>{% endfor %}</select></label>
 <label>🇩🇪 Deutsche Stimme Moderator 2<br><select name="voice2_de">{% for v,l in av.voices.items() if v.startswith('de_') %}<option value="{{v}}" {{'selected' if (c.animated.voice2_de or 'de_DE-thorsten-high')==v}}>{{l}}</option>{% endfor %}</select></label>
-<div><br><button>Speichern</button></div></form>
-<p class="mut">Duo und „abwechselnd“ brauchen beide Moderatoren und das YouTuber-Layout (Einstellungen → „Bilder“: Studio, „Layout“: YouTuber).
-Die Namen nutzt die KI im Dialog.</p></div>
+<div class="wide"><button>Speichern</button> <button formaction="/voice/sample" class="sec" {{'disabled' if job}} title="Hörprobe mit der Stimme von Moderator 1">🔊 Hörprobe</button></div></form>
+{% if sample %}<audio src="/studio/img/voice_sample.wav?{{sample}}" controls style="width:100%;margin-top:8px"></audio>{% endif %}
+<p class="mut">Duo und „abwechselnd“ brauchen beide Moderatoren und das YouTuber-Layout (Einstellungen → Shorts → Layout).
+Die Namen nutzt die KI im Dialog. Die ★-Stimmen (Kokoro) klingen am natürlichsten.</p></div>
+
+<div class="card" id="studio"><h2>🏙 Studio & Senderkennung</h2>
+<p class="mut">Das Studio hinter dem Moderator. Mehrere Studio-Bilder = Kameraschnitte. KI-Vorschläge brauchen Cloudflare (Einstellungen → Zugänge).</p>
+<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">
+{% if studio.bgs %}{% for b in studio.bgs %}<div><b>Kamera {{loop.index}}</b><img src="/studio/img/backgrounds/{{b}}?{{studio.v}}" style="width:100%;border-radius:10px;margin-top:6px">
+<form method="post" action="/studio/bg/delete/{{b|urlencode}}"><button class="mini sec">🗑</button></form></div>{% endfor %}
+{% else %}<div><b>Studio (Standard)</b><img src="/studio/img/{{studio.bg}}?{{studio.v}}" style="width:100%;border-radius:10px;margin-top:6px"></div>{% endif %}
+{% if studio.preview %}<div><b>Vorschau</b><video src="/studio/img/preview.mp4?{{studio.v}}" controls style="width:100%;aspect-ratio:9/16;background:#000;border-radius:10px;margin-top:6px"></video></div>{% endif %}
+</div>
+{% if studio.cands.background %}<p style="margin:14px 0 6px"><b>Studio-Vorschläge</b> – antippen zum Übernehmen:</p><div class="grid" style="grid-template-columns:repeat(4,1fr)">
+{% for n in studio.cands.background %}<form method="post" action="/studio/pick/background/{{n}}"><button style="padding:0;border:0;background:none;width:100%">
+<img src="/studio/img/background_candidates/{{n}}.jpg?{{studio.v}}" style="width:100%;border-radius:8px"></button></form>{% endfor %}</div>{% endif %}
+<div class="btns" style="margin-top:12px">
+<form method="post" action="/studio/generate/background"><button class="mini sec" {{'disabled' if job}}>🏙 4 Studio-Vorschläge</button></form>
+<form method="post" action="/studio/preview"><button class="mini sec" {{'disabled' if job}}>▶ Vorschau-Video</button></form></div>
+<form class="row" method="post" action="/studio/upload/background" enctype="multipart/form-data" style="margin-top:6px"><input type="file" name="file" accept="image/*" multiple><button class="mini sec">Studio-Bilder hinzufügen</button></form>
+<form class="row" method="post" action="/animated/settings" style="margin-top:10px"><input type="hidden" name="section" value="studio">
+<input type="text" name="tag" value="{{c.animated.tag}}" placeholder="Senderkennung oben links, z. B. AI & ROBOTICS • NEWS"><button class="mini sec">Speichern</button></form></div>
 
 <div class="card"><h2>✨ Neu erstellen</h2>
 <p class="mut">Beschreibe das Aussehen (am besten auf Englisch) oder tippe eine Vorlage an – es werden 4 Vorschläge erzeugt
@@ -1868,147 +1902,128 @@ placeholder="z. B. sleek white and gold armor, glowing red visor, small antenna,
 {% else %}<p class="mut">Noch leer.</p>{% endif %}</div>
 
 {% elif tab=='settings' %}
-<div class="card"><h2>Einstellungen</h2><form method="post" action="/settings" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
+<div class="card" id="animated"><h2>🎬 Shorts</h2>
+<p class="mut">Länge, Tempo und Aussehen deiner Shorts. Moderatoren, Stimmen und Studio stellst du im Reiter <a href="/?tab=avatar">„Avatar“</a> ein.</p>
+<form method="post" action="/animated/settings" class="sgrid"><input type="hidden" name="section" value="animated">
+<label>Wörter pro Short (≈ Länge)<br><input type="number" name="words" value="{{c.animated.words}}" min="60" max="200">
+<span class="mut" style="font-size:12px">120 ≈ 45 Sekunden</span></label>
+<label>Top-Storys pro Lauf & Thema<br><input type="number" name="per_run" value="{{c.animated.per_run}}" min="1" max="10">
+<span class="mut" style="font-size:12px">je Sprache 1 Short</span></label>
+<label>Sprechtempo (%)<br><input type="number" name="speed" value="{{(c.animated.speed*100)|round|int}}" min="80" max="130" step="5"></label>
+<label>Schnitt-Tempo: neues Bild alle … s<br><input type="number" name="cut_seconds" value="{{c.animated.cut_seconds}}" min="1.2" max="8" step="0.1"></label>
+<label>Layout<br><select name="layout">
+<option value="youtuber" {{'selected' if (c.animated.layout or 'youtuber')=='youtuber'}}>🎥 YouTuber: Moderator groß + Zwischenbilder ★</option>
+<option value="pip" {{'selected' if c.animated.layout=='pip'}}>⭕ Moderator klein im Kreis (rendert viel schneller)</option>
+<option value="panel" {{'selected' if c.animated.layout=='panel'}}>🖥 Studio mit Bildschirm</option></select></label>
+<label>Musik-Lautstärke (%)<br><input type="number" name="music_volume" value="{{(c.animated.music_volume*100)|round|int}}" min="2" max="50"></label>
+<label class="wide"><input type="checkbox" name="cover" value="1" {{'checked' if c.animated.cover is not defined or c.animated.cover}}> 🎯 Eyecatcher-Startbild (großer Hook-Text in den ersten 2 s = Vorschaubild im Feed)</label>
+<label class="wide"><input type="checkbox" name="lip_enhance" value="1" {{'checked' if c.animated.lip_enhance is not defined or c.animated.lip_enhance}}> ✨ Mund nachschärfen, wenn der Moderator groß zu sehen ist (schöner, kostet 1–4 s Rechenzeit pro Bild)</label>
+<label class="wide"><input type="checkbox" name="expressive" value="1" {{'checked' if c.animated.expressive is not defined or c.animated.expressive}}> 🎭 Lebendige Stimme: Pausen, wechselnde Tonhöhe und Tempo pro Satz</label>
+<div class="wide"><h2 style="margin-top:8px">🔥 Trend-Check</h2>
+<p class="mut">Bewertet jede Idee vor dem Skripten (YouTube-Aufrufe/Stunde, Hacker News, andere News-Quellen, Wikipedia) und nimmt die heißesten zuerst.
+Jede YouTube-Prüfung kostet 100 von 10.000 täglichen Einheiten (≈ 1/16 Upload).</p></div>
+<label><br><input type="checkbox" name="trend_check" {{'checked' if c.animated.trend_check is not defined or c.animated.trend_check}}> Trend-Check aktiv</label>
+<label>Mindest-Score (0 = nur sortieren)<br><input type="number" name="min_heat" value="{{c.animated.min_heat or 0}}" min="0" max="90"></label>
+<label>YouTube-Prüfungen pro Lauf<br><input type="number" name="yt_trend_checks" value="{{c.animated.yt_trend_checks if c.animated.yt_trend_checks is defined else 3}}" min="0" max="10"></label>
+<details class="wide"><summary>Erweitert: Bildquelle & KI-Modell</summary><div class="sgrid" style="margin-top:10px">
+<label>Bilder<br><select name="visual_mode">
+<option value="studio" {{'selected' if c.animated.visual_mode not in ('ai','stock')}}>🤖 Studio: Moderator + KI-Bilder + Logos ★</option>
+<option value="ai" {{'selected' if c.animated.visual_mode=='ai'}}>🖼 Nur KI-Bilder, ohne Moderator</option>
+<option value="stock" {{'selected' if c.animated.visual_mode=='stock'}}>🎞 Nur Stock-Videos (Pixabay/Pexels)</option></select></label>
+<label>KI-Modell (Skripte)<br><select name="model">{% for m,l in [('qwen2.5:7b','qwen2.5:7b – gut (Standard)'),('llama3.1:8b','llama3.1:8b – gut'),('qwen2.5:3b','qwen2.5:3b – schneller, einfacher')] %}<option value="{{m}}" {{'selected' if c.animated.model==m}}>{{l}}</option>{% endfor %}</select></label>
+<label class="wide"><input type="checkbox" name="mix_video" value="1" {{'checked' if c.animated.mix_video}}> Kurze Videoausschnitte (Pixabay) zwischen die KI-Bilder mischen</label>
+<p class="mut wide" style="margin:0">Nach einem Modellwechsel unter „Wartung“ einmal „KI-Werkzeuge installieren“ tippen.</p></div></details>
+<div><button>Speichern</button></div></form>
+<h2 style="margin-top:16px">🎵 Hintergrundmusik</h2>
+<p class="mut">Lizenzfreie Musik hochladen, z. B. aus der YouTube Audio Library (YouTube Studio → Audio-Mediathek, am einfachsten Titel ohne
+„Namensnennung erforderlich“). Pro Short wird zufällig ein Stück leise untergelegt.</p>
+<table>{% for m in music %}<tr><td>🎵 {{m}}</td><td align=right><form class="inline" method="post" action="/music/delete/{{m|urlencode}}"><button class="mini sec">Löschen</button></form></td></tr>{% else %}<tr><td class="mut">Noch keine Musik – Shorts laufen ohne.</td></tr>{% endfor %}</table>
+<form class="row" method="post" action="/music/upload" enctype="multipart/form-data" style="margin-top:8px"><input type="file" name="files" accept="audio/*" multiple><button class="sec">Musik hochladen</button></form></div>
+
+<div class="card" id="post"><h2>📤 Posten & Zeitplan</h2>
+<form method="post" action="/settings" class="sgrid"><input type="hidden" name="section" value="post">
+<label class="wide"><input type="checkbox" name="require_approval" {{'checked' if c.upload.require_approval}}> Shorts erst nach meiner Freigabe posten (empfohlen)</label>
+<label>Standard-Sichtbarkeit<br><select name="privacy">{% for p in ['public','unlisted','private'] %}<option {{'selected' if c.upload.privacy==p}}>{{p}}</option>{% endfor %}</select></label>
+<label>Standard-Hashtags<br><input type="text" name="hashtags" value="{{c.upload.hashtags|join(' ')}}"></label>
+<label>Uploads pro Lauf & Konto<br><input type="number" name="max_uploads_per_run" value="{{c.upload.max_uploads_per_run}}" min="1"></label>
+<label>YouTube-Uploads pro Tag (max.)<br><input type="number" name="youtube_daily_limit" value="{{c.upload.youtube_daily_limit}}" min="0" max="50">
+<span class="mut" style="font-size:12px">heute schon {{yt_today}}</span></label>
+<label class="wide"><input type="checkbox" name="spread" {{'checked' if c.upload.spread}}> Über den Tag verteilt posten (je Konto ein Short, dann Pause)</label>
+<label>Abstand je Konto (Stunden)<br><input type="number" name="gap_hours" value="{{c.upload.gap_hours}}" min="0.25" step="0.25"></label>
+<label>Zeitfenster<br><input type="text" name="window" value="{{c.upload.window}}" placeholder="08:00-22:00"></label>
+<div class="wide"><h2 style="margin-top:8px">⏰ Zeitplan</h2>
+<p class="mut">Zu diesen Uhrzeiten (Server-Zeit, jetzt {{now}}) läuft automatisch: Skripte & Shorts erstellen → Freigegebenes posten → Statistiken holen.</p></div>
+<label><br><input type="checkbox" name="schedule_enabled" {{'checked' if c.schedule.enabled}}> Automatisch laufen lassen</label>
+<label>Uhrzeiten<br><input type="text" name="schedule_times" value="{{c.schedule.times|join(', ')}}" placeholder="08:00, 18:00"></label>
+<div><br><button>Speichern</button></div></form></div>
+
+<div class="card" id="keys"><h2>🔑 Zugänge für Bilder</h2>
+<p class="mut"><b>Cloudflare</b> liefert die KI-Bilder am zuverlässigsten (kostenlos): <a href="https://dash.cloudflare.com/sign-up" target="_blank">Konto anlegen</a> →
+„Workers AI“ → „REST API“ → Account-ID kopieren und „Create a Workers AI API Token“. Ohne Cloudflare wird Pollinations versucht;
+klappt beides nicht, nimmt die App Videos von <a href="https://pixabay.com/api/docs/" target="_blank">Pixabay</a> oder <a href="https://www.pexels.com/api/" target="_blank">Pexels</a>.</p>
+<form method="post" action="/animated/settings" class="sgrid"><input type="hidden" name="section" value="keys">
+<label>Cloudflare Account-ID {% if c.animated.cf_token %}<span class="pill ok">eingerichtet</span>{% endif %}<br><input type="text" name="cf_account" value="{{c.animated.cf_account or ''}}"></label>
+<label>Cloudflare API-Token<br><input type="password" name="cf_token" placeholder="{{'leer lassen = behalten' if c.animated.cf_token else 'Token mit „Workers AI“-Recht'}}"></label>
+<label>Pollinations-Token {% if c.animated.pollinations_token %}<span class="pill ok">gespeichert</span>{% endif %}<br><input type="password" name="pollinations_token" placeholder="{{'leer lassen = behalten' if c.animated.pollinations_token else 'optional, von auth.pollinations.ai'}}"></label>
+<label>Pixabay-Schlüssel {% if c.animated.pixabay_key %}<span class="pill ok">gespeichert</span>{% endif %}<br><input type="password" name="pixabay_key" placeholder="{{'leer lassen = behalten' if c.animated.pixabay_key else 'optional'}}"></label>
+<label>Pexels-Schlüssel {% if c.animated.pexels_key %}<span class="pill ok">gespeichert</span>{% endif %}<br><input type="password" name="pexels_key" placeholder="{{'leer lassen = behalten' if c.animated.pexels_key else 'optional'}}"></label>
+<div><br><button>Speichern</button></div></form>
+{% if c.animated.pexels_key or c.animated.pixabay_key %}<div class="btns">
+{% for k, l in [('pixabay','Pixabay'),('pexels','Pexels')] if c.animated[k ~ '_key'] %}<form method="post" action="/animated/settings"><input type="hidden" name="section" value="keys"><input type="hidden" name="{{k}}_clear" value="1"><button class="mini sec">{{l}}-Schlüssel löschen</button></form>{% endfor %}</div>{% endif %}</div>
+
+<div class="card" id="phone"><h2>📱 Handy</h2>
+<p class="mut">Push bei neuen Shorts: kostenlose App <b>ntfy</b> (Android/iOS) installieren, hier einen geheimen Kanalnamen wählen und in ntfy denselben Namen abonnieren.</p>
+<form method="post" action="/settings" class="sgrid"><input type="hidden" name="section" value="phone">
+<label>ntfy-Kanal (geheim halten)<br><input type="text" name="ntfy_topic" value="{{c.notify.ntfy_topic}}" placeholder="z. B. shorts-{{range(100000,999999)|random}}"></label>
+<label>Adresse der App fürs Handy<br><input type="text" name="app_url" value="{{c.notify.app_url}}" placeholder="http://100.x.x.x:{{port}}"></label>
+<div><br><button>Speichern</button></div></form></div>
+
+<div class="card" id="storage"><h2>🧹 Speicher</h2>
+<p class="mut">Frei: {{disk.free_h}} von {{disk.total_h}} · Videos: {{disk.clips_h}}{% if clipmode %} · Originalvideos: {{disk.sources_h}}{% endif %}. Aufgeräumt wird jede Nacht um 3:30 Uhr; Statistiken bleiben immer erhalten.</p>
+<div class="bar {{'full' if disk.used_pct>=90 else 'warn' if disk.used_pct>=75}}" style="margin-bottom:12px"><i style="width:{{disk.used_pct}}%"></i></div>
+<form method="post" action="/settings" class="sgrid"><input type="hidden" name="section" value="storage">
+<label>Gepostete Videos löschen nach (Tagen)<br><input type="number" name="posted_days" value="{{c.storage.posted_days}}" min="0"></label>
+<label>Abgelehnte Videos löschen nach (Tagen)<br><input type="number" name="rejected_days" value="{{c.storage.rejected_days}}" min="0"></label>
+{% if clipmode %}<label class="wide"><input type="checkbox" name="keep_sources" {{'checked' if c.storage.keep_sources}}> Originalvideos behalten, solange Vorschläge offen sind (zum Nachschneiden)</label>{% elif c.storage.keep_sources %}<input type="hidden" name="keep_sources" value="1">{% endif %}
+<div><br><button>Speichern</button></div></form>
+<form method="post" action="/run/cleanup" style="margin-top:10px"><button class="mini sec" {{'disabled' if job}}>🧹 Jetzt aufräumen</button></form></div>
+
+{% if clipmode %}<div class="card" id="clipmode"><h2>✂ Clip-Modus</h2>
+<p class="mut">Nur für Themen der Art „Clips aus freien Videos schneiden“.</p>
+<form method="post" action="/settings" class="sgrid"><input type="hidden" name="section" value="clipmode">
 <label>Clips pro Video<br><input type="number" name="per_video" value="{{c.clips.per_video}}" min="1" max="10"></label>
 <label>Min. Länge (s)<br><input type="number" name="min_sec" value="{{c.clips.min_sec}}"></label>
 <label>Max. Länge (s)<br><input type="number" name="max_sec" value="{{c.clips.max_sec}}" max="180"></label>
 <label>Whisper-Modell<br><select name="whisper_model">{% for m in ['tiny','base','small','medium','large-v3'] %}<option {{'selected' if c.clips.whisper_model==m}}>{{m}}</option>{% endfor %}</select></label>
 <label>Untertitel<br><select name="subtitle_style">{% for m in ['bold','minimal'] %}<option {{'selected' if c.clips.subtitle_style==m}}>{{m}}</option>{% endfor %}</select></label>
-<label><br><input type="checkbox" name="use_ollama" {{'checked' if c.clips.use_ollama}}> Lokale KI (Ollama) bewertet & betitelt</label>
+<label><br><input type="checkbox" name="use_ollama" {{'checked' if c.clips.use_ollama}}> Lokale KI bewertet & betitelt</label>
+<label><br><input type="checkbox" name="hook_overlay" {{'checked' if c.clips.hook_overlay}}> Hook-Text oben einblenden</label>
+<label>Hook-Dauer (s)<br><input type="number" name="hook_seconds" value="{{c.clips.hook_seconds}}" min="1" max="10" step="0.5"></label>
 <label>Suche: min. Aufrufe<br><input type="number" name="min_views" value="{{c.discovery.min_views}}"></label>
 <label>Suche: Reihenfolge<br><select name="sort"><option value="relevance" {{'selected' if c.discovery.sort!='views'}}>passendste zuerst</option><option value="views" {{'selected' if c.discovery.sort=='views'}}>meiste Aufrufe zuerst</option></select></label>
 <label>Suche: Videos pro Lauf<br><input type="number" name="max_videos_per_run" value="{{c.discovery.max_videos_per_run}}"></label>
-<label>Uploads pro Lauf & Ausgang<br><input type="number" name="max_uploads_per_run" value="{{c.upload.max_uploads_per_run}}"></label>
-<label><br><input type="checkbox" name="require_approval" {{'checked' if c.upload.require_approval}}> Clips erst nach meiner Freigabe posten</label>
-<label>Standard-Sichtbarkeit<br><select name="privacy">{% for p in ['public','unlisted','private'] %}<option {{'selected' if c.upload.privacy==p}}>{{p}}</option>{% endfor %}</select></label>
-<label>Standard-Hashtags<br><input type="text" name="hashtags" value="{{c.upload.hashtags|join(' ')}}"></label>
-<label><br><input type="checkbox" name="hook_overlay" {{'checked' if c.clips.hook_overlay}}> Hook-Text oben einblenden</label>
-<label>Hook-Dauer (Sekunden)<br><input type="number" name="hook_seconds" value="{{c.clips.hook_seconds}}" min="1" max="10" step="0.5"></label>
-<div style="grid-column:1/-1"><h2 style="margin-top:8px">📅 Posten über den Tag verteilen</h2>
-<p class="mut">Statt alles auf einmal: je Konto ein Clip, dann Pause. Heute schon {{yt_today}} von {{c.upload.youtube_daily_limit}} YouTube-Uploads (gilt für alle YouTube-Kanäle zusammen).</p></div>
-<label><br><input type="checkbox" name="spread" {{'checked' if c.upload.spread}}> Verteilt posten</label>
-<label>Abstand je Konto (Stunden)<br><input type="number" name="gap_hours" value="{{c.upload.gap_hours}}" min="0.25" step="0.25"></label>
-<label>Zeitfenster<br><input type="text" name="window" value="{{c.upload.window}}" placeholder="08:00-22:00"></label>
-<label>YouTube-Uploads pro Tag (max.)<br><input type="number" name="youtube_daily_limit" value="{{c.upload.youtube_daily_limit}}" min="0" max="50"></label>
-<div style="grid-column:1/-1"><h2 style="margin-top:8px">🧹 Speicher</h2>
-<p class="mut">Frei: {{disk.free_h}} von {{disk.total_h}} · Originalvideos: {{disk.sources_h}} · Clips: {{disk.clips_h}}</p>
-<div class="bar {{'full' if disk.used_pct>=90 else 'warn' if disk.used_pct>=75}}"><i style="width:{{disk.used_pct}}%"></i></div></div>
-<label><br><input type="checkbox" name="keep_sources" {{'checked' if c.storage.keep_sources}}> Original behalten, solange Vorschläge offen sind (zum Nachschneiden)</label>
-<label>Gepostete Clip-Dateien löschen nach (Tagen)<br><input type="number" name="posted_days" value="{{c.storage.posted_days}}" min="0"></label>
-<label>Abgelehnte Clip-Dateien löschen nach (Tagen)<br><input type="number" name="rejected_days" value="{{c.storage.rejected_days}}" min="0"></label>
-<div style="grid-column:1/-1"><h2 style="margin-top:8px">⏰ Zeitplan</h2>
-<p class="mut">Zu diesen Uhrzeiten (Server-Zeit, jetzt {{now}}) läuft automatisch: neue Clips erstellen → Freigegebenes posten → Statistiken holen.</p></div>
-<label><br><input type="checkbox" name="schedule_enabled" {{'checked' if c.schedule.enabled}}> Automatisch laufen lassen</label>
-<label>Uhrzeiten<br><input type="text" name="schedule_times" value="{{c.schedule.times|join(', ')}}" placeholder="08:00, 18:00"></label>
-<div style="grid-column:1/-1"><h2 style="margin-top:8px">📱 Handy</h2>
-<p class="mut">Push bei neuen Vorschlägen: kostenlose App <b>ntfy</b> (Android/iOS) installieren, unten einen geheimen Kanalnamen wählen und in ntfy denselben Namen abonnieren.</p></div>
-<label>ntfy-Kanal (geheim halten)<br><input type="text" name="ntfy_topic" value="{{c.notify.ntfy_topic}}" placeholder="z. B. shorts-{{range(100000,999999)|random}}"></label>
-<label>Adresse der App fürs Handy<br><input type="text" name="app_url" value="{{c.notify.app_url}}" placeholder="http://192.168.x.x:{{port}}"></label>
-<div style="grid-column:1/-1"><h2 style="margin-top:8px">🔑 Google-API-Schlüssel</h2>
-<p class="mut">Nur für Google-Drive-Ordner von Clip-Programmen. In der <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank">Google Cloud Console</a>
-(dasselbe Projekt wie für YouTube) „Google Drive API“ aktivieren → Anmeldedaten → „Anmeldedaten erstellen“ → „API-Schlüssel“ → Schlüssel kopieren.</p></div>
-<label style="grid-column:1/-1">Google-API-Schlüssel {% if c.google.api_key %}<span class="pill ok">gespeichert</span>{% endif %}<br>
-<input type="password" name="google_api_key" placeholder="{{'leer lassen = behalten' if c.google.api_key else 'Schlüssel einfügen'}}" style="width:100%"></label>
-<div style="grid-column:1/-1"><h2 style="margin-top:8px">🩺 Fehlersuche</h2></div>
-<label style="grid-column:1/-1"><input type="checkbox" name="debug" {{'checked' if c.debug}}> Ausführliches Protokoll (zeigt bei Fehlern alle Details – für die Fehlersuche mit Claude)</label>
-<div><br><button>Speichern</button></div></form></div>
-<div class="card"><h2>🩺 Diagnose</h2><p class="mut">Prüft Server, Werkzeuge, YouTube-Zugriff, Konten und Einstellungen. Das Ergebnis erscheint
-unter „Start“ – dort mit „📋 Kopieren“ übernehmen und an Claude schicken. Enthält keine Passwörter oder Zugangsschlüssel.</p>
-<form method="post" action="/run/diag"><button {{'disabled' if job}}>Diagnose starten</button></form></div>
-<div class="card" id="animated"><h2>🎨 Animierte Shorts</h2>
-<p class="mut">Einmalig <b>KI-Werkzeuge installieren</b> (lokale KI + Stimme, ca. 5 GB, 5–15 Min.). Für echte Videobilder einen kostenlosen Schlüssel
-von <a href="https://pixabay.com/api/docs/" target="_blank">Pixabay</a> (sofort: anmelden → Seite „API-Dokumentation“ → Schlüssel steht unter „Parameters“ bei <i>key</i>)
-oder <a href="https://www.pexels.com/api/" target="_blank">Pexels</a> eintragen – ohne Schlüssel gibt es animierte Farbverläufe.</p>
-<form method="post" action="/animated/settings" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
-<label>Pexels-API-Schlüssel {% if c.animated.pexels_key %}<span class="pill ok">gespeichert</span>{% endif %}<br><input type="password" name="pexels_key" placeholder="{{'leer lassen = behalten' if c.animated.pexels_key else 'Schlüssel einfügen'}}"></label>
-<label>Bilder<br><select name="visual_mode">
-<option value="studio" {{'selected' if c.animated.visual_mode not in ('ai','stock')}}>🤖 Studio: Moderator + Bildschirm + Logos ★</option>
-<option value="ai" {{'selected' if c.animated.visual_mode=='ai'}}>🖼 KI-Bilder bildfüllend</option>
-<option value="stock" {{'selected' if c.animated.visual_mode=='stock'}}>🎞 Stock-Videos (Pixabay/Pexels)</option></select></label>
-<label>Layout (bei Studio)<br><select name="layout">
-<option value="youtuber" {{'selected' if (c.animated.layout or 'youtuber')=='youtuber'}}>🎥 YouTuber: Moderator groß + Zwischenbilder ★</option>
-<option value="pip" {{'selected' if c.animated.layout=='pip'}}>⭕ Moderator klein im Kreis, Bilder bildschirmfüllend</option>
-<option value="panel" {{'selected' if c.animated.layout=='panel'}}>🖥 Studio mit Bildschirm</option></select></label>
-<label><br><input type="checkbox" name="mix_video" value="1" {{'checked' if c.animated.mix_video}}> Kurze Videoausschnitte (Pixabay) zwischen die KI-Bilder mischen</label>
-<label><br><input type="checkbox" name="cover" value="1" {{'checked' if c.animated.cover is not defined or c.animated.cover}}> 🎯 Eyecatcher-Startbild (großer Hook-Text in den ersten 2 s = Vorschaubild im Feed; Layout und Farbe wechseln)</label>
-<label>👄 KI-Lippen (bei Gestik-Clips)<br><select name="lip_engine">
-<option value="wav2lip" {{'selected' if (c.animated.lip_engine or 'wav2lip')=='wav2lip'}}>Wav2Lip + Nachschärfen (Standard)</option>
-<option value="edtalk" {{'selected' if c.animated.lip_engine=='edtalk'}}>EDTalk 256 px (Test, langsamer)</option></select></label>
-<label><br><input type="checkbox" name="lip_enhance" value="1" {{'checked' if c.animated.lip_enhance is not defined or c.animated.lip_enhance}}> ✨ Mund nachschärfen, wenn der Moderator groß zu sehen ist (mit Gestik-Clips; ca. 1–1,5 s Rechenzeit pro Bild)</label>
-<label><br><input type="checkbox" name="expressive" value="1" {{'checked' if c.animated.expressive is not defined or c.animated.expressive}}> 🎭 Lebendige Stimme: Pausen, wechselnde Tonhöhe und Tempo pro Satz (Kokoro)</label>
-<label>Cloudflare Account-ID (optional) {% if c.animated.cf_token %}<span class="pill ok">eingerichtet</span>{% endif %}<br><input type="text" name="cf_account" value="{{c.animated.cf_account or ''}}" placeholder="für zuverlässigere KI-Bilder"></label>
-<label>Cloudflare API-Token (optional)<br><input type="password" name="cf_token" placeholder="{{'leer lassen = behalten' if c.animated.cf_token else 'Token mit „Workers AI“-Recht'}}"></label>
-<label>Pollinations-Token (optional) {% if c.animated.pollinations_token %}<span class="pill ok">gespeichert</span>{% endif %}<br><input type="password" name="pollinations_token" placeholder="{{'leer lassen = behalten' if c.animated.pollinations_token else 'von auth.pollinations.ai'}}"></label>
-<label>Pixabay-API-Schlüssel {% if c.animated.pixabay_key %}<span class="pill ok">gespeichert</span>{% endif %}<br><input type="password" name="pixabay_key" placeholder="{{'leer lassen = behalten' if c.animated.pixabay_key else 'Schlüssel einfügen'}}"></label>
-<label>KI-Modell<br><select name="model">{% for m,l in [('qwen2.5:7b','qwen2.5:7b – gut (Standard)'),('llama3.1:8b','llama3.1:8b – gut'),('qwen2.5:3b','qwen2.5:3b – schneller, einfacher')] %}<option value="{{m}}" {{'selected' if c.animated.model==m}}>{{l}}</option>{% endfor %}</select></label>
-<label>Stimme<br><select name="voice">{% for v,l in voices.items() %}<option value="{{v}}" {{'selected' if c.animated.voice==v}}>{{l}}</option>{% endfor %}</select>
-<button formaction="/voice/sample" class="mini sec" style="margin-top:6px" {{'disabled' if job}}>🔊 Hörprobe</button>
-{% if sample %}<audio src="/studio/img/voice_sample.wav?{{sample}}" controls style="width:100%;margin-top:6px"></audio>{% endif %}</label>
-<label>Wörter pro Short (≈ Länge)<br><input type="number" name="words" value="{{c.animated.words}}" min="60" max="200"></label>
-<label>Top-Storys pro Lauf & Thema <span class="mut">(je Sprache 1 Short)</span><br><input type="number" name="per_run" value="{{c.animated.per_run}}" min="1" max="10"></label>
-<div style="grid-column:1/-1"><h2 style="margin-top:8px">🔥 Trend-Check</h2>
-<p class="mut">Bewertet jede Idee vor dem Erstellen (YouTube-Aufrufe/Stunde, Hacker News, andere News-Quellen, Wikipedia-Aufrufe)
-und nimmt die heißesten zuerst. Jede YouTube-Prüfung kostet 100 von 10.000 täglichen Einheiten (≈ 1/16 Upload).</p></div>
-<label><br><input type="checkbox" name="trend_check" {{'checked' if c.animated.trend_check is not defined or c.animated.trend_check}}> Trend-Check aktiv</label>
-<label>Mindest-Score (0 = nur sortieren)<br><input type="number" name="min_heat" value="{{c.animated.min_heat or 0}}" min="0" max="90"></label>
-<label>YouTube-Prüfungen pro Lauf<br><input type="number" name="yt_trend_checks" value="{{c.animated.yt_trend_checks if c.animated.yt_trend_checks is defined else 3}}" min="0" max="10"></label>
-<label>Schnitt-Tempo: neues Bild alle … Sekunden<br><input type="number" name="cut_seconds" value="{{c.animated.cut_seconds}}" min="1.2" max="8" step="0.1"></label>
-<label>Sprechtempo (%)<br><input type="number" name="speed" value="{{(c.animated.speed*100)|round|int}}" min="80" max="130" step="5"></label>
-<label>Musik-Lautstärke (%)<br><input type="number" name="music_volume" value="{{(c.animated.music_volume*100)|round|int}}" min="2" max="50"></label>
+<label>Google-API-Schlüssel (Drive-Ordner) {% if c.google.api_key %}<span class="pill ok">gespeichert</span>{% endif %}<br>
+<input type="password" name="google_api_key" placeholder="{{'leer lassen = behalten' if c.google.api_key else 'Schlüssel einfügen'}}"></label>
 <div><br><button>Speichern</button></div></form>
-<div class="btns">{% if c.animated.pexels_key %}<form method="post" action="/animated/settings"><input type="hidden" name="pexels_clear" value="1"><input type="hidden" name="model" value="{{c.animated.model}}"><input type="hidden" name="voice" value="{{c.animated.voice}}"><input type="hidden" name="words" value="{{c.animated.words}}"><input type="hidden" name="per_run" value="{{c.animated.per_run}}"><button class="mini sec">Pexels-Schlüssel löschen</button></form>{% endif %}
-{% if c.animated.pixabay_key %}<form method="post" action="/animated/settings"><input type="hidden" name="pixabay_clear" value="1"><input type="hidden" name="model" value="{{c.animated.model}}"><input type="hidden" name="voice" value="{{c.animated.voice}}"><input type="hidden" name="words" value="{{c.animated.words}}"><input type="hidden" name="per_run" value="{{c.animated.per_run}}"><button class="mini sec">Pixabay-Schlüssel löschen</button></form>{% endif %}
-<form method="post" action="/ai/install"><button class="mini" {{'disabled' if job}}>⬇ KI-Werkzeuge installieren / aktualisieren</button></form></div>
-<p class="mut" style="margin-top:8px">Nach Modell- oder Stimmwechsel erneut „installieren“ tippen. Die ★-Stimmen (Kokoro) klingen am natürlichsten.<br>
-<b>KI-Bilder:</b> Am zuverlässigsten mit einem kostenlosen
-<a href="https://dash.cloudflare.com/sign-up" target="_blank">Cloudflare-Konto</a> → „Workers AI“ → „REST API“ → Account-ID kopieren und
-„Create a Workers AI API Token“ – beides oben eintragen. Ohne Cloudflare wird Pollinations versucht (ohne Anmeldung stark
-begrenzt). Klappt beides nicht, nimmt die App Pixabay-Videos.</p>
-<h2 style="margin-top:16px">🎵 Hintergrundmusik</h2>
-<p class="mut">Lade lizenzfreie Musik hoch, z. B. aus der <a href="https://studio.youtube.com/channel/UC/music" target="_blank">YouTube Audio Library</a>
-(YouTube Studio → Audio-Mediathek; Titel ohne „Namensnennung erforderlich“ sind am einfachsten). Pro Short wird zufällig ein Stück leise untergelegt. Ohne Musik: keine.</p>
-<table>{% for m in music %}<tr><td>🎵 {{m}}</td><td align=right><form class="inline" method="post" action="/music/delete/{{m|urlencode}}"><button class="mini sec">Löschen</button></form></td></tr>{% endfor %}</table>
-<form class="row" method="post" action="/music/upload" enctype="multipart/form-data" style="margin-top:8px"><input type="file" name="files" accept="audio/*" multiple><button class="sec">Musik hochladen</button></form></div>
-<div class="card" id="studio"><h2>🤖 Moderator & Studio</h2>
-<p class="mut">Ein fester Roboter-Moderator und ein eigenes Studio machen deinen Kanal wiedererkennbar. Einmal auswählen –
-danach in jedem Short (Einstellung „Bilder“ → Studio). KI-Vorschläge brauchen Cloudflare (siehe oben).</p>
-<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">
-<div><b>Moderator</b>{% if studio.avatar %}<img src="/studio/img/avatar_rgba.png?{{studio.v}}" style="width:100%;border-radius:10px;background:#0b1e3f;margin-top:6px">{% else %}<p class="mut">noch keiner</p>{% endif %}
-<a class="dl mini" href="/?tab=avatar" style="margin-top:6px">🤖 Im Reiter „Avatar“ ändern</a></div>
-{% if studio.bgs %}{% for b in studio.bgs %}<div><b>Kamera {{loop.index}}</b><img src="/studio/img/backgrounds/{{b}}?{{studio.v}}" style="width:100%;border-radius:10px;margin-top:6px">
-<form method="post" action="/studio/bg/delete/{{b|urlencode}}"><button class="mini sec">🗑</button></form></div>{% endfor %}
-{% else %}<div><b>Studio (Standard)</b><img src="/studio/img/{{studio.bg}}?{{studio.v}}" style="width:100%;border-radius:10px;margin-top:6px"></div>{% endif %}
-{% if studio.preview %}<div><b>Vorschau</b><video src="/studio/img/preview.mp4?{{studio.v}}" controls style="width:100%;aspect-ratio:9/16;background:#000;border-radius:10px;margin-top:6px"></video></div>{% endif %}
-</div>
-{% for kind, label in [('background','Studio')] %}{% if studio.cands[kind] %}
-<p style="margin:14px 0 6px"><b>{{label}}-Vorschläge</b> – antippen zum Übernehmen:</p><div class="grid" style="grid-template-columns:repeat(4,1fr)">
-{% for n in studio.cands[kind] %}<form method="post" action="/studio/pick/{{kind}}/{{n}}"><button style="padding:0;border:0;background:none;width:100%">
-<img src="/studio/img/{{kind}}_candidates/{{n}}.jpg?{{studio.v}}" style="width:100%;border-radius:8px"></button></form>{% endfor %}</div>{% endif %}{% endfor %}
-<div class="btns" style="margin-top:12px">
-<form method="post" action="/studio/generate/background"><button class="mini sec" {{'disabled' if job}}>🏙 4 Studio-Vorschläge</button></form>
-<form method="post" action="/studio/preview"><button class="mini sec" {{'disabled' if job}}>▶ Vorschau-Video</button></form></div>
-<form class="row" method="post" action="/studio/upload/background" enctype="multipart/form-data" style="margin-top:6px"><input type="file" name="file" accept="image/*" multiple><button class="mini sec">Studio-Bilder hinzufügen (mehrere = Kameraschnitte)</button></form>
-<form class="row" method="post" action="/animated/settings" style="margin-top:10px">
-{% for k in ['model','voice','words','per_run','cut_seconds','visual_mode'] %}<input type="hidden" name="{{k}}" value="{{c.animated[k]}}">{% endfor %}
-<input type="hidden" name="speed" value="{{(c.animated.speed*100)|round|int}}"><input type="hidden" name="music_volume" value="{{(c.animated.music_volume*100)|round|int}}">
-<input type="text" name="tag" value="{{c.animated.tag}}" placeholder="Senderkennung oben links, z. B. AI & ROBOTICS • NEWS">
-
-<button class="mini sec">Speichern</button></form>
-<p class="mut" style="margin-top:8px">🔒 Der gewählte Moderator wird als festes Bild gespeichert und in <b>jedem</b> Short unverändert verwendet –
-er sieht also immer gleich aus. Neu erzeugt werden nur die Bilder auf dem Bildschirm.</p></div>
-{% if has_cookies or n_failed %}<div class="card" id="cookies"><h2>🍪 YouTube-Downloads</h2>
-<p>{% if has_cookies %}<span class="pill warn">Cookies hinterlegt – nicht empfohlen</span>{% endif %}
+{% if has_cookies or n_failed %}<p id="cookies" style="margin-top:10px">{% if has_cookies %}<span class="pill warn">YouTube-Cookies hinterlegt – nicht empfohlen</span>{% endif %}
 {% if n_failed %} <span class="pill warn">{{n_failed}} Video(s) wegen Download-Fehler 7 Tage pausiert</span>{% endif %}</p>
 <div class="btns">{% if has_cookies %}<form method="post" action="/cookies/delete"><button class="mini sec">Cookies löschen</button></form>{% endif %}
-{% if n_failed %}<form method="post" action="/failed/clear"><button class="mini sec">Pausierte Videos erneut versuchen</button></form>{% endif %}</div></div>{% endif %}
-<div class="card"><h2>🧹 Jetzt aufräumen</h2><p class="mut">Läuft sonst jede Nacht um 3:30 Uhr automatisch. Statistiken bleiben immer erhalten.</p>
-<form method="post" action="/run/cleanup"><button class="sec" {{'disabled' if job}}>Aufräumen starten</button></form></div>
-<div class="card" id="version"><h2>🔄 Version & Updates</h2>
+{% if n_failed %}<form method="post" action="/failed/clear"><button class="mini sec">Pausierte Videos erneut versuchen</button></form>{% endif %}</div>{% endif %}</div>
+{% elif has_cookies %}<div class="card" id="cookies"><h2>🍪 Alte YouTube-Cookies</h2><p class="mut">Stammen aus einer früheren Version und werden nicht mehr gebraucht.</p>
+<form method="post" action="/cookies/delete"><button class="mini sec">Cookies löschen</button></form></div>{% endif %}
+
+<div class="card" id="version"><h2>🛠 Wartung & Updates</h2>
 <p style="margin:4px 0 12px">Installiert: <b>Version {{version.version}}</b>{% if version.date %} <span class="mut">({{version.date}})</span>{% endif %}</p>
-{% if version.git %}
-<form class="row" method="post"><button formaction="/update/check" class="sec">Nach Updates suchen</button>
-<button formaction="/update/install" onclick="return confirm('Update installieren? Die App startet dabei kurz neu.')" {{'disabled' if job}}>Update installieren</button></form>
-{% else %}<p class="mut">Diese Installation stammt aus einer ZIP-Datei. Für Updates per Knopf einmalig auf GitHub umstellen (siehe CLOUD.md).</p>{% endif %}</div>
+{% if version.git %}<form class="row" method="post"><button formaction="/update/check" class="sec">Nach Updates suchen</button>
+<button formaction="/update/install" onclick="return confirm('Update installieren? Die App startet dabei kurz neu – ein laufender Short wird abgebrochen.')" {{'disabled' if job}}>Update installieren</button></form>
+<p class="mut" style="margin-top:6px">Erst installieren, wenn gerade kein Short entsteht.</p>
+{% else %}<p class="mut">Diese Installation stammt aus einer ZIP-Datei. Für Updates per Knopf einmalig auf GitHub umstellen (siehe CLOUD.md).</p>{% endif %}
+<div class="btns" style="margin-top:12px">
+<form method="post" action="/ai/install"><button class="mini sec" {{'disabled' if job}}>⬇ KI-Werkzeuge installieren / aktualisieren</button></form>
+<form method="post" action="/run/diag"><button class="mini sec" {{'disabled' if job}}>🩺 Diagnose starten</button></form></div>
+<p class="mut" style="margin-top:6px">Die Diagnose prüft Server, Werkzeuge, YouTube-Zugriff und Konten. Ergebnis unter „Start“ → „📋 Kopieren“ → an Claude schicken (ohne Passwörter).</p>
+<form method="post" action="/settings"><input type="hidden" name="section" value="debug">
+<label class="mut"><input type="checkbox" name="debug" {{'checked' if c.debug}} onchange="this.form.submit()"> Ausführliches Protokoll für die Fehlersuche</label></form></div>
 {% endif %}
 </main><script>function pickMouth(e,el){var r=el.getBoundingClientRect();var f=document.createElement('form');f.method='post';
 f.action='/avatar/mouth/'+el.dataset.slot;[['x',(e.clientX-r.left)/r.width],['y',(e.clientY-r.top)/r.height]].forEach(function(p){
@@ -2050,7 +2065,7 @@ button,a.b{display:block;width:100%;box-sizing:border-box;text-align:center;padd
 {% if not k.posted and k.status!='rejected' %}
 <form method="post" action="/clip/{{k.id}}/review"><input type="hidden" name="title" value="{{k.title}}">
 <button name="action" value="post" class="go" {{'disabled' if job or not outs}}>🚀 Jetzt posten{% if outs %} → {{outs|join(', ')}}{% endif %}</button>
-{% if not outs %}<p class="mut">Für dieses Thema ist noch kein Konto eingerichtet (Ausgänge).</p>{% endif %}
+{% if not outs %}<p class="mut">Für dieses Thema ist noch kein Konto eingerichtet (Reiter „Konten“).</p>{% endif %}
 <div class="row"><button name="action" value="approve" class="sec">✓ Später posten</button><button name="action" value="reject" class="sec">✗ Ablehnen</button></div></form>
 {% elif k.status=='rejected' %}<p class="mut">Abgelehnt.</p>{% endif %}
 <a class="b sec" href="/?tab=clips">Alle Vorschläge</a><a class="b sec" href="/clip/{{k.id}}?dl=1">⬇ Herunterladen</a>

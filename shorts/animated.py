@@ -93,7 +93,7 @@ def _yt(cfg):
     for o in cfg["outputs"]:
         if o["type"] == "youtube" and up.token_path(C.work_dir(cfg), o["name"]).exists():
             return up.youtube_client(C.work_dir(cfg), o["name"], interactive=False)
-    raise RuntimeError("Für die Ideensuche wird ein verbundener YouTube-Ausgang gebraucht (Ausgänge → YouTube).")
+    raise RuntimeError("Für die Ideensuche wird ein verbundener YouTube-Ausgang gebraucht (Reiter „Konten“ → YouTube).")
 
 
 STOP = {"the", "and", "for", "with", "how", "what", "why", "this", "that", "from", "explained", "news", "new",

@@ -1,5 +1,17 @@
 # Neuerungen
 
+## 2.23.0 – Aufgeräumt
+- Reiter in der Reihenfolge des Ablaufs und mit klaren Namen: Start · Themen · **Quellen** · Skripte · Vorschläge · **Konten** ·
+  Auswertung · Avatar · Einstellungen.
+- Einstellungen neu gegliedert: 🎬 Shorts (Länge, Tempo, Layout, Eyecatcher, Trend-Check, Musik) · 📤 Posten & Zeitplan ·
+  🔑 Zugänge für Bilder · 📱 Handy · 🧹 Speicher · 🛠 Wartung & Updates. Jede Karte speichert nur ihre eigenen Felder.
+- Studio, Senderkennung und Hörprobe sind jetzt im Reiter „Avatar“ bei den Moderatoren (vorher doppelt in den Einstellungen).
+- Entfernt: EDTalk-Lippen (Test, abgelehnt) inkl. Modell-Datei (~270 MB wird beim Aufräumen gelöscht), „Einfacher Mund (alt)“.
+- Alles vom alten Clip-Modus (Clips aus fremden Videos schneiden: Whisper, Schnitt-Editor, Drive-Material, Einzelvideos,
+  Cookies, Google-API-Schlüssel) wird nur noch angezeigt, wenn ein Thema diesen Modus nutzt.
+- Quellen-Reiter: News-Feeds zuerst, darüber eine kurze Erklärung des ganzen Ablaufs; Suchbegriff-Text passt jetzt zu animierten Shorts.
+- Vorschläge: Bei animierten Shorts kein überflüssiger Schnitt-Editor mehr.
+
 ## 2.22.0
 - 🩺 Quellen prüfen (Tab Eingaben): Die App testet jeden Feed (erreichbar? wie viele frische Meldungen in 48 h?) und
   zeigt die Bilanz: wie viele Skripte daraus entstanden, Ø Prüfnote, wie viele freigegeben/abgelehnt.

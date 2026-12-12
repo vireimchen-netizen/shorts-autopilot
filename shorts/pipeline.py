@@ -355,9 +355,9 @@ def _err_text(o, ex):
     txt = str(ex)
     if "invalid_grant" in txt or "RefreshError" in type(ex).__name__ or "nicht verbunden" in txt:
         return (f"YouTube-Login für „{o['name']}“ ist abgelaufen oder fehlt – in der App unter "
-                "Ausgänge auf „Neu verbinden“ tippen.")
+                "Konten auf „Neu verbinden“ tippen.")
     if o["type"] == "instagram" and ("OAuth" in txt or "token" in txt.lower()):
-        return f"Instagram-Token für „{o['name']}“ ist ungültig oder abgelaufen – unter Ausgänge erneuern."
+        return f"Instagram-Token für „{o['name']}“ ist ungültig oder abgelaufen – im Reiter „Konten“ erneuern."
     if "quotaExceeded" in txt:
         return "YouTube-Tageskontingent ist aufgebraucht – morgen geht es automatisch weiter."
     return f"Upload zu „{o['name']}“ fehlgeschlagen: {txt[:200]}"

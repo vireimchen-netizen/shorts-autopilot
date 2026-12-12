@@ -70,6 +70,9 @@ def cleanup(cfg, db, verbose=True):
     for p in (wd / "clips").rglob("*.tmp.mp4") if (wd / "clips").exists() else []:
         if now - p.stat().st_mtime > 3600:
             rm(p)
+    # 5) Nicht mehr genutzte Modelle aus früheren Versionen (z. B. EDTalk-Test, ~270 MB)
+    for name in ("edtalk_256.onnx", "edtalk_256.part"):
+        rm(wd / "models" / name)
     if verbose:
         print(f"🧹 Aufgeräumt: {n} Dateien, {fmt(freed)} frei geworden.")
     u = usage(cfg)
