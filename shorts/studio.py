@@ -383,7 +383,7 @@ def fetch_logo(cfg, name):
 
 def logo_card(cfg, name, logo: Path):
     """Logo auf eine weiße Karte mit runden Ecken und Schatten setzen (RGBA)."""
-    out = sdir(cfg) / "logos" / f"card_{_slug(name)}.png"
+    out = sdir(cfg) / "logos" / f"card2_{_slug(name)}.png"
     out.parent.mkdir(parents=True, exist_ok=True)
     if out.exists():
         return out
@@ -401,8 +401,10 @@ def logo_card(cfg, name, logo: Path):
     card = np.zeros((ch + 2 * sh, cw + 2 * sh, 4), np.float32)
     m = _rounded_mask(cw, ch, 34).astype(np.float32) / 255
     shadow = np.zeros(card.shape[:2], np.float32)
-    shadow[sh + 10:sh + 10 + ch, sh:sh + cw] = m
-    card[..., 3] = cv2.GaussianBlur(shadow, (0, 0), 14) * 140
+    shadow[sh:sh + ch, sh:sh + cw] = m
+    glow = cv2.GaussianBlur(shadow, (0, 0), 12)          # leuchtender Neon-Rand (Eyecatcher)
+    card[..., 0], card[..., 1], card[..., 2] = 255, 229, 0
+    card[..., 3] = np.clip(glow * 330, 0, 230)
     body = np.zeros((ch, cw, 4), np.float32)
     body[..., :3] = 255
     body[..., 3] = m * 255
@@ -417,8 +419,8 @@ def logo_card(cfg, name, logo: Path):
     return out
 
 
-def logo_events(cfg, entities, script, words, dur, max_logos=3, show=2.8):
-    """Wann welches Logo erscheint: beim ersten Erwähnen der Firma im gesprochenen Text."""
+def logo_events(cfg, entities, script, words, dur, max_logos=7, show=2.4):
+    """Wann welches Logo erscheint: bei jeder Erwähnung der Firma/des Produkts (mit Mindestabstand)."""
     names = []
     for e in entities or []:
         e = str(e).strip()
@@ -430,18 +432,29 @@ def logo_events(cfg, entities, script, words, dur, max_logos=3, show=2.8):
             names.append((key, q))
     events, busy_until = [], 0.0
     toks = [re.sub(r"[^\w-]", "", w["word"].lower()) for w in words]
+    hits = []
     for name, query in names:
         first = re.sub(r"[^\w-]", "", name.lower().split()[0])
-        t0 = next((words[i]["start"] for i, tk in enumerate(toks) if first and tk.startswith(first)), None)
-        if t0 is None or t0 < busy_until or t0 > dur - 1.0:
+        if not first:
             continue
-        logo = fetch_logo(cfg, query)
-        card = logo_card(cfg, query, logo) if logo else None
-        if not card:
+        hits += [(words[i]["start"], name, query) for i, tk in enumerate(toks) if tk.startswith(first)]
+    hits.sort()
+    cards, last = {}, {}
+    for j, (t0, name, query) in enumerate(hits):
+        if t0 < busy_until or t0 > dur - 1.0 or t0 - last.get(query, -99) < 6.0:  # gleiche Firma max. alle 6 s
             continue
+        if query not in cards:
+            logo = fetch_logo(cfg, query)
+            cards[query] = logo_card(cfg, query, logo) if logo else None
+        if not cards[query]:
+            continue
+        nxt = next((h[0] for h in hits[j + 1:] if h[2] != query), None)
         end = min(dur - 0.2, t0 + show)
-        events.append({"name": name, "card": card, "start": max(0.0, t0 - 0.15), "end": end})
-        busy_until = end + 0.4
+        if nxt is not None and nxt - 0.2 < end:  # nächste Firma folgt gleich → kürzer zeigen (Logo-Wechsel)
+            end = max(t0 + 1.1, nxt - 0.2)
+        events.append({"name": name, "card": cards[query], "start": max(0.0, t0 - 0.15), "end": end})
+        last[query] = t0
+        busy_until = end + 0.05
         if len(events) >= max_logos:
             break
     return events
@@ -537,7 +550,8 @@ def render(cfg, words, audio: Path, shots, out: Path, hook=None, music=None, log
         st, en = ev["start"], ev["end"]
         ch.append(f"[{k}:v]format=rgba,fade=t=in:st={st:.2f}:d=0.25:alpha=1,"
                   f"fade=t=out:st={max(st, en - 0.3):.2f}:d=0.3:alpha=1[lg{j}];"
-                  f"[{cur}][lg{j}]overlay=x={px}+({pw}-w)/2:y={py}+({ph}-h)/2:enable='between(t,{st:.2f},{en:.2f})'[l{j}]")
+                  f"[{cur}][lg{j}]overlay=x={px}+({pw}-w)/2:y='{py}+({ph}-h)/2+max(0,100*(1-(t-{st:.2f})/0.28))':"
+                  f"enable='between(t,{st:.2f},{en:.2f})'[l{j}]")
         cur = f"l{j}"
     # Moderator unten: Helligkeit folgt der Stimme, leichtes Wippen
     av = avatar_path(cfg)
@@ -1018,7 +1032,8 @@ def render_presenter(cfg, words, audio: Path, segs, out: Path, hook=None, music=
         st, en = ev["start"], ev["end"]
         ch.append(f"[{k}:v]format=rgba,fade=t=in:st={st:.2f}:d=0.25:alpha=1,"
                   f"fade=t=out:st={max(st, en - 0.3):.2f}:d=0.3:alpha=1[lg{j}];"
-                  f"[{cur}][lg{j}]overlay=x=(W-w)/2:y=470:enable='between(t,{st:.2f},{en:.2f})'[l{j}]")
+                  f"[{cur}][lg{j}]overlay=x=(W-w)/2:y='440+max(0,140*(1-(t-{st:.2f})/0.28))':"
+                  f"enable='between(t,{st:.2f},{en:.2f})'[l{j}]")
         cur = f"l{j}"
     ch.append(f"[{cur}]ass='{esc(ass)}',drawbox=x=0:y=ih-14:w=iw*t/{dur:.3f}:h=14:color=0x00e5ff@0.9:t=fill[v]")
     vi = add("-i", str(audio))

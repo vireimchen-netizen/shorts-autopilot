@@ -339,6 +339,18 @@ def inputs_add():
     return go("inputs", tn)
 
 
+@app.post("/inputs/language")
+def inputs_language():
+    from shorts import animated
+    c = cfg()
+    tn = cur_topic(c)
+    t = C.topic(c, tn) or abort(404)
+    if request.form.get("language") in animated.LANGS:
+        t["language"] = request.form["language"]
+    C.save(c)
+    return go("inputs", tn, msg="Sprache gespeichert.")
+
+
 @app.post("/inputs/style")
 def inputs_style():
     c = cfg()
@@ -825,7 +837,7 @@ def avatar_hosts():
     for k in ("host1_name", "host2_name"):
         if f.get(k, "").strip():
             a[k] = re.sub(r"[^\w .'-]", "", f[k]).strip()[:20]
-    for k in ("voice", "voice2"):
+    for k in ("voice", "voice2", "voice_de", "voice2_de"):
         if f.get(k) in animated.VOICES:
             a[k] = f[k]
     C.save(c)
@@ -1469,7 +1481,7 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 <h2 style="margin:0 0 12px">Eingänge für „{{topic.name}}“</h2>
 {% if topic.mode=='animated' %}<div class="msg">🎨 <b>Animierte Shorts:</b> Suchbegriffe und Kanäle dienen nur als <b>Ideengeber</b>. Die App findet darüber
 erfolgreiche YouTube-Videos (offizielle Schnittstelle, kein Download), recherchiert die Fakten in Wikipedia und lässt die KI ein
-<b>eigenes englisches Skript</b> schreiben. Jeder YouTube-Kanal ist hier erlaubt.</div>{% endif %}
+<b>eigenes {{ "deutsches" if topic.language == "de" else "englisches" }} Skript</b> schreiben. Jeder YouTube-Kanal ist hier erlaubt.</div>{% endif %}
 <div class="card"><h2>🔎 Suchbegriffe</h2><p class="mut">Sucht passende Videos in Quellen, die Herunterladen und Bearbeiten erlauben – nur mit freier Lizenz
 (CC BY, CC BY-SA, Public Domain). Englische Begriffe finden deutlich mehr.</p>
 {% if topic.mode!='animated' %}<form method="post" action="/inputs/providers" class="provs"><span class="mut">Suchen in:</span>
@@ -1488,6 +1500,12 @@ neu, die Quelle steht in der Beschreibung. Ideal für „AI &amp; Robot News in 
 <form method="post" action="/inputs/add"><input type="hidden" name="kind" value="feed"><input type="hidden" name="url" value="{{url}}"><input type="hidden" name="label" value="{{label}}"><button class="mini sec">+ {{label}}</button></form>{% endfor %}</div><br>
 <form class="row" method="post" action="/inputs/add"><input type="hidden" name="kind" value="feed">
 <input type="text" name="url" placeholder="Eigener Feed: https://…/feed" required><input type="text" name="label" placeholder="Name (optional)"><button>Feed hinzufügen</button></form></div>
+<div class="card"><h2>🌍 Sprache der Videos</h2>
+<form method="post" action="/inputs/language" class="row"><select name="language" onchange="this.form.submit()">
+<option value="en" {{'selected' if (topic.language or 'en')=='en'}}>🇬🇧 Englisch (Kokoro-Stimmen)</option>
+<option value="de" {{'selected' if topic.language=='de'}}>🇩🇪 Deutsch (Piper-Stimmen, Auswahl im Reiter „Avatar“)</option></select></form>
+<p class="mut">Gilt für dieses Thema: Skript, Titel, Untertitel und Stimme. Tipp: Für Deutsch ein eigenes Thema mit eigenem YouTube-Kanal
+(Ausgang) anlegen und deutsche Feeds (🇩🇪 heise, t3n, golem) sowie deutsche Suchbegriffe hinzufügen.</p></div>
 <div class="card"><h2>⭐ Vorbilder & Stil</h2>
 <p class="mut">Verlinke Shorts, die dir gefallen, und schreib dazu, <b>was</b> dir daran gefällt. Die App liest Titel, Länge und Hashtags
 (das Video selbst kann sie nicht ansehen) – deine Beschreibung ist deshalb das Wichtigste. Die Länge deiner Shorts richtet sich nach den Vorbildern.</p>
@@ -1661,6 +1679,8 @@ Die App spielt die Clips abwechselnd vor- und rückwärts und legt die KI-Lippen
 <label>Stimme Moderator 1<br><select name="voice">{% for v,l in av.voices.items() %}<option value="{{v}}" {{'selected' if c.animated.voice==v}}>{{l}}</option>{% endfor %}</select></label>
 <label>Name Moderator 2<br><input type="text" name="host2_name" value="{{c.animated.host2_name or 'Max'}}" maxlength="20"></label>
 <label>Stimme Moderator 2<br><select name="voice2">{% for v,l in av.voices.items() %}<option value="{{v}}" {{'selected' if (c.animated.voice2 or 'kokoro:am_michael')==v}}>{{l}}</option>{% endfor %}</select></label>
+<label>🇩🇪 Deutsche Stimme Moderator 1<br><select name="voice_de">{% for v,l in av.voices.items() if v.startswith('de_') %}<option value="{{v}}" {{'selected' if (c.animated.voice_de or 'de_DE-kerstin-low')==v}}>{{l}}</option>{% endfor %}</select></label>
+<label>🇩🇪 Deutsche Stimme Moderator 2<br><select name="voice2_de">{% for v,l in av.voices.items() if v.startswith('de_') %}<option value="{{v}}" {{'selected' if (c.animated.voice2_de or 'de_DE-thorsten-high')==v}}>{{l}}</option>{% endfor %}</select></label>
 <div><br><button>Speichern</button></div></form>
 <p class="mut">Duo und „abwechselnd“ brauchen beide Moderatoren und das YouTuber-Layout (Einstellungen → „Bilder“: Studio, „Layout“: YouTuber).
 Die Namen nutzt die KI im Dialog.</p></div>

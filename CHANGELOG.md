@@ -1,5 +1,14 @@
 # Neuerungen
 
+## 2.15.0
+- 🏷 Logos als Eyecatcher: bei jeder Erwähnung einer Firma/eines Produkts (bis zu 7 pro Short, gleiche Firma max.
+  alle 6 s), Karte mit Neon-Leuchtrand, fliegt von unten ein; schnelle Logo-Wechsel bei mehreren Firmen hintereinander.
+  Die KI nennt Firmen und Produkte jetzt ausdrücklich (z. B. „Anthropic's Claude“)
+- 🇩🇪 Deutsche Videos: Sprache pro Thema (Eingänge → „Sprache der Videos“). Deutsch = deutsches Skript, Titel und
+  Untertitel, deutsche Piper-Stimmen (Thorsten, Kerstin, Ramona, Eva, Karlsson; Auswahl im Reiter „Avatar“,
+  werden beim ersten Gebrauch automatisch geladen). Die lebendige Sprechweise gilt auch für Piper
+- Deutsche News-Feeds zum schnellen Hinzufügen: heise, t3n, golem
+
 ## 2.14.0
 - 🎭 Lebendige Stimme (Kokoro): jeder Satz bekommt eigenes Tempo, eigene Tonhöhe und eine passende Pause –
   Fragen etwas höher mit Nachdenk-Pause, Ausrufe schneller und lauter, kurze Sätze betont und tiefer, „…“ baut

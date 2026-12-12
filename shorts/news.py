@@ -21,6 +21,9 @@ SUGGESTED = {
     "IEEE Spectrum – Robotics": "https://spectrum.ieee.org/feeds/topic/robotics.rss",
     "MIT Technology Review – AI": "https://www.technologyreview.com/topic/artificial-intelligence/feed",
     "The Robot Report": "https://www.therobotreport.com/feed/",
+    "🇩🇪 heise – KI": "https://www.heise.de/thema/Kuenstliche-Intelligenz.xml",
+    "🇩🇪 t3n – KI": "https://t3n.de/tag/kuenstliche-intelligenz/rss.xml",
+    "🇩🇪 golem – KI": "https://rss.golem.de/rss.php?tp=ki&feed=RSS2.0",
 }
 
 

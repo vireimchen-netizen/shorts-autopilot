@@ -46,7 +46,17 @@ VOICES = {
     "en_US-lessac-medium": "Lessac (US, weiblich)",
     "en_US-amy-medium": "Amy (US, weiblich)",
     "en_GB-alan-medium": "Alan (UK, männlich)",
+    "de_DE-thorsten-high": "🇩🇪 Thorsten (männlich, beste deutsche Qualität) – Piper",
+    "de_DE-kerstin-low": "🇩🇪 Kerstin (weiblich) – Piper",
+    "de_DE-ramona-low": "🇩🇪 Ramona (weiblich) – Piper",
+    "de_DE-eva_k-x_low": "🇩🇪 Eva (weiblich, einfach) – Piper",
+    "de_DE-karlsson-low": "🇩🇪 Karlsson (männlich) – Piper",
 }
+LANGS = {"en": "Englisch", "de": "Deutsch"}
+
+
+def is_german(voice):
+    return str(voice).startswith("de_")
 VOICE_URL = "https://huggingface.co/rhasspy/piper-voices/resolve/main/{lang}/{loc}/{name}/{q}/{voice}.onnx"
 W, H, FPS = 1080, 1920, 30
 
@@ -56,6 +66,7 @@ def settings(cfg):
     return {"pexels_key": a.get("pexels_key", ""), "pixabay_key": a.get("pixabay_key", ""),
             "model": a.get("model", "qwen2.5:7b"),
             "voice": a.get("voice", "en_US-ryan-high"), "words": int(a.get("words", 120)),
+            "voice_de": a.get("voice_de", "de_DE-kerstin-low"), "voice2_de": a.get("voice2_de", "de_DE-thorsten-high"),
             "per_run": int(a.get("per_run", 2)), "cut_seconds": float(a.get("cut_seconds", 2.5)),
             "music_volume": float(a.get("music_volume", 0.12)), "speed": float(a.get("speed", 1.0)),
             "visual_mode": a.get("visual_mode", "studio"),
@@ -304,6 +315,8 @@ RULES FOR THE SCRIPT:
 - first sentence is the hook: max 12 words, a question or surprising statement
 - only facts from the FACTS section or common knowledge; never invent numbers, dates, quotes or names
 - end with a punchline or a question to the viewer
+- name the companies and products involved explicitly (e.g. "Anthropic's Claude", "OpenAI", "Nvidia", "Tesla") -
+  their logos are shown on screen as eye-catchers; list them in "entities"
 - plain text only: no emojis, no hashtags, no stage directions
 - EVERYTHING in English (title, hook, script, scenes) - even if the source material is German or another language
 
@@ -380,7 +393,16 @@ TWO HOSTS: this Short is presented by two robot news anchors together: {n1} (hos
 - the "script" field is all lines in order (without speaker names)"""
 
 
-def write_script(cfg, idea, facts, topic_name, examples=(), style="", duo=None):
+LANG_DE = """
+
+LANGUAGE OVERRIDE (most important rule, replaces the English-only rule above):
+- write title, hook, script, every scene "line" and the hashtags in natural, casual GERMAN (Deutsch, "du"-Form,
+  like a German tech YouTuber); translate facts from English sources
+- keep "visuals" and every scene "image" description in ENGLISH (they are used for image generation)
+- write numbers as words where they are spoken naturally, English product names stay as they are"""
+
+
+def write_script(cfg, idea, facts, topic_name, examples=(), style="", duo=None, lang="en"):
     s = dict(settings(cfg))
     s["words"] = target_words(cfg, examples)
     fact_txt = "\n\n".join(f"[{f['title']}] {f['text']}" for f in facts) or "(no extra facts - stay general)"
@@ -394,6 +416,8 @@ def write_script(cfg, idea, facts, topic_name, examples=(), style="", duo=None):
                            source_label=label)
     if duo:
         prompt += DUO.format(n1=duo[0], n2=duo[1])
+    if lang == "de":
+        prompt += LANG_DE
     raw, j = "", {}
     for attempt in range(2):
         raw = _ask(s, prompt)
@@ -413,7 +437,8 @@ def write_script(cfg, idea, facts, topic_name, examples=(), style="", duo=None):
         expand = (f"Here is a draft voice-over script:\n\n{j['script']}\n\n"
                   f"Rewrite and EXPAND it to {target} to {target + 20} words. Keep the hook as the first sentence, "
                   "add 2 or 3 more interesting explanations or examples (only facts from below or common "
-                  "knowledge), keep short spoken sentences and end with a question to the viewer.\n\n"
+                  "knowledge), keep short spoken sentences and end with a question to the viewer."
+                  + (" Write it in German (Deutsch)." if lang == "de" else "") + "\n\n"
                   f"FACTS:\n{fact_txt[:2500]}\n\nReturn the same JSON object with all fields.")
         try:
             j2 = _parse(_ask(s, expand))
@@ -533,13 +558,13 @@ def _prosody(s, i, n, rnd):
     return speed, pitch, pause, gain
 
 
-def _pitch_shift(x, sr, semitones):
-    """Tonhöhe verschieben, Dauer beibehalten (ffmpeg asetrate + atempo)."""
-    if abs(semitones) < 0.05:
+def _pitch_shift(x, sr, semitones, tempo=1.0):
+    """Tonhöhe verschieben (Dauer bleibt) und optional Tempo ändern (ffmpeg asetrate + atempo)."""
+    if abs(semitones) < 0.05 and abs(tempo - 1) < 0.01:
         return x
     f = 2 ** (semitones / 12)
     r = subprocess.run(["ffmpeg", "-v", "error", "-f", "f32le", "-ar", str(sr), "-ac", "1", "-i", "-",
-                        "-af", f"asetrate={sr * f:.0f},aresample={sr},atempo={1 / f:.5f}",
+                        "-af", f"asetrate={sr * f:.0f},aresample={sr},atempo={max(0.5, min(2.0, tempo / f)):.5f}",
                         "-f", "f32le", "-ar", str(sr), "-ac", "1", "-"],
                        input=np.asarray(x, np.float32).tobytes(), capture_output=True)
     y = np.frombuffer(r.stdout, np.float32)
@@ -558,19 +583,32 @@ def _tts_kokoro(cfg, text, out: Path, voice=None):
     voice = (voice or settings(cfg)["voice"]).split(":", 1)[1]
     lang = "en-gb" if voice.startswith("b") else "en-us"
     base = settings(cfg)["speed"]
+
+    def synth(s, speed):
+        smp, sr_ = k.create(s, voice=voice, speed=max(0.6, min(1.6, base * speed)), lang=lang)
+        return np.asarray(smp, np.float32), sr_, 1.0
+    samples, sr = _expressive(cfg, text, synth)
+    _write_wav(out, samples, sr)
+    return out
+
+
+def _expressive(cfg, text, synth):
+    """🎭 Lebendig: jeder Satz mit eigenem Tempo, eigener Tonhöhe und passender Pause danach.
+    synth(satz, tempo) → (samples, sr, noch_anzuwendendes_tempo)."""
     sents = _sentences(text)
-    if settings(cfg).get("expressive", True) and sents:
-        # 🎭 Lebendig: jeder Satz mit eigenem Tempo, eigener Tonhöhe und passender Pause danach
-        rnd = random.Random(hash(text) & 0xFFFFFFFF)
-        chunks, sr = [], 24000
-        for i, s in enumerate(sents):
-            sp, pt, pause, gain = _prosody(s, i, len(sents), rnd)
-            smp, sr = k.create(s, voice=voice, speed=max(0.6, min(1.6, base * sp)), lang=lang)
-            smp = _pitch_shift(np.asarray(smp, np.float32), sr, pt) * gain
-            chunks += [smp, np.zeros(int(sr * pause), np.float32)]
-        samples = np.concatenate(chunks)
-    else:
-        samples, sr = k.create(text, voice=voice, speed=base, lang=lang)
+    if not (settings(cfg).get("expressive", True) and sents):
+        smp, sr, tempo = synth(text, 1.0)
+        return _pitch_shift(smp, sr, 0, tempo), sr
+    rnd = random.Random(hash(text) & 0xFFFFFFFF)
+    chunks, sr = [], 24000
+    for i, s in enumerate(sents):
+        sp, pt, pause, gain = _prosody(s, i, len(sents), rnd)
+        smp, sr, tempo = synth(s, sp)
+        chunks += [_pitch_shift(smp, sr, pt, tempo) * gain, np.zeros(int(sr * pause), np.float32)]
+    return np.concatenate(chunks), sr
+
+
+def _write_wav(out: Path, samples, sr):
     pcm = (np.clip(np.asarray(samples, dtype=np.float32), -1, 1) * 32767).astype(np.int16)
     out.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(out), "wb") as wf:
@@ -615,18 +653,51 @@ def tts_dialog(cfg, scenes, voices, out: Path, gap=0.15):
     return out, timed
 
 
+_PIPER = {}
+
+
+def ensure_piper_voice(cfg, voice):
+    """Piper-Stimme bei Bedarf herunterladen (Hugging Face, ~60–110 MB)."""
+    vp = voice_path(cfg, voice)
+    if vp.exists() and vp.with_suffix(".onnx.json").exists():
+        return vp
+    vp.parent.mkdir(parents=True, exist_ok=True)
+    print(f"  ⬇ Stimme {voice} wird einmalig geladen …")
+    for url, dst in ((voice_url(voice), vp), (voice_url(voice) + ".json", vp.with_suffix(".onnx.json"))):
+        r = requests.get(url, headers=UA, timeout=120)
+        r.raise_for_status()
+        dst.write_bytes(r.content)
+    return vp
+
+
 def _tts_piper(cfg, text, out: Path, voice=None):
+    voice = voice or settings(cfg)["voice"]
     vp = voice_path(cfg, voice)
     if not vp.exists():
-        raise RuntimeError("Stimme fehlt – Einstellungen → „KI-Werkzeuge installieren“.")
+        try:
+            ensure_piper_voice(cfg, voice)
+        except Exception as ex:  # noqa: BLE001
+            raise RuntimeError(f"Stimme {voice} fehlt und konnte nicht geladen werden: {str(ex)[:80]}")
     from piper import PiperVoice
-    v = PiperVoice.load(str(vp))
-    out.parent.mkdir(parents=True, exist_ok=True)
-    with wave.open(str(out), "wb") as wf:
-        if hasattr(v, "synthesize_wav"):   # piper-tts ≥ 1.3
-            v.synthesize_wav(text, wf)
-        else:                               # piper-tts 1.2
-            v.synthesize(text, wf)
+    if str(vp) not in _PIPER:
+        _PIPER[str(vp)] = PiperVoice.load(str(vp))
+    v = _PIPER[str(vp)]
+    import io
+
+    def synth(s, speed):
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as wf:
+            if hasattr(v, "synthesize_wav"):   # piper-tts ≥ 1.3
+                v.synthesize_wav(s, wf)
+            else:                               # piper-tts 1.2
+                v.synthesize(s, wf)
+        buf.seek(0)
+        with wave.open(buf, "rb") as rf:
+            sr_ = rf.getframerate()
+            pcm = np.frombuffer(rf.readframes(rf.getnframes()), np.int16)
+        return pcm.astype(np.float32) / 32768, sr_, speed * settings(cfg)["speed"]
+    samples, sr = _expressive(cfg, text, synth)
+    _write_wav(out, samples, sr)
     return out
 
 
@@ -953,10 +1024,12 @@ def make_short(cfg, db, t, idea, examples=()):
     host = 1
     if st_["host_mode"] == "alternate" and has2:  # abwechselnd pro Short
         host = 1 + db.q("SELECT COUNT(*) n FROM clips WHERE topic=?", (name,))[0]["n"] % 2
-    voices = {1: st_["voice"], 2: st_["voice2"]}
-    print("  ✍ KI schreibt eigenes Skript" + (f" (Duo: {st_['host1_name']} & {st_['host2_name']})" if duo else "") + " …")
+    lang = t.get("language", "en")
+    voices = {1: st_["voice_de"], 2: st_["voice2_de"]} if lang == "de" else {1: st_["voice"], 2: st_["voice2"]}
+    print("  ✍ KI schreibt eigenes Skript" + (" auf Deutsch" if lang == "de" else "")
+          + (f" (Duo: {st_['host1_name']} & {st_['host2_name']})" if duo else "") + " …")
     sc = write_script(cfg, idea, facts, name, examples, t["inputs"].get("style", ""),
-                      duo=(st_["host1_name"], st_["host2_name"]) if duo else None)
+                      duo=(st_["host1_name"], st_["host2_name"]) if duo else None, lang=lang)
     print(f"  „{sc['title']}“ – {len(sc['script'].split())} Wörter")
     work = wd / "animated" / idea["id"]
     timed = None
