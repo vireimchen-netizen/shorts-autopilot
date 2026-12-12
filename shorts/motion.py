@@ -237,7 +237,7 @@ def render_base(cfg, slot, audio: Path, spans, out: Path, fps=FPS, lips=True, sh
 
 def lip_engine(cfg):
     """„edtalk“ (256 px, natürlichere Lippen, langsamer) oder „wav2lip“ (96 px, schnell)."""
-    return (cfg.get("animated") or {}).get("lip_engine", "edtalk")
+    return (cfg.get("animated") or {}).get("lip_engine", "wav2lip")
 
 
 def _flush(cfg, buf, on, mels, enc, lips, sharp=None, state=None):

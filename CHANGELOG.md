@@ -1,5 +1,8 @@
 # Neuerungen
 
+## 2.17.1
+- 👄 Lippen wieder standardmäßig mit Wav2Lip + Nachschärfen (sah im Vergleich besser aus). EDTalk bleibt als Test-Option.
+
 ## 2.17.0
 - 👄 Bessere Lippen: neues KI-Lippenmodell EDTalk (256 px statt 96 px bei Wav2Lip) für die Gestik-Clips. Echte
   Lippenformen mit geschlossenen Lippen, Zähnen und runden Vokalen, nur die Mundpartie wird ersetzt, Hautton
