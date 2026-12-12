@@ -6,6 +6,7 @@
   python main.py connect NAME            # YouTube-Ausgang per Login verbinden
   python main.py track | report | auto
   python main.py export-secrets          # Werte für GitHub-Actions-Secrets anzeigen
+  python main.py agent …                 # Werkzeug für Claude-Code-Skills (JSON), siehe shorts/agent.py
 """
 import argparse
 import sys
@@ -15,7 +16,35 @@ from shorts import learn, pipeline
 from shorts.db import DB
 
 
+def agent_main(argv):
+    from shorts import agent
+    ap = argparse.ArgumentParser(prog="main.py agent", description=agent.__doc__,
+                                 formatter_class=argparse.RawTextHelpFormatter)
+    ap.add_argument("agent_cmd")
+    ap.add_argument("rest", nargs="*")
+    ap.add_argument("--status")
+    ap.add_argument("--topic")
+    ap.add_argument("--limit", type=int, default=20)
+    ap.add_argument("--days", type=int, default=30)
+    ap.add_argument("--title")
+    ap.add_argument("--hook")
+    ap.add_argument("--hashtags")
+    ap.add_argument("--to")
+    ap.add_argument("--set")
+    ap.add_argument("--min", type=float)
+    ap.add_argument("--add")
+    ap.add_argument("--remove")
+    ap.add_argument("--label")
+    ap.add_argument("--language")
+    ap.add_argument("--config", default="config.yaml")
+    a = ap.parse_args(argv)
+    cfg = C.load(a.config)
+    agent.run(cfg, DB(C.work_dir(cfg) / "shorts.db"), a)
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "agent":
+        return agent_main(sys.argv[2:])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("cmd", choices=["inputs", "process", "upload", "connect", "track", "report", "auto", "export-secrets"])
     ap.add_argument("src", nargs="?")

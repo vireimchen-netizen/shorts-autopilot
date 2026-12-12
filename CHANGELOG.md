@@ -1,5 +1,12 @@
 # Neuerungen
 
+## 2.18.0
+- 🤖 Claude-Code-Skills zur Kanal-Verwaltung (`.claude/skills/`): **kanal-status**, **shorts-pruefen** (Skripte
+  redaktionell prüfen, Titel verbessern, freigeben/ablehnen nach OK), **kanal-analyse** (Statistik auswerten,
+  Kanalziele/Stil/Feeds verbessern), **kommentare** (Kommentare lesen, Antworten entwerfen).
+- Neues Werkzeug `python3 main.py agent …` mit JSON-Ausgabe (Status, Clips, Freigabe, Bearbeiten, Statistik,
+  Kommentare, Ziele, Stil, Feeds, Suchbegriffe, Sprache, Kanäle).
+
 ## 2.17.1
 - 👄 Lippen wieder standardmäßig mit Wav2Lip + Nachschärfen (sah im Vergleich besser aus). EDTalk bleibt als Test-Option.
 

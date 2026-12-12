@@ -1,0 +1,222 @@
+"""Werkzeug für KI-Agenten (Claude Code Skills): liest und ändert den Kanal-Zustand, Ausgabe als JSON.
+
+  python main.py agent status
+  python main.py agent clips [--status suggested|approved|rejected|posted] [--topic T] [--limit N]
+  python main.py agent clip ID
+  python main.py agent approve ID [ID …] | reject ID [ID …]
+  python main.py agent edit ID [--title "…"] [--hook "…"] [--hashtags "#a #b"]
+  python main.py agent stats [--topic T] [--days N]
+  python main.py agent comments [--to KANAL] [--limit N]
+  python main.py agent goals --topic T [--set "…"] [--min 6.5]
+  python main.py agent style --topic T [--set "…"]
+  python main.py agent feeds --topic T [--add URL --label NAME | --remove URL]
+  python main.py agent queries --topic T [--add "…" | --remove "…"]
+  python main.py agent language --topic T --set both|en|de
+  python main.py agent output NAME --language en|de|all
+  python main.py agent run [--topic T]        # neue Shorts erzeugen (dauert, landen als Vorschlag)
+  python main.py agent post ID --to KANAL     # SOFORT öffentlich hochladen – nur nach ausdrücklichem OK
+"""
+import json
+import time
+from pathlib import Path
+
+from . import config as C
+
+
+def _out(x):
+    print(json.dumps(x, ensure_ascii=False, indent=1, default=str))
+
+
+def _feat(r):
+    try:
+        return json.loads(r["features"] or "{}")
+    except (TypeError, ValueError):
+        return {}
+
+
+def _posted(db, cid):
+    return [{"to": u["platform"], "remote_id": u["remote_id"], "at": time.strftime("%Y-%m-%d %H:%M",
+             time.localtime(u["uploaded_at"]))} for u in db.q("SELECT * FROM uploads WHERE clip_id=?", (cid,))]
+
+
+def _clip(db, r, full=False):
+    f = _feat(r)
+    d = {"id": r["id"], "topic": r["topic"], "lang": r["lang"] or "en", "status": r["status"],
+         "title": r["title"], "hook": r["hook"], "hashtags": r["hashtags"],
+         "seconds": round((r["end"] or 0) - (r["start"] or 0)),
+         "created": time.strftime("%Y-%m-%d %H:%M", time.localtime(r["created_at"] or 0)),
+         "file_exists": Path(r["path"] or "").exists(), "review": f.get("review"),
+         "trend_heat": f.get("heat"), "posted": _posted(db, r["id"])}
+    if full:
+        src = db.q("SELECT * FROM sources WHERE video_id=?", (r["source_id"],))
+        d.update(script=r["text"], path=r["path"], features=f,
+                 source=dict(src[0]) if src else None)
+    return d
+
+
+def _topic(cfg, name):
+    t = C.topic(cfg, name) if name else (cfg["topics"][0] if cfg["topics"] else None)
+    if not t:
+        raise SystemExit(json.dumps({"error": f"Thema „{name}“ nicht gefunden",
+                                     "topics": [x["name"] for x in cfg["topics"]]}, ensure_ascii=False))
+    return t
+
+
+def run(cfg, db, a):
+    cmd, args = a.agent_cmd, a.rest
+    if cmd == "status":
+        from . import upload as up
+        ver = (Path(__file__).parent.parent / "VERSION")
+        counts = {r["status"]: r["n"] for r in db.q("SELECT status, COUNT(*) n FROM clips GROUP BY status")}
+        counts["posted"] = db.q("SELECT COUNT(DISTINCT clip_id) n FROM uploads")[0]["n"]
+        fails = db.q("SELECT * FROM failed ORDER BY failed_at DESC LIMIT 8")
+        today = time.time() - 86400
+        _out({"version": ver.read_text().strip() if ver.exists() else "?",
+              "topics": [{"name": t["name"], "mode": t.get("mode"), "language": t.get("language") or "both",
+                          "goals": t.get("goals", ""), "review_min": t.get("review_min", 6),
+                          "style": t["inputs"].get("style", ""),
+                          "feeds": len(t["inputs"].get("feeds", [])),
+                          "search_queries": t["inputs"].get("search_queries", [])} for t in cfg["topics"]],
+              "outputs": [{"name": o["name"], "type": o["type"], "topic": o.get("topic"),
+                           "language": o.get("language") or "all", "enabled": o.get("enabled", True),
+                           "connected": o["type"] != "youtube" or up.token_path(C.work_dir(cfg), o["name"]).exists(),
+                           "channel": o.get("channel_title")} for o in cfg["outputs"]],
+              "clips": counts,
+              "clips_last_24h": db.q("SELECT COUNT(*) n FROM clips WHERE created_at>?", (today,))[0]["n"],
+              "uploads_last_24h": db.q("SELECT COUNT(*) n FROM uploads WHERE uploaded_at>?", (today,))[0]["n"],
+              "schedule": cfg.get("schedule"), "require_approval": (cfg.get("upload") or {}).get("require_approval", True),
+              "recent_failures": [{"id": r["video_id"], "reason": r["reason"],
+                                   "at": time.strftime("%Y-%m-%d %H:%M", time.localtime(r["failed_at"]))} for r in fails]})
+    elif cmd == "clips":
+        st = a.status or "suggested"
+        if st == "posted":
+            rows = db.q("SELECT c.* FROM clips c WHERE c.id IN (SELECT clip_id FROM uploads) ORDER BY c.id DESC")
+        else:
+            rows = db.q("SELECT * FROM clips WHERE status=? AND id NOT IN (SELECT clip_id FROM uploads) "
+                        "ORDER BY id DESC", (st,))
+        rows = [r for r in rows if not a.topic or r["topic"] == a.topic][:a.limit]
+        _out([_clip(db, r) for r in rows])
+    elif cmd == "clip":
+        r = db.q("SELECT * FROM clips WHERE id=?", (int(args[0]),))
+        _out(_clip(db, r[0], full=True) if r else {"error": "nicht gefunden"})
+    elif cmd in ("approve", "reject"):
+        ids = [int(x) for x in args]
+        for i in ids:
+            db.set_status(i, "approved" if cmd == "approve" else "rejected")
+        _out({"ok": True, cmd + "d": ids})
+    elif cmd == "edit":
+        cid = int(args[0])
+        if a.title:
+            db.set_title(cid, a.title[:95])
+        if a.hook is not None:
+            db.exec("UPDATE clips SET hook=? WHERE id=?", (a.hook[:80], cid))
+        if a.hashtags is not None:
+            db.exec("UPDATE clips SET hashtags=? WHERE id=?", (a.hashtags, cid))
+        _out(_clip(db, db.q("SELECT * FROM clips WHERE id=?", (cid,))[0]))
+    elif cmd == "stats":
+        from . import learn
+        since = time.time() - a.days * 86400
+        rows = [r for r in learn.latest(db, a.topic) if r["uploaded_at"] >= since]
+        res = []
+        for r in rows:
+            c = db.q("SELECT id, lang, hook, text FROM clips WHERE id=(SELECT clip_id FROM uploads WHERE id=?)", (r["id"],))
+            f = _feat(r)
+            res.append({"clip_id": c[0]["id"] if c else None, "to": r["platform"], "remote_id": r["remote_id"],
+                        "uploaded": time.strftime("%Y-%m-%d %H:%M", time.localtime(r["uploaded_at"])),
+                        "hours_online": round((time.time() - r["uploaded_at"]) / 3600, 1),
+                        "title": r["title"], "lang": (c[0]["lang"] if c else None) or "en",
+                        "hook": c[0]["hook"] if c else None, "views": r["views"], "likes": r["likes"],
+                        "comments": r["comments"], "shares": r["shares"], "saves": r["saves"],
+                        "perf": round(learn._perf(r), 2) if r["views"] is not None else None,
+                        "seconds": f.get("duration"), "review": (f.get("review") or {}).get("total"),
+                        "trend_heat": f.get("heat")})
+        res.sort(key=lambda x: -(x["perf"] or 0))
+        _out({"uploads": res, "note": "perf = Views/Stunde (max. 7 Tage) + Engagement-Bonus; "
+                                      "Statistik wird beim Lauf `track` aktualisiert"})
+    elif cmd == "comments":
+        from . import upload as up
+        outs = [o for o in cfg["outputs"] if o["type"] == "youtube" and (not a.to or o["name"] == a.to)]
+        res = []
+        for o in outs:
+            ids = [u["remote_id"] for u in db.q("SELECT remote_id FROM uploads WHERE platform=? "
+                                                 "ORDER BY uploaded_at DESC LIMIT 15", (f"youtube:{o['name']}",))]
+            if not ids:
+                continue
+            try:
+                yt = up.youtube_client(C.work_dir(cfg), o["name"], interactive=False)
+            except Exception as ex:  # noqa: BLE001
+                res.append({"to": o["name"], "error": str(ex)[:200]})
+                continue
+            for vid in ids:
+                try:
+                    r = yt.commentThreads().list(part="snippet", videoId=vid, maxResults=a.limit,
+                                                 order="time", textFormat="plainText").execute()
+                except Exception as ex:  # noqa: BLE001
+                    res.append({"to": o["name"], "video": vid, "error": str(ex)[:150]})
+                    continue
+                for it in r.get("items", []):
+                    s = it["snippet"]["topLevelComment"]["snippet"]
+                    res.append({"to": o["name"], "video": vid, "author": s.get("authorDisplayName"),
+                                "text": s.get("textDisplay"), "likes": s.get("likeCount"),
+                                "at": s.get("publishedAt"), "replies": it["snippet"].get("totalReplyCount"),
+                                "url": f"https://www.youtube.com/watch?v={vid}&lc={it['id']}"})
+        _out(res)
+    elif cmd in ("goals", "style", "feeds", "queries", "language"):
+        t = _topic(cfg, a.topic)
+        inp = t["inputs"]
+        changed = False
+        if cmd == "goals":
+            if a.set is not None:
+                t["goals"], changed = a.set.strip()[:1500], True
+            if a.min is not None:
+                t["review_min"], changed = max(0.0, min(9.0, a.min)), True
+            res = {"goals": t.get("goals", ""), "review_min": t.get("review_min", 6)}
+        elif cmd == "style":
+            if a.set is not None:
+                inp["style"], changed = a.set.strip()[:1500], True
+            res = {"style": inp.get("style", "")}
+        elif cmd == "language":
+            if a.set in ("both", "en", "de"):
+                t["language"], changed = a.set, True
+            res = {"language": t.get("language") or "both"}
+        elif cmd == "feeds":
+            inp.setdefault("feeds", [])
+            if a.add:
+                if a.add not in [f["url"] for f in inp["feeds"]]:
+                    inp["feeds"].append({"url": a.add, "label": a.label or ""})
+                    changed = True
+            if a.remove:
+                n = len(inp["feeds"])
+                inp["feeds"] = [f for f in inp["feeds"] if f["url"] != a.remove]
+                changed = len(inp["feeds"]) != n
+            res = {"feeds": inp["feeds"]}
+        else:
+            q = inp.setdefault("search_queries", [])
+            if a.add and a.add not in q:
+                q.append(a.add)
+                changed = True
+            if a.remove and a.remove in q:
+                q.remove(a.remove)
+                changed = True
+            res = {"search_queries": q}
+        if changed:
+            C.save(cfg)
+        _out({"topic": t["name"], "saved": changed, **res})
+    elif cmd == "output":
+        o = C.output(cfg, args[0]) if args else None
+        if not o:
+            raise SystemExit(json.dumps({"error": "Kanal nicht gefunden", "outputs": [x["name"] for x in cfg["outputs"]]}))
+        if a.language in ("en", "de", "all"):
+            o["language"] = "" if a.language == "all" else a.language
+            C.save(cfg)
+        _out({"name": o["name"], "language": o.get("language") or "all"})
+    elif cmd == "run":
+        from . import pipeline
+        pipeline.run_inputs(cfg, db, a.topic)
+    elif cmd == "post":
+        from . import pipeline
+        if not args or not a.to:
+            raise SystemExit("post ID --to KANAL")
+        pipeline.upload(cfg, db, a.to, clip_ids=[int(args[0])])
+    else:
+        raise SystemExit(__doc__)
