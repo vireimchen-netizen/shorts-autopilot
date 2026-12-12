@@ -47,6 +47,9 @@ class DB:
         if "hook" not in cols:
             self.con.execute("ALTER TABLE clips ADD COLUMN hook TEXT")
             self.con.commit()
+        if "lang" not in cols:  # Sprache des Clips (en/de) – Kanäle können nur eine Sprache bekommen
+            self.con.execute("ALTER TABLE clips ADD COLUMN lang TEXT")
+            self.con.commit()
         scols = [r[1] for r in self.con.execute("PRAGMA table_info(sources)")]
         if "local_path" not in scols:  # Originalvideo (für Nachschneiden; wird später aufgeräumt)
             self.con.execute("ALTER TABLE sources ADD COLUMN local_path TEXT")
@@ -72,19 +75,24 @@ class DB:
             license_, info.get("webpage_url"), info.get("view_count"), time.time(),
             str(local_path) if local_path else None))
 
-    def add_clip(self, source_id, path, c, topic=None):
+    def add_clip(self, source_id, path, c, topic=None, lang=None):
         return self.exec(
-            "INSERT INTO clips (source_id,path,start,end,title,text,score,features,created_at,topic,hook)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO clips (source_id,path,start,end,title,text,score,features,created_at,topic,hook,lang)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             (source_id, str(path), c["start"], c["end"], c["title"], c["text"],
-             c["score"], json.dumps(c["features"]), time.time(), topic, c.get("hook")))
+             c["score"], json.dumps(c["features"]), time.time(), topic, c.get("hook"), lang))
 
-    def pending_clips(self, platform, require_approval=True, topic=None):
+    def pending_clips(self, platform, require_approval=True, topic=None, lang=None):
+        """lang: nur Clips dieser Sprache (Clips ohne Sprachangabe gelten als Englisch)."""
         cond = "c.status='approved'" if require_approval else "c.status!='rejected'"
-        args = (platform,)
+        args = ()
         if topic:
             cond += " AND c.topic=?"
-            args = (topic, platform)
+            args += (topic,)
+        if lang in ("en", "de"):
+            cond += " AND COALESCE(c.lang,'en')=?"
+            args += (lang,)
+        args += (platform,)
         return self.q(
             "SELECT c.*, s.title AS src_title, s.channel AS src_channel, s.url AS src_url,"
             " s.license AS src_license FROM clips c JOIN sources s ON s.video_id=c.source_id"

@@ -376,7 +376,8 @@ def upload(cfg, db, only=None, clip_ids=None, limit=None, quiet=False):
         key = f"{o['type']}:{o['name']}"
         tags = o.get("hashtags") or u["hashtags"]
         try:
-            pending = db.pending_clips(key, u.get("require_approval", True), o.get("topic"))
+            pending = db.pending_clips(key, u.get("require_approval", True), o.get("topic"),
+                                  o.get("language"))
             if clip_ids:
                 pending = [c for c in pending if c["id"] in clip_ids]
             pending = pending[: (limit or u["max_uploads_per_run"])]
@@ -428,7 +429,8 @@ def due_outputs(cfg, db):
         last = db.q("SELECT MAX(uploaded_at) t FROM uploads WHERE platform=?", (key,))[0]["t"] or 0
         if time.time() - last < gap:
             continue
-        if db.pending_clips(key, u.get("require_approval", True), o.get("topic")):
+        if db.pending_clips(key, u.get("require_approval", True), o.get("topic"),
+                                  o.get("language")):
             out.append(o["name"])
     return out
 

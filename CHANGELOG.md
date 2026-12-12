@@ -1,5 +1,16 @@
 # Neuerungen
 
+## 2.16.0
+- 🇬🇧+🇩🇪 Jede Story in beiden Sprachen: neue Standard-Einstellung „Englisch UND Deutsch“ (Eingänge → Sprache). Die Story
+  wird einmal recherchiert und geprüft, dann ins Deutsche übertragen und mit denselben KI-Bildern produziert.
+- Konten: pro Kanal „alle / nur Englisch / nur Deutsch“ – so bekommt der englische Kanal nur englische Shorts.
+- 🎯 Kanalziele & Prüfinstanz: eine zweite KI bewertet jedes Skript vor der Produktion (Hook, Viralität,
+  Sinnhaftigkeit, Ziele, je 1–10). Unter dem Mindestwert wird mit der Kritik neu geschrieben, sonst übersprungen.
+  Die Note steht bei jedem Clip (🧪) und fließt in die Upload-Reihenfolge ein.
+- Nur eine Top-Story pro Short: das Skript bleibt bei der einen Meldung (keine Nebenthemen, keine allgemeinen
+  Wikipedia-Artikel bei News), und dieselbe Story wird innerhalb von 3 Tagen nicht nochmal gemacht (auch nicht aus
+  einem anderssprachigen Feed).
+
 ## 2.15.0
 - 🏷 Logos als Eyecatcher: bei jeder Erwähnung einer Firma/eines Produkts (bis zu 7 pro Short, gleiche Firma max.
   alle 6 s), Karte mit Neon-Leuchtrand, fliegt von unten ein; schnelle Logo-Wechsel bei mehreren Firmen hintereinander.

@@ -9,6 +9,7 @@ Ablauf je Short:
   5. Bilder         – Stock-Videos von Pexels (kostenlos nutzbar) oder animierter Farbverlauf
   6. Schnitt        – 9:16, Wort-für-Wort-Untertitel, Hook-Text, Fortschrittsbalken
 """
+import hashlib
 import json
 import random
 import re
@@ -52,7 +53,13 @@ VOICES = {
     "de_DE-eva_k-x_low": "🇩🇪 Eva (weiblich, einfach) – Piper",
     "de_DE-karlsson-low": "🇩🇪 Karlsson (männlich) – Piper",
 }
-LANGS = {"en": "Englisch", "de": "Deutsch"}
+LANGS = {"both": "Englisch + Deutsch", "en": "Englisch", "de": "Deutsch"}
+
+
+def topic_langs(t):
+    """Sprachen, in denen ein Thema produziert wird (Standard: beide)."""
+    lg = t.get("language") or "both"
+    return ["en", "de"] if lg == "both" else [lg]
 
 
 def is_german(voice):
@@ -313,6 +320,8 @@ RULES FOR THE SCRIPT:
   ones, use rhetorical questions, contractions (it's, you'll, that's), "..." before a reveal, and "!" where something
   is genuinely surprising; react to the facts ("Wait, it gets better.", "Here's the crazy part.")
 - first sentence is the hook: max 12 words, a question or surprising statement
+- ONE story only: the whole Short is about this single subject. Do not mention other news, other products or
+  unrelated background; use a fact from FACTS only if it is directly about this subject
 - only facts from the FACTS section or common knowledge; never invent numbers, dates, quotes or names
 - end with a punchline or a question to the viewer
 - name the companies and products involved explicitly (e.g. "Anthropic's Claude", "OpenAI", "Nvidia", "Tesla") -
@@ -402,7 +411,7 @@ LANGUAGE OVERRIDE (most important rule, replaces the English-only rule above):
 - write numbers as words where they are spoken naturally, English product names stay as they are"""
 
 
-def write_script(cfg, idea, facts, topic_name, examples=(), style="", duo=None, lang="en"):
+def write_script(cfg, idea, facts, topic_name, examples=(), style="", duo=None, lang="en", feedback="", goals=""):
     s = dict(settings(cfg))
     s["words"] = target_words(cfg, examples)
     fact_txt = "\n\n".join(f"[{f['title']}] {f['text']}" for f in facts) or "(no extra facts - stay general)"
@@ -416,6 +425,11 @@ def write_script(cfg, idea, facts, topic_name, examples=(), style="", duo=None, 
                            source_label=label)
     if duo:
         prompt += DUO.format(n1=duo[0], n2=duo[1])
+    if goals:
+        prompt += f"\n\nCHANNEL GOALS (the script must serve them):\n{goals[:800]}"
+    if feedback:
+        prompt += ("\n\nAN EDITOR REJECTED THE PREVIOUS DRAFT. Write a clearly better new version and fix exactly these "
+                   f"points:\n{feedback}")
     if lang == "de":
         prompt += LANG_DE
     raw, j = "", {}
@@ -870,7 +884,7 @@ def render(cfg, script, words, audio: Path, broll, out: Path, hook=None, music=N
 
 
 # ---------------------------------------------------------------- Gesamtablauf
-def ai_scenes(cfg, sc, words, dur, work, credits):
+def ai_scenes(cfg, sc, words, dur, work, credits, seed0=None):
     """Pro Szene ein passendes KI-Bild erzeugen. Fallen zu viele aus, wird auf Stock-Videos umgeschaltet."""
     from . import imagegen
     scenes = scene_times(sc["scenes"], words, dur)
@@ -898,11 +912,12 @@ def ai_scenes(cfg, sc, words, dur, work, credits):
             prompt = s["image"] if p == 0 else f"{s['image']}, {SHOT_VARIANTS[(k + p) % len(SHOT_VARIANTS)]}"
             shots_plan.append({"prompt": prompt, "dur": s["dur"] / parts})
     print(f"  🖼 Erzeuge {len(shots_plan)} KI-Bilder …")
-    shots, fails, seed0, seen = [], 0, random.randint(1, 10 ** 6), set()
+    shots, fails, seen = [], 0, set()
+    seed0 = seed0 if seed0 is not None else random.randint(1, 10 ** 6)
     imagegen.BLOCKED["pollinations"] = False
     for k, sp in enumerate(shots_plan):
         try:
-            img = unique_image(cfg, sp["prompt"], seed0 + k, seen)
+            img = unique_image(cfg, sp["prompt"], _pseed(seed0, sp["prompt"]), seen)
         except RuntimeError as ex:
             if "ungültig" in str(ex):
                 raise
@@ -928,6 +943,11 @@ SHOT_VARIANTS = ["wide establishing shot", "dramatic close-up detail", "low angl
                  "top-down view", "over-the-shoulder perspective", "side view, cinematic depth"]
 
 
+def _pseed(seed0, prompt):
+    """Startwert aus Short-Startwert + Bild-Beschreibung: gleiche Beschreibung → gleiches Bild (auch in der 2. Sprache)."""
+    return (seed0 + int(hashlib.md5(prompt.encode()).hexdigest()[:6], 16)) % 10 ** 7
+
+
 def unique_image(cfg, prompt, seed, seen):
     """KI-Bild erzeugen und sicherstellen, dass es im selben Short nicht doppelt vorkommt."""
     import hashlib
@@ -942,7 +962,7 @@ def unique_image(cfg, prompt, seed, seen):
     raise RuntimeError("nur doppelte Bilder erhalten")
 
 
-def presenter_segments(cfg, sc, words, dur, credits, used, scenes=None, speaker=1, duo=False):
+def presenter_segments(cfg, sc, words, dur, credits, used, scenes=None, speaker=1, duo=False, seed0=None):
     """YouTuber-Layout: Abschnitte festlegen (A = Moderator spricht, B = Zwischenbild/-video, T = Duo-Bild) und
     B-Bilder erzeugen. Duo: Einstieg mit beiden, danach wechseln Sprecher-Bild und Zwischenbilder."""
     from . import imagegen, studio
@@ -969,7 +989,8 @@ def presenter_segments(cfg, sc, words, dur, credits, used, scenes=None, speaker=
           f"{len(segs) - n_b} Moderator-Abschnitte, {n_b} Zwischenbilder")
     mix = settings(cfg)["mix_video"]
     imagegen.BLOCKED["pollinations"] = False
-    seed0, ok_img, seen = random.randint(1, 10 ** 6), 0, set()
+    ok_img, seen = 0, set()
+    seed0 = seed0 if seed0 is not None else random.randint(1, 10 ** 6)
     for k, sg in enumerate(segs):
         if sg["role"] != "B":
             continue
@@ -982,7 +1003,7 @@ def presenter_segments(cfg, sc, words, dur, credits, used, scenes=None, speaker=
                 path = None
         if not path:
             try:
-                path = unique_image(cfg, sg["image"], seed0 + k, seen)
+                path = unique_image(cfg, sg["image"], _pseed(seed0, sg["image"]), seen)
                 kind, ok_img = "image", ok_img + 1
                 credits.add("KI")
             except RuntimeError as ex:
@@ -1001,16 +1022,152 @@ def presenter_segments(cfg, sc, words, dur, credits, used, scenes=None, speaker=
     return segs
 
 
+class ScriptRejected(RuntimeError):
+    """Die Prüfinstanz hat das Skript (auch nach Überarbeitung) abgelehnt – nächste Idee nehmen."""
+
+
+REVIEW = """You are a strict, experienced YouTube Shorts editor. Judge this finished voice-over script BEFORE it is
+produced. Be honest and critical - most drafts deserve 5-7, only truly scroll-stopping scripts get 9-10.
+
+CHANNEL: {topic}
+CHANNEL GOALS:
+{goals}
+
+SOURCE / SUBJECT: {title}
+SOURCE FACTS (for checking): {facts}
+
+SCRIPT:
+Title: {s_title}
+On-screen hook: {s_hook}
+Voice-over: {script}
+
+Score each from 1 to 10:
+- hook: does the first sentence stop the scroll within 2 seconds?
+- virality: curiosity gap, emotion or surprise, pacing, a payoff, would people comment or share it?
+- sense: is it logical and coherent, ONE clear story, understandable for a layperson, no contradictions,
+  no claims that are not backed by the source facts or common knowledge, no filler or nonsense sentences?
+- goal_fit: does it serve the channel goals?
+
+Answer only with JSON: {{"hook": n, "virality": n, "sense": n, "goal_fit": n, "verdict": "one short sentence",
+"problems": ["concrete problem", ...], "improvements": ["concrete instruction for the rewrite", ...]}}"""
+
+DEFAULT_GOALS = ("Viewers should understand the latest AI and robotics news in under a minute, be surprised by "
+                 "something new and want to follow the channel. Accurate, no clickbait lies, no hype without facts.")
+
+
+def review_script(cfg, sc, idea, facts, topic_name, goals):
+    """Prüfinstanz: bewertet Hook, Viralität, Sinnhaftigkeit und Passung zu den Kanalzielen (je 1-10)."""
+    s = settings(cfg)
+    fact_txt = " | ".join(f"{f['title']}: {f['text'][:600]}" for f in facts)[:2000] or "(none)"
+    prompt = REVIEW.format(topic=topic_name, goals=(goals or DEFAULT_GOALS)[:800], title=idea["title"],
+                           facts=fact_txt, s_title=sc["title"], s_hook=sc["hook"], script=sc["script"])
+    j = {}
+    for _ in range(2):
+        try:
+            raw = _ask(s, prompt, schema=False)
+            m = re.search(r"\{.*\}", raw, re.S)
+            j = json.loads(m.group(0) if m else raw)
+            if isinstance(j, dict) and "sense" in j:
+                break
+        except (ValueError, AttributeError, TypeError):
+            j = {}
+    def num(k):
+        try:
+            return max(1.0, min(10.0, float(j.get(k))))
+        except (TypeError, ValueError):
+            return None
+    sc_ = {k: num(k) for k in ("hook", "virality", "sense", "goal_fit")}
+    if any(v is None for v in sc_.values()):
+        return None  # Prüfer hat nicht sauber geantwortet → nicht blockieren
+    total = round(0.25 * sc_["hook"] + 0.30 * sc_["virality"] + 0.30 * sc_["sense"] + 0.15 * sc_["goal_fit"], 1)
+    lst = lambda k: [str(x)[:200] for x in (j.get(k) or []) if str(x).strip()][:5] if isinstance(j.get(k), list) else []
+    return {**sc_, "total": total, "verdict": str(j.get("verdict", ""))[:200],
+            "problems": lst("problems"), "improvements": lst("improvements")}
+
+
+def _print_review(r, n):
+    print(f"  🧪 Prüfung {n}: {r['total']}/10  (Hook {r['hook']:.0f} · Viral {r['virality']:.0f} · "
+          f"Sinn {r['sense']:.0f} · Ziele {r['goal_fit']:.0f})  {r['verdict'][:110]}")
+    for p_ in r["problems"][:3]:
+        print(f"     – {p_[:140]}")
+
+
+def checked_script(cfg, t, idea, facts, examples, duo, lang):
+    """Skript schreiben und von der Prüfinstanz bewerten lassen; zu schwach → einmal mit Kritik neu schreiben."""
+    name, goals = t["name"], (t.get("goals") or "").strip()
+    min_score = float(t.get("review_min", 6))
+    style = t["inputs"].get("style", "")
+    sc = write_script(cfg, idea, facts, name, examples, style, duo=duo, lang=lang, goals=goals)
+    print(f"  „{sc['title']}“ – {len(sc['script'].split())} Wörter")
+    if min_score <= 0:
+        return sc, None
+    r = review_script(cfg, sc, idea, facts, name, goals)
+    if not r:
+        print("  🧪 Prüfung: keine verwertbare Bewertung – Skript wird trotzdem verwendet")
+        return sc, None
+    _print_review(r, 1)
+    if r["total"] >= min_score and r["sense"] >= 5:
+        return sc, r
+    print(f"  ✍ Unter Mindestwert {min_score:g} – KI überarbeitet das Skript mit der Kritik …")
+    fb = "\n".join(f"- {x}" for x in r["problems"] + r["improvements"]) or f"- {r['verdict']}"
+    sc2 = write_script(cfg, idea, facts, name, examples, style, duo=duo, lang=lang, feedback=fb, goals=goals)
+    print(f"  „{sc2['title']}“ – {len(sc2['script'].split())} Wörter")
+    r2 = review_script(cfg, sc2, idea, facts, name, goals)
+    if r2:
+        _print_review(r2, 2)
+    if r2 and r2["total"] >= r["total"]:
+        sc, r = sc2, r2
+    if r["total"] < min_score or r["sense"] < 5:
+        raise ScriptRejected(f"Prüfinstanz: Skript abgelehnt ({r['total']}/10, Mindestwert {min_score:g}) – "
+                             f"{r['verdict'][:120]}")
+    return sc, r
+
+
+TRANSLATE = """Translate this YouTube Shorts script into natural, casual GERMAN as spoken by a German tech YouTuber
+("du"-Form, short punchy sentences, keep "..." and "!" for the energy). Translate the meaning, not word by word.
+English product and company names stay as they are. Write numbers as words where they are spoken naturally.
+Keep EXACTLY the same number of lines in the same order.
+
+INPUT JSON:
+{data}
+
+Answer only with JSON: {{"title": "German title, max 70 characters", "hook": "German on-screen hook, max 6 words",
+"lines": ["German line 1", "German line 2", ...], "hashtags": ["#...", ...]}}"""
+
+
+def translate_script(cfg, sc):
+    """Deutsche Fassung desselben Skripts: gleiche Szenen und Bild-Beschreibungen (→ dieselben KI-Bilder)."""
+    s = settings(cfg)
+    data = json.dumps({"title": sc["title"], "hook": sc["hook"], "lines": [x["line"] for x in sc["scenes"]],
+                       "hashtags": sc["hashtags"]}, ensure_ascii=False)
+    for _ in range(2):
+        try:
+            raw = _ask(s, TRANSLATE.format(data=data), schema=False)
+            m = re.search(r"\{.*\}", raw, re.S)
+            j = json.loads(m.group(0) if m else raw)
+        except (ValueError, AttributeError, TypeError):
+            continue
+        lines = [re.sub(r"\s+", " ", str(x)).strip() for x in (j.get("lines") or []) if str(x).strip()]
+        if len(lines) != len(sc["scenes"]):
+            continue
+        tags = [re.sub(r"\s+", "", h if str(h).startswith("#") else "#" + str(h)) for h in (j.get("hashtags") or [])][:6]
+        return {**sc, "title": str(j.get("title") or sc["title"])[:95], "hook": str(j.get("hook") or sc["hook"])[:60],
+                "script": re.sub(r"[#*_]+", "", " ".join(lines)),
+                "scenes": [{**x, "line": ln} for x, ln in zip(sc["scenes"], lines)],
+                "hashtags": tags or sc["hashtags"]}
+    return None
+
+
 def make_short(cfg, db, t, idea, examples=()):
-    from . import highlights
-    name, wd = t["name"], C.work_dir(cfg)
+    """Ein Top-Thema → je ein Short pro Sprache (Standard: Englisch + Deutsch). Gibt die Zahl der Shorts zurück."""
     if idea.get("kind") == "news":
         print(f"📰 News: „{idea['title'][:80]}“ ({idea['channel']})")
     else:
         print(f"💡 Idee: „{idea['title'][:80]}“ ({idea['views']:,} Aufrufe, {idea['channel']})")
     facts = []
     try:
-        facts = research(idea, topic_words=_keywords(t))
+        # News: keine allgemeinen Themen-Artikel als Fallback – sonst schweift das Skript auf andere Themen ab
+        facts = research(idea, topic_words=() if idea.get("kind") == "news" else _keywords(t))
         print("  📚 Fakten: " + (", ".join(f"{f['title']} ({f['lang']})" for f in facts) or "– keine passenden Artikel"))
     except Exception as ex:  # noqa: BLE001
         print(f"  (Wikipedia nicht erreichbar: {str(ex)[:80]})")
@@ -1023,15 +1180,40 @@ def make_short(cfg, db, t, idea, examples=()):
     duo = youtuber and st_["host_mode"] == "duo" and has2 and _st.source_path(cfg, 1).exists()
     host = 1
     if st_["host_mode"] == "alternate" and has2:  # abwechselnd pro Short
-        host = 1 + db.q("SELECT COUNT(*) n FROM clips WHERE topic=?", (name,))[0]["n"] % 2
-    lang = t.get("language", "en")
+        host = 1 + db.q("SELECT COUNT(DISTINCT source_id) n FROM clips WHERE topic=?", (t["name"],))[0]["n"] % 2
+    duo_names = (st_["host1_name"], st_["host2_name"]) if duo else None
+    langs = topic_langs(t)
+    # gleicher Startwert für beide Sprachen → identische Bild-Beschreibungen treffen den Bild-Zwischenspeicher
+    seed0 = int(hashlib.sha1(idea["id"].encode()).hexdigest()[:8], 16) % 10 ** 6
+    master = langs[0]
+    print(f"  ✍ KI schreibt eigenes Skript" + (" auf Deutsch" if master == "de" else "")
+          + (f" (Duo: {duo_names[0]} & {duo_names[1]})" if duo else "") + " …")
+    sc, review = checked_script(cfg, t, idea, facts, examples, duo_names, master)
+    made = 0
+    for lang in langs:
+        if lang != master:
+            print("  🇩🇪 Deutsche Fassung (gleiche Story, gleiche Bilder) …")
+            sc_l = translate_script(cfg, sc)
+            if not sc_l:
+                print("  (Übersetzung uneinheitlich – KI schreibt die deutsche Fassung direkt)")
+                sc_l = write_script(cfg, idea, facts, t["name"], examples, t["inputs"].get("style", ""),
+                                    duo=duo_names, lang=lang, goals=(t.get("goals") or "").strip())
+            print(f"  „{sc_l['title']}“ – {len(sc_l['script'].split())} Wörter")
+        else:
+            sc_l = sc
+        made += _produce(cfg, db, t, idea, facts, sc_l, lang, host, duo, seed0, review,
+                         suffix=f"_{lang}" if len(langs) > 1 else "")
+    return made
+
+
+def _produce(cfg, db, t, idea, facts, sc, lang, host, duo, seed0, review=None, suffix=""):
+    from . import highlights
+    from . import studio as _st
+    name, wd = t["name"], C.work_dir(cfg)
+    st_ = settings(cfg)
+    youtuber = st_["visual_mode"] == "studio" and st_["layout"] in ("youtuber", "pip")
     voices = {1: st_["voice_de"], 2: st_["voice2_de"]} if lang == "de" else {1: st_["voice"], 2: st_["voice2"]}
-    print("  ✍ KI schreibt eigenes Skript" + (" auf Deutsch" if lang == "de" else "")
-          + (f" (Duo: {st_['host1_name']} & {st_['host2_name']})" if duo else "") + " …")
-    sc = write_script(cfg, idea, facts, name, examples, t["inputs"].get("style", ""),
-                      duo=(st_["host1_name"], st_["host2_name"]) if duo else None, lang=lang)
-    print(f"  „{sc['title']}“ – {len(sc['script'].split())} Wörter")
-    work = wd / "animated" / idea["id"]
+    work = wd / "animated" / (idea["id"] + suffix)
     timed = None
     if duo:
         audio, timed = tts_dialog(cfg, sc["scenes"], voices, work / "voice.wav")
@@ -1039,16 +1221,16 @@ def make_short(cfg, db, t, idea, examples=()):
         audio = tts(cfg, sc["script"], work / "voice.wav", voices[host])
     words, _ = highlights.transcribe(audio, "base")  # Wort-Zeitstempel für die Untertitel
     dur = audio_seconds(audio)
-    print(f"  🎙 Sprachaufnahme: {dur:.0f} s")
+    print(f"  🎙 Sprachaufnahme ({lang.upper()}): {dur:.0f} s")
     broll, used, credits = [], set(), set()
-    mode = settings(cfg)["visual_mode"]
+    mode = st_["visual_mode"]
     segs = None
     if youtuber and _st.presenter_assets(cfg, host):
-        segs = presenter_segments(cfg, sc, words, dur, credits, used, scenes=timed, speaker=host, duo=duo)
+        segs = presenter_segments(cfg, sc, words, dur, credits, used, scenes=timed, speaker=host, duo=duo, seed0=seed0)
     if segs is not None:
         pass
     elif mode in ("ai", "studio"):
-        broll = ai_scenes(cfg, sc, words, dur, work, credits)
+        broll = ai_scenes(cfg, sc, words, dur, work, credits, seed0=seed0)
     n_clips = 0 if (broll or segs is not None) else max(3, min(10, round(dur / 4)))
     for q in (sc["visuals"] * 3)[:n_clips * 2]:
         if len(broll) >= n_clips:
@@ -1065,7 +1247,7 @@ def make_short(cfg, db, t, idea, examples=()):
         print(f"  🎞 Bilder: {len(broll)} Stock-Clips ({', '.join(sorted(credits))})")
     elif not broll and segs is None:
         print("  🎞 Bilder: animierter Farbverlauf (keine KI-Bilder/Stock-Videos verfügbar)")
-    out = wd / "clips" / re.sub(r"[^\w-]+", "_", name) / f"anim_{idea['id']}.mp4"
+    out = wd / "clips" / re.sub(r"[^\w-]+", "_", name) / f"anim_{idea['id']}{suffix}.mp4"
     music = pick_music(cfg)
     if music:
         print(f"  🎵 Musik: {music.name}")
@@ -1086,16 +1268,18 @@ def make_short(cfg, db, t, idea, examples=()):
         studio.render(cfg, words, audio, shots, out, sc["hook"], music, logos, studio.tag_text(cfg, name))
     else:
         render(cfg, sc["script"], words, audio, broll, out, sc["hook"], music)
-    feats = highlights._features(sc["script"], dur, np.ones(4), np.ones(4), "en")
+    feats = highlights._features(sc["script"], dur, np.ones(4), np.ones(4), lang)
     if "heat" in idea:
         feats["heat"], feats["heat_why"] = idea["heat"], idea.get("heat_why", "")
+    if review:
+        feats["review"] = review
     lic = "Eigener Inhalt (KI-Skript)"
     wiki = [f["title"] for f in facts if f.get("lang") != "news"]
     if idea.get("kind") == "news":
         lic += f" | Quelle: {idea['channel']} – {idea['url']}"
     if wiki:
         lic += " | Fakten: Wikipedia (CC BY-SA): " + ", ".join(wiki)
-    if broll:
+    if broll or segs:
         stock = sorted(c for c in credits if c in ("Pexels", "Pixabay"))
         if stock:
             lic += " | Stock-Videos: " + ", ".join(stock)
@@ -1103,14 +1287,33 @@ def make_short(cfg, db, t, idea, examples=()):
             lic += " | Bilder: KI-generiert"
     db.add_source({"id": idea["id"], "title": idea["title"], "channel": idea["channel"],
                    "webpage_url": idea["url"], "view_count": idea["views"]}, lic, None)
+    score = 5 + min(idea["views"], 5_000_000) / 1_000_000 + (review["total"] - 6 if review else 0)
     db.add_clip(idea["id"], out, {"start": 0, "end": dur, "title": sc["title"], "text": sc["script"],
-                                   "score": 5 + min(idea["views"], 5_000_000) / 1_000_000, "features": feats,
-                                   "hook": sc["hook"]}, name)
+                                   "score": score, "features": feats, "hook": sc["hook"]}, name, lang)
     db.exec("UPDATE clips SET hashtags=? WHERE path=?", (" ".join(sc["hashtags"]), str(out)))
     for f in work.glob("*"):
         f.unlink(missing_ok=True)
-    print(f"  ✅ Short fertig ({dur:.0f} s)")
+    print(f"  ✅ Short fertig ({lang.upper()}, {dur:.0f} s)")
     return 1
+
+
+_STOP = {"the", "and", "for", "with", "that", "this", "from", "new", "how", "why", "what", "der", "die", "das",
+         "und", "mit", "für", "von", "ein", "eine", "neue", "neuer", "neues", "wie", "was", "ist", "sind", "jetzt"}
+
+
+def _story_tokens(title):
+    return {w.lower() for w in re.findall(r"[A-Za-zÄÖÜäöüß0-9][\w.\-]{2,}", title) if w.lower() not in _STOP}
+
+
+def same_story(a, b):
+    """Grob: Zwei Schlagzeilen meinen dieselbe Story (auch Englisch vs. Deutsch – Namen/Zahlen bleiben gleich)."""
+    ta, tb = _story_tokens(a), _story_tokens(b)
+    if not ta or not tb:
+        return False
+    common = ta & tb
+    # gleiche Produktnummer/Version (GPT-6, Gemini 3) + noch ein gemeinsamer Name → dieselbe Story
+    return (len(common) / min(len(ta), len(tb)) >= 0.6 or len(common) >= 3
+            or (len(common) >= 2 and any(re.search(r"\d", w) for w in common)))
 
 
 def run_topic(cfg, db, t, push_err=None):
@@ -1165,14 +1368,28 @@ def run_topic(cfg, db, t, push_err=None):
         if not ideas:
             print("  Gerade kein Thema heiß genug – nächster Versuch beim nächsten Lauf.")
             return 0
-    made = 0
+    made, stories = 0, 0
     last_err, same = None, 0
+    recent = [r["title"] for r in db.q(
+        "SELECT DISTINCT s.title FROM clips c JOIN sources s ON s.video_id=c.source_id WHERE c.topic=? AND c.created_at>?",
+        (t["name"], time.time() - 3 * 86400)) if r["title"]]
     for idea in ideas:
-        if made >= s["per_run"]:
+        if stories >= s["per_run"]:  # per_run = Anzahl Top-Themen; jedes Thema ergibt einen Short pro Sprache
             break
+        dup = next((r for r in recent if same_story(idea["title"], r)), None)
+        if dup:
+            print(f"  ⏭ „{idea['title'][:60]}“ – dieselbe Story wurde schon gemacht („{dup[:50]}“)")
+            continue
         try:
-            made += make_short(cfg, db, t, idea, examples)
+            n = make_short(cfg, db, t, idea, examples)
+            made += n
+            stories += 1 if n else 0
+            recent.append(idea["title"])
             last_err, same = None, 0
+        except ScriptRejected as ex:
+            db.add_failed(idea["id"], ex)
+            print(f"  ⏭ {str(ex)[:200]} – nächstes Thema")
+            continue
         except Exception as ex:  # noqa: BLE001
             db.add_failed(idea["id"], ex)
             print(f"  ✗ {str(ex)[:200]}")

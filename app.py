@@ -351,6 +351,20 @@ def inputs_language():
     return go("inputs", tn, msg="Sprache gespeichert.")
 
 
+@app.post("/inputs/goals")
+def inputs_goals():
+    c = cfg()
+    tn = cur_topic(c)
+    t = C.topic(c, tn) or abort(404)
+    t["goals"] = request.form.get("goals", "").strip()[:1500]
+    try:
+        t["review_min"] = max(0.0, min(9.0, float(request.form.get("review_min", 6))))
+    except ValueError:
+        pass
+    C.save(c)
+    return go("inputs", tn, msg="Kanalziele gespeichert.")
+
+
 @app.post("/inputs/style")
 def inputs_style():
     c = cfg()
@@ -442,6 +456,7 @@ def outputs_add():
     while C.output(c, name):
         name += "-2"
     o = {"type": f["type"], "name": name, "enabled": True, "topic": f.get("topic") or cur_topic(c),
+         "language": f.get("language") if f.get("language") in ("en", "de") else "",
          "hashtags": [h if h.startswith("#") else "#" + h for h in f.get("hashtags", "").split()]}
     if f["type"] == "youtube":
         o["privacy"] = f.get("privacy", "public")
@@ -469,6 +484,8 @@ def outputs_action(name, action):
         if f.get("topic"):
             o["topic"] = f["topic"]
             o["enabled"] = True if C.topic(c, f["topic"]) else o.get("enabled")
+        if f.get("language") is not None:
+            o["language"] = f["language"] if f["language"] in ("en", "de") else ""
         if o["type"] == "youtube":
             o["privacy"] = f.get("privacy", o.get("privacy", "public"))
         else:
@@ -1481,7 +1498,7 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 <h2 style="margin:0 0 12px">Eingänge für „{{topic.name}}“</h2>
 {% if topic.mode=='animated' %}<div class="msg">🎨 <b>Animierte Shorts:</b> Suchbegriffe und Kanäle dienen nur als <b>Ideengeber</b>. Die App findet darüber
 erfolgreiche YouTube-Videos (offizielle Schnittstelle, kein Download), recherchiert die Fakten in Wikipedia und lässt die KI ein
-<b>eigenes {{ "deutsches" if topic.language == "de" else "englisches" }} Skript</b> schreiben. Jeder YouTube-Kanal ist hier erlaubt.</div>{% endif %}
+<b>eigenes {{ "deutsches" if topic.language == "de" else "englisches" if topic.language == "en" else "englisches und deutsches" }} Skript</b> schreiben. Jeder YouTube-Kanal ist hier erlaubt.</div>{% endif %}
 <div class="card"><h2>🔎 Suchbegriffe</h2><p class="mut">Sucht passende Videos in Quellen, die Herunterladen und Bearbeiten erlauben – nur mit freier Lizenz
 (CC BY, CC BY-SA, Public Domain). Englische Begriffe finden deutlich mehr.</p>
 {% if topic.mode!='animated' %}<form method="post" action="/inputs/providers" class="provs"><span class="mut">Suchen in:</span>
@@ -1502,10 +1519,26 @@ neu, die Quelle steht in der Beschreibung. Ideal für „AI &amp; Robot News in 
 <input type="text" name="url" placeholder="Eigener Feed: https://…/feed" required><input type="text" name="label" placeholder="Name (optional)"><button>Feed hinzufügen</button></form></div>
 <div class="card"><h2>🌍 Sprache der Videos</h2>
 <form method="post" action="/inputs/language" class="row"><select name="language" onchange="this.form.submit()">
-<option value="en" {{'selected' if (topic.language or 'en')=='en'}}>🇬🇧 Englisch (Kokoro-Stimmen)</option>
-<option value="de" {{'selected' if topic.language=='de'}}>🇩🇪 Deutsch (Piper-Stimmen, Auswahl im Reiter „Avatar“)</option></select></form>
-<p class="mut">Gilt für dieses Thema: Skript, Titel, Untertitel und Stimme. Tipp: Für Deutsch ein eigenes Thema mit eigenem YouTube-Kanal
-(Ausgang) anlegen und deutsche Feeds (🇩🇪 heise, t3n, golem) sowie deutsche Suchbegriffe hinzufügen.</p></div>
+<option value="both" {{'selected' if (topic.language or 'both')=='both'}}>🇬🇧+🇩🇪 Englisch UND Deutsch (jede Story zweimal)</option>
+<option value="en" {{'selected' if topic.language=='en'}}>🇬🇧 nur Englisch (Kokoro-Stimmen)</option>
+<option value="de" {{'selected' if topic.language=='de'}}>🇩🇪 nur Deutsch (Piper-Stimmen, Auswahl im Reiter „Avatar“)</option></select></form>
+<p class="mut">Bei „Englisch UND Deutsch“ wird jede Story einmal recherchiert und geprüft und dann in beiden Sprachen
+produziert, mit denselben Bildern. Im Reiter „Konten“ stellst du bei jedem Kanal ein, welche Sprache er bekommt
+(z. B. englischer Kanal → „nur Englisch“, deutscher Kanal → „nur Deutsch“).</p></div>
+<div class="card"><h2>🎯 Kanalziele & Prüfinstanz</h2>
+<p class="mut">Bevor Bilder und Video entstehen, bewertet eine zweite KI jedes fertige Skript mit 1–10 Punkten:
+<b>Hook</b> (stoppt es das Scrollen?), <b>Viralität</b> (Neugier, Überraschung, Tempo, Pointe),
+<b>Sinnhaftigkeit</b> (eine klare Story, logisch, durch Fakten gedeckt) und <b>Passung zu deinen Zielen</b>.
+Liegt es unter dem Mindestwert, schreibt die KI es einmal mit der Kritik neu. Ist es dann immer noch schwach, wird
+die Story übersprungen.</p>
+<form method="post" action="/inputs/goals">
+<label class="mut">Ziele dieses Kanals (Deutsch ist ok): Zielgruppe, was Zuschauer mitnehmen sollen, Ton, No-Gos</label>
+<textarea name="goals" rows="5" style="width:100%;margin:6px 0;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit"
+placeholder="z. B. Zielgruppe: Tech-Interessierte 18–35 ohne Fachwissen. Ziel: in unter 60 Sekunden die wichtigste KI-/Roboter-News des Tages verstehen und staunen. Jeder Short endet mit einer Frage, die zum Kommentieren anregt. Ziel: Abonnenten gewinnen. No-Gos: Panikmache, unbelegte Behauptungen, Clickbait, der nicht eingelöst wird.">{{topic.goals or ''}}</textarea>
+<div class="row"><label class="mut">Mindestwert <select name="review_min">
+{% for v in [0,5,5.5,6,6.5,7,7.5,8] %}<option value="{{v}}" {{'selected' if (topic.review_min if topic.review_min is defined else 6)|float==v}}>{{'aus (keine Prüfung)' if v==0 else v}}</option>{% endfor %}</select></label>
+<button class="sec">Ziele speichern</button></div></form>
+<p class="mut" style="margin-top:8px">Empfehlung: 6 zum Start. Höher = weniger, aber bessere Shorts. Die Noten siehst du später bei jedem Clip (🧪).</p></div>
 <div class="card"><h2>⭐ Vorbilder & Stil</h2>
 <p class="mut">Verlinke Shorts, die dir gefallen, und schreib dazu, <b>was</b> dir daran gefällt. Die App liest Titel, Länge und Hashtags
 (das Video selbst kann sie nicht ansehen) – deine Beschreibung ist deshalb das Wichtigste. Die Länge deiner Shorts richtet sich nach den Vorbildern.</p>
@@ -1556,7 +1589,7 @@ oder ein direkter Datei-Link (nur „eigen/lizenziert“). Wird beim nächsten L
 {% elif tab=='outputs' %}
 <div class="card"><h2>{{'Alle Konten' if tn=='*' else 'Konten für „'~tn~'“'}}</h2><p class="mut">Jedes Konto bekommt die freigegebenen Clips seines Themas (beste zuerst).</p>
 <table>{% for o in c.outputs if tn=='*' or o.topic==tn or not o.topic %}<tr>
-<td>{{'▶️' if o.type=='youtube' else '📸'}} <b>{{o.name}}</b><br><span class="mut">{% if o.topic %}<span class="pill">{{o.topic}}</span>{% else %}<span class="pill warn">kein Thema</span>{% endif %} {{o.type|capitalize}}{% if o.channel_title %} · {{o.channel_title}}{% endif %} · {{(o.hashtags or c.upload.hashtags)|join(' ')}}{% if o.privacy %} · {{o.privacy}}{% endif %}</span></td>
+<td>{{'▶️' if o.type=='youtube' else '📸'}} <b>{{o.name}}</b><br><span class="mut">{% if o.topic %}<span class="pill">{{o.topic}}</span>{% else %}<span class="pill warn">kein Thema</span>{% endif %} {{o.type|capitalize}}{% if o.channel_title %} · {{o.channel_title}}{% endif %} · {{(o.hashtags or c.upload.hashtags)|join(' ')}}{% if o.privacy %} · {{o.privacy}}{% endif %}{% if o.language=='en' %} · 🇬🇧 nur Englisch{% elif o.language=='de' %} · 🇩🇪 nur Deutsch{% endif %}</span></td>
 <td>{% if o.connected %}<span class="pill ok">verbunden</span>{% else %}<span class="pill warn">nicht verbunden</span>{% endif %}
 {% if not o.enabled %}<span class="pill">pausiert</span>{% endif %}</td>
 <td align=right style="white-space:nowrap">
@@ -1566,6 +1599,7 @@ oder ein direkter Datei-Link (nur „eigen/lizenziert“). Wird beim nächsten L
 <form class="inline" method="post" action="/outputs/{{o.name}}/delete" onsubmit="return confirm('Ausgang {{o.name}} löschen?')"><button class="mini sec">Löschen</button></form></td></tr>
 <tr><td colspan=3 style="border:0;padding-top:0"><details><summary>Bearbeiten</summary><form class="row" method="post" action="/outputs/{{o.name}}/edit" style="margin-top:8px">
 <select name="topic" title="Thema">{% for t in c.topics %}<option value="{{t.name}}" {{'selected' if o.topic==t.name}}>{{t.name}}</option>{% endfor %}</select>
+<select name="language" title="Sprache der Videos für dieses Konto"><option value="">🌍 alle Sprachen</option><option value="en" {{'selected' if o.language=='en'}}>🇬🇧 nur Englisch</option><option value="de" {{'selected' if o.language=='de'}}>🇩🇪 nur Deutsch</option></select>
 <input type="text" name="hashtags" value="{{(o.hashtags or [])|join(' ')}}" placeholder="eigene Hashtags (leer = Standard)">
 {% if o.type=='youtube' %}<select name="privacy">{% for p in ['public','unlisted','private'] %}<option {{'selected' if o.privacy==p}}>{{p}}</option>{% endfor %}</select>
 {% else %}<input type="text" name="user_id" value="{{o.user_id}}" placeholder="IG User-ID"><input type="password" name="access_token" placeholder="neuer Token (leer = behalten)">{% endif %}
@@ -1578,13 +1612,13 @@ oder ein direkter Datei-Link (nur „eigen/lizenziert“). Wird beim nächsten L
 {% else %}<p class="mut">Nach „Hinzufügen“ öffnet sich der Google-Login – dort den gewünschten Kanal wählen. <a href="#" onclick="document.getElementById('cs').style.display='flex';return false">client_secret.json ersetzen</a></p>
 <form id="cs" style="display:none" class="row" method="post" action="/client_secret" enctype="multipart/form-data"><input type="file" name="file" accept=".json"><button class="sec">Ersetzen</button></form><br>{% endif %}
 <form class="row" method="post" action="/outputs/add"><input type="hidden" name="type" value="youtube"><select name="topic" title="Thema" required>{% for t in c.topics %}<option value="{{t.name}}" {{'selected' if tn==t.name}}>{{t.name}}</option>{% endfor %}</select>
-<input type="text" name="name" placeholder="Name, z. B. hauptkanal" required><input type="text" name="hashtags" placeholder="#shorts #motivation">
+<select name="language" title="Sprache der Videos für dieses Konto"><option value="">🌍 alle Sprachen</option><option value="en" {{'selected' if ''=='en'}}>🇬🇧 nur Englisch</option><option value="de" {{'selected' if ''=='de'}}>🇩🇪 nur Deutsch</option></select><input type="text" name="name" placeholder="Name, z. B. hauptkanal" required><input type="text" name="hashtags" placeholder="#shorts #motivation">
 <select name="privacy"><option>public</option><option>unlisted</option><option>private</option></select><button {{'disabled' if not has_secret}}>Hinzufügen & verbinden</button></form></div>
 
 <div class="card"><h2>📸 Instagram-Konto hinzufügen</h2><p class="mut">Voraussetzung: Instagram Business-/Creator-Konto mit Facebook-Seite und eine App auf
 <a href="https://developers.facebook.com/apps" target="_blank">developers.facebook.com</a> (Rechte <code>instagram_content_publish</code>, <code>instagram_manage_insights</code>). Dort Long-lived Access-Token und Instagram-User-ID kopieren.</p>
 <form class="row" method="post" action="/outputs/add"><input type="hidden" name="type" value="instagram"><select name="topic" title="Thema" required>{% for t in c.topics %}<option value="{{t.name}}" {{'selected' if tn==t.name}}>{{t.name}}</option>{% endfor %}</select>
-<input type="text" name="name" placeholder="Name, z. B. insta-haupt" required><input type="text" name="user_id" placeholder="Instagram User-ID" required>
+<select name="language" title="Sprache der Videos für dieses Konto"><option value="">🌍 alle Sprachen</option><option value="en" {{'selected' if ''=='en'}}>🇬🇧 nur Englisch</option><option value="de" {{'selected' if ''=='de'}}>🇩🇪 nur Deutsch</option></select><input type="text" name="name" placeholder="Name, z. B. insta-haupt" required><input type="text" name="user_id" placeholder="Instagram User-ID" required>
 <input type="password" name="access_token" placeholder="Access-Token" required><input type="text" name="hashtags" placeholder="#reels #motivation"><button>Hinzufügen</button></form></div>
 
 {% elif tab=='clips' %}
@@ -1594,9 +1628,11 @@ oder ein direkter Datei-Link (nur „eigen/lizenziert“). Wird beim nächsten L
 {% if groups.suggested %}<form method="post" action="/clips/approve_all" onsubmit="return confirm('Alle {{groups.suggested|length}} Vorschläge freigeben?')"><button class="sec">Alle freigeben</button></form>{% endif %}</div>
 {% for k in groups.suggested %}<form class="sugg" id="c{{k.id}}" method="post" action="/clip/{{k.id}}/review">
 <video src="/clip/{{k.id}}?v={{k.path|mtime}}#t=1" controls preload="metadata"></video>
-<div><label class="mut">Titel (für YouTube/Instagram)</label><input type="text" name="title" value="{{k.title}}" maxlength="95" onkeydown="if(event.key==='Enter')event.preventDefault()">
+<div><label class="mut">{% if k.lang=='de' %}🇩🇪 Deutsch · {% elif k.lang=='en' %}🇬🇧 Englisch · {% endif %}Titel (für YouTube/Instagram)</label><input type="text" name="title" value="{{k.title}}" maxlength="95" onkeydown="if(event.key==='Enter')event.preventDefault()">
 {% set ft = k.features|fromjson %}{% if ft.heat is defined %}<p style="margin:8px 0 0"><span class="pill {{'ok' if ft.heat>=60 else 'warn' if ft.heat>=30 else ''}}">🔥 Trend {{ft.heat}}/100</span>
 <span class="mut" style="font-size:12px">{{ft.heat_why}}</span></p>{% endif %}
+{% if ft.review is defined %}<p style="margin:6px 0 0"><span class="pill {{'ok' if ft.review.total>=7 else 'warn' if ft.review.total<6 else ''}}">🧪 Prüfung {{ft.review.total}}/10</span>
+<span class="mut" style="font-size:12px">Hook {{ft.review.hook|int}} · Viral {{ft.review.virality|int}} · Sinn {{ft.review.sense|int}} · Ziele {{ft.review.goal_fit|int}}{% if ft.review.verdict %} – {{ft.review.verdict}}{% endif %}</span></p>{% endif %}
 <p class="mut" style="margin:8px 0 4px">{% if tn=='*' %}<span class="pill">{{k.topic or '–'}}</span> {% endif %}⭐ Score {{'%.1f'|format(k.score)}} · {{'%.0f'|format(k.end-k.start)}} s · aus „{{k.src_title}}“ ({{'%d:%02d'|format(k.start//60, k.start%60)}})</p>
 <textarea readonly>{{k.text}}</textarea>
 <details class="edit" {{'open' if loop.first}}><summary>✂ Bearbeiten: Anfang, Ende, Hook-Text</summary>
@@ -1622,7 +1658,7 @@ oder ein direkter Datei-Link (nur „eigen/lizenziert“). Wird beim nächsten L
 
 {% for key,label,undo in [('approved','✅ Freigegeben – wird beim nächsten Lauf gepostet',true),('posted','📤 Gepostet',false),('rejected','🗑 Abgelehnt',true)] %}
 {% if groups[key] %}<div class="card"><details {{'open' if key=='approved'}}><summary><b style="font-size:16px;color:var(--fg)">{{label}} ({{groups[key]|length}})</b></summary><div class="grid" style="margin-top:12px">
-{% for k in groups[key] %}<div>{% if k.path|exists %}<video src="/clip/{{k.id}}?v={{k.path|mtime}}#t=1" controls preload="metadata"></video>{% else %}<div class="gone">🧹 Datei aufgeräumt</div>{% endif %}<b style="font-size:14px">{{k.title}}</b>
+{% for k in groups[key] %}<div>{% if k.path|exists %}<video src="/clip/{{k.id}}?v={{k.path|mtime}}#t=1" controls preload="metadata"></video>{% else %}<div class="gone">🧹 Datei aufgeräumt</div>{% endif %}<b style="font-size:14px">{% if k.lang=='de' %}🇩🇪 {% elif k.lang=='en' %}🇬🇧 {% endif %}{{k.title}}</b>
 <div class="mut">Score {{'%.1f'|format(k.score)}} · {{'%.0f'|format(k.end-k.start)}} s{% if k.posted %}<br>✓ {{k.posted}}{% endif %}</div>
 <div class="btns">{% if undo %}<form method="post" action="/clip/{{k.id}}/review"><button name="action" value="undo" class="mini sec">↩ Zurück zu Vorschlägen</button></form>{% endif %}
 {% if key=='approved' %}<form method="post" action="/clip/{{k.id}}/review"><button name="action" value="post" class="mini okb">🚀 Jetzt posten</button></form>{% endif %}
@@ -1785,7 +1821,7 @@ oder <a href="https://www.pexels.com/api/" target="_blank">Pexels</a> eintragen 
 <button formaction="/voice/sample" class="mini sec" style="margin-top:6px" {{'disabled' if job}}>🔊 Hörprobe</button>
 {% if sample %}<audio src="/studio/img/voice_sample.wav?{{sample}}" controls style="width:100%;margin-top:6px"></audio>{% endif %}</label>
 <label>Wörter pro Short (≈ Länge)<br><input type="number" name="words" value="{{c.animated.words}}" min="60" max="200"></label>
-<label>Shorts pro Lauf & Thema<br><input type="number" name="per_run" value="{{c.animated.per_run}}" min="1" max="10"></label>
+<label>Top-Storys pro Lauf & Thema <span class="mut">(je Sprache 1 Short)</span><br><input type="number" name="per_run" value="{{c.animated.per_run}}" min="1" max="10"></label>
 <div style="grid-column:1/-1"><h2 style="margin-top:8px">🔥 Trend-Check</h2>
 <p class="mut">Bewertet jede Idee vor dem Erstellen (YouTube-Aufrufe/Stunde, Hacker News, andere News-Quellen, Wikipedia-Aufrufe)
 und nimmt die heißesten zuerst. Jede YouTube-Prüfung kostet 100 von 10.000 täglichen Einheiten (≈ 1/16 Upload).</p></div>
