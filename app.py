@@ -267,6 +267,23 @@ ROUTINE_JOBS = {
 }
 
 
+def resume_robot3d():
+    """Nach einem Neustart: angefangenes 3D-Rendern fortsetzen (Standard und Themen-Profile)."""
+    try:
+        from shorts import robot3d
+        base = C.load(CFG_PATH)
+        for name in [None] + [t["name"] for t in base["topics"] if C.has_profile(t)]:
+            c = C.load(CFG_PATH)
+            if name:
+                C.scope(c, name)
+            for sl in (1, 2):
+                if robot3d.wanted(c, sl) and robot3d.start_bake(c, sl, name):
+                    print(f"🤖 3D-Moderator {sl}: Rendern wird fortgesetzt.")
+                    return
+    except Exception as ex:  # noqa: BLE001
+        print("3D-Moderator fortsetzen:", ex)
+
+
 def scheduler():
     """Zeitplan bzw. Tagesablauf, verteiltes Posten (jede Minute prüfen) und nächtliches Aufräumen.
     Läuft zur geplanten Zeit schon ein anderer Job, wartet der nächste Schritt (bis zu 4 h) und startet danach."""
@@ -1292,6 +1309,58 @@ def chatterbox_install():
     return go("start" if ok else "avatar", msg=None if ok else "Es läuft gerade ein anderer Job.")
 
 
+@app.post("/robot3d/install")
+def robot3d_install():
+    from shorts import robot3d
+    ok = start_job("Blender installieren", lambda c, d: robot3d.install(print))
+    return go("start" if ok else "avatar", msg=None if ok else "Es läuft gerade ein anderer Job.")
+
+
+@app.post("/robot3d/<int:slot>")
+def robot3d_action(slot):
+    """🤖 3D-Moderator: Farben speichern, Vorschau, Rendern starten/anhalten, verwenden ja/nein."""
+    from shorts import robot3d, studio
+    if slot not in (1, 2):
+        abort(404)
+    c = cfg()
+    f = request.form
+    a = c["animated"]
+    lk = dict(a.get(f"robot3d_look{slot}") or {})
+    for k, allowed in (("led", robot3d.LED), ("body", robot3d.BODY), ("quality", robot3d.QUALITY)):
+        if f.get(k) in allowed:
+            lk[k] = f[k]
+    a[f"robot3d_look{slot}"] = lk
+    act = f.get("act", "save")
+    msg = "Gespeichert."
+    if act == "use":
+        st = robot3d.status(c, slot)
+        if not st["ready"]:
+            return go("avatar", msg="Erst in voller Qualität rendern.", _anchor="robot3d")
+        a[f"robot3d{slot}"] = True
+        msg = f"🤖 Moderator {slot} ist ab dem nächsten Short der 3D-Roboter."
+        try:  # Standbild (Vorschaubild, Duo-Bild …) passend zum 3D-Roboter
+            studio.choose(c, "avatar", robot3d.home(c, slot) / "frame0.png", slot)
+        except Exception as ex:  # noqa: BLE001
+            msg += f" (Moderatorbild nicht ersetzt: {str(ex)[:100]})"
+    elif act == "off":
+        a[f"robot3d{slot}"] = False
+        msg = f"Moderator {slot} nutzt wieder das bisherige Bild bzw. die Gestik-Clips."
+    C.save(c)
+    if act == "preview":
+        ok = start_job(f"3D-Vorschau Moderator {slot}", lambda c2, d: robot3d.preview(c2, slot, print))
+        return go("start" if ok else "avatar", msg=None if ok else "Es läuft gerade ein anderer Job.")
+    if act == "bake":
+        if not robot3d.blender():
+            return go("avatar", msg="Erst Blender installieren.", _anchor="robot3d")
+        ok = robot3d.start_bake(cfg(), slot, edit_scope())
+        msg = ("🎬 Rendern läuft im Hintergrund (niedrige Priorität – Shorts werden weiter produziert). "
+               "Fortschritt hier in der Karte.") if ok else "Es wird schon ein 3D-Moderator gerendert."
+    elif act == "stop":
+        robot3d.stop_bake()
+        msg = "⏹ Wird angehalten – „Rendern“ setzt später an derselben Stelle fort."
+    return go("avatar", msg=msg, _anchor="robot3d")
+
+
 @app.post("/avatar/voiceprobe/<int:slot>")
 def avatar_voiceprobe(slot):
     """Eigene Stimmprobe (10–20 s) für Chatterbox: wird auf 20 s gekürzt und als WAV gespeichert."""
@@ -1578,6 +1647,9 @@ def _avatar_info(c):
             "has2": (d / "avatar2_source.png").exists(), "voices": animated.VOICES,
             "cb": __import__("shorts.chatterbox", fromlist=["status"]).status(c),
             "probe": {sl: (d / f"voice_probe{sl}.wav").exists() for sl in (1, 2)},
+            "r3d": {sl: __import__("shorts.robot3d", fromlist=["status"]).status(c, sl) for sl in (1, 2)},
+            "r3d_opts": {k: list(getattr(__import__("shorts.robot3d", fromlist=["LED"]), k.upper()))
+                         for k in ("led", "body", "quality")},
             "mouth": {sl: _mouth_info(c, sl) for sl in (1, 2)},
             "motion": {sl: [p.name for p in motion.clips(c, sl)] for sl in (1, 2)}, "motion_prompt": motion.PROMPT,
             "locked": studio.locked(c), "gallery": studio.gallery(c), "presets": list(studio.PRESETS),
@@ -2114,6 +2186,30 @@ Die App spielt die Clips abwechselnd vor- und rückwärts und legt die KI-Lippen
 <p class="mut">Duo und „abwechselnd“ brauchen beide Moderatoren und das YouTuber-Layout (Einstellungen → Shorts → Layout).
 Die Namen nutzt die KI im Dialog. Die ★-Stimmen (Kokoro) klingen am natürlichsten.</p></div>
 
+<div class="card" id="robot3d"><h2>🤖 3D-Moderator (Blender)</h2>
+<p class="mut">Ein eigener 3D-Roboter mit LED-Gesicht – einmal in Kinoqualität gerendert, danach in jedem Short wiederverwendet.
+Der LED-Mund bewegt sich passend zur Stimme, Kopf und Körper bewegen sich natürlich. Kostet nichts und macht die tägliche Produktion nicht langsamer.</p>
+{% if not av.r3d[1].blender %}<form method="post" action="/robot3d/install"><button {{'disabled' if job}}>📦 Blender installieren</button></form>
+<p class="mut">Einmalig, ca. 300 MB. Klappt die automatische Installation nicht, steht im Protokoll der Befehl fürs Server-Terminal.</p>
+{% else %}<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px">{% for sl in [1,2] %}{% set r = av.r3d[sl] %}<div>
+<b>Moderator {{sl}}</b> {% if r.active %}<span class="pill ok">in Verwendung</span>{% elif r.ready %}<span class="pill">fertig gerendert</span>{% endif %}
+{% if r.preview or r.ready %}<img src="/studio/img/robot3d_{{sl}}/{{'frame0.png' if r.ready else 'preview.jpg'}}?{{av.v}}" style="width:100%;display:block;border-radius:12px;margin-top:6px">{% endif %}
+<form method="post" action="/robot3d/{{sl}}" class="sgrid" style="margin-top:6px">
+<label>LED-Farbe <select name="led">{% for o in av.r3d_opts.led %}<option {{'selected' if r.look.led==o}}>{{o}}</option>{% endfor %}</select></label>
+<label>Gehäuse <select name="body">{% for o in av.r3d_opts.body %}<option {{'selected' if r.look.body==o}}>{{o}}</option>{% endfor %}</select></label>
+<label class="wide">Qualität <select name="quality">{% for o in av.r3d_opts.quality %}<option {{'selected' if r.look.quality==o}}>{{o}}</option>{% endfor %}</select></label>
+<div class="btns wide"><button name="act" value="preview" class="mini sec" {{'disabled' if job}}>👁 Vorschau (≈ 30 s)</button>
+{% if r.running %}<button name="act" value="stop" class="mini sec">⏹ Anhalten</button>
+{% else %}<button name="act" value="bake" class="mini" onclick="return confirm('In voller Qualität rendern? Läuft im Hintergrund, je nach Server mehrere Stunden (am besten über Nacht).')">🎬 {{'Fortsetzen' if r.done and not r.ready else ('Neu rendern' if r.ready else 'In voller Qualität rendern')}}</button>{% endif %}
+{% if r.ready and not r.active %}<button name="act" value="use" class="mini">✅ In Shorts verwenden</button>{% endif %}
+{% if r.active %}<button name="act" value="off" class="mini sec">Nicht mehr verwenden</button>{% endif %}</div></form>
+{% if r.running or (r.done and not r.ready) %}<p class="mut">🎞 {{r.done}} / {{r.total}} Bilder{% if r.running %} – läuft …{% else %} – angehalten{% endif %}</p>{% endif %}
+{% if r.log %}<pre class="mut" style="white-space:pre-wrap;font-size:12px;margin:4px 0">{{ r.log|join('\n') }}</pre>{% endif %}
+{% if r.ready and r.baked_look and r.baked_look != r.look %}<p class="mut">⚠ Farben geändert – „Neu rendern“, damit sie im Short erscheinen.</p>{% endif %}
+</div>{% endfor %}</div>
+<p class="mut" style="margin-top:8px">Ablauf: Farben wählen → <b>👁 Vorschau</b> → <b>🎬 In voller Qualität rendern</b> (über Nacht) → <b>✅ In Shorts verwenden</b>.
+Das Rendern läuft mit niedriger Priorität neben der normalen Produktion und macht nach einem Neustart automatisch weiter.</p>{% endif %}</div>
+
 <div class="card" id="voices"><h2>🇩🇪 Natürliche deutsche Stimme (Chatterbox)</h2>
 <p class="mut">Chatterbox (Resemble AI, frei nutzbar, MIT-Lizenz) spricht Deutsch viel natürlicher als Piper. Es läuft lokal auf deinem Server –
 kein Konto, keine Kosten. Einmalig installieren: ca. 1–2 GB Programme + 3 GB Sprachmodell, 10–20 Min.
@@ -2414,6 +2510,7 @@ if __name__ == "__main__":
             pass
     print()
     threading.Thread(target=scheduler, daemon=True).start()
+    threading.Timer(20, resume_robot3d).start()
     import shutil
     if not shutil.which("deno") and not Path("/usr/local/bin/deno").exists():
         # Erster Start nach dem Update: YouTube-Werkzeuge gleich einrichten

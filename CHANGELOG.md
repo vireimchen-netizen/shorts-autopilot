@@ -1,5 +1,16 @@
 # Neuerungen
 
+## 2.28.0 – 3D-Moderator aus Blender
+- 🤖 Eigener 3D-Roboter mit LED-Gesicht (Reiter „Avatar“ → „🤖 3D-Moderator“): einmal in hoher Qualität mit Blender
+  gerendert (6-s-Schleife mit Kopfbewegung, Atmen, Blinzeln, Neon-Studio mit Tiefenschärfe), danach in jedem Short
+  wiederverwendet – kostenlos, die tägliche Produktion bleibt gleich schnell.
+- Der LED-Mund bewegt sich passend zur Stimme (5 Mundstellungen, weich eingeblendet), LEDs und Neon leuchten.
+- Farben wählbar (LED: cyan, gelb, grün, pink, weiß · Gehäuse: weiß, graphit, silber, blau), 👁 Vorschau in ca. 30 s.
+- Rendern läuft im Hintergrund mit niedriger Priorität (über Nacht, je nach Server ca. 5–10 h), zeigt den
+  Fortschritt, lässt sich anhalten und macht nach einem Neustart automatisch weiter.
+- „✅ In Shorts verwenden“ übernimmt den Roboter auch als Moderatorbild (Vorschaubild, Eckbild). Gilt pro Profil.
+- Blender wird per Knopf installiert (Ubuntu-Paket).
+
 ## 2.27.0 – Natürliche deutsche Stimme
 - 🇩🇪 Chatterbox (Resemble AI, MIT-Lizenz) als deutsche Stimme: läuft lokal auf dem Server, kein Konto, keine Kosten.
   Reiter „Avatar“ → „🇩🇪 Natürliche deutsche Stimme“ → „Chatterbox installieren“ (eigene Python-Umgebung, damit die

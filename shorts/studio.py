@@ -906,9 +906,19 @@ def render_presenter(cfg, words, audio: Path, segs, out: Path, hook=None, music=
     lists = []
     # 🎬 Bewegungs-Clips (echte Gestik/Mimik) + KI-Lippen → durchgehendes Moderator-Video
     motions = {}
-    from . import motion
+    from . import motion, robot3d
+    for sl in slots:  # 🤖 3D-Moderator (Blender) hat Vorrang vor hochgeladenen Clips
+        if not robot3d.active(cfg, sl):
+            continue
+        try:
+            print(f"   🤖 Moderator {sl}: 3D-Moderator mit LED-Mund …")
+            mp, med = robot3d.render_base(cfg, sl, audio, spans[sl]["talk"], Path(f"{work}_robot{sl}.mp4"), fps=FPS)
+            motions[sl] = (mp, med)
+            lists.append(mp)
+        except Exception as ex:  # noqa: BLE001
+            print(f"   ⚠ 3D-Moderator {sl}: {str(ex)[:160]}")
     for sl in slots:
-        if not motion.clips(cfg, sl):
+        if sl in motions or not motion.clips(cfg, sl):
             continue
         for lips in (True, False):
             try:
