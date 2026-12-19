@@ -579,6 +579,51 @@ def inputs_del(kind, i):
     return go("inputs", tn)
 
 
+# ---------------------------------------------------------------- Kugel-Musik
+@app.post("/ballmusic/save")
+def ballmusic_save():
+    from shorts import ballmusic
+    c = cfg()
+    t = C.topic(c, cur_topic(c) or "") or abort(404)
+    f = request.form
+    b = t.setdefault("ballmusic", {})
+    try:
+        b["per_run"] = max(1, min(5, int(f.get("per_run", 1))))
+    except ValueError:
+        pass
+    b["character"] = "cat" if f.get("character") == "cat" else "none"
+    b["name"] = (f.get("name") or "Mochi").strip()[:20] or "Mochi"
+    b["songs"] = [k for k in f.getlist("songs") if k in ballmusic.MELODIES]
+    custom, bad = [], []
+    for line in (f.get("custom") or "").splitlines():
+        parts = [p.strip() for p in line.split("|")]
+        if not line.strip():
+            continue
+        if len(parts) == 2:
+            parts = [parts[0], "", parts[1]]
+        if len(parts) < 3 or len(ballmusic.parse_notes(parts[2])) < 8:
+            bad.append(parts[0][:30] or line[:30])
+            continue
+        custom.append({"title": parts[0][:60], "by": parts[1][:40], "notes": parts[2][:2000]})
+    b["custom"] = custom
+    C.save(c)
+    msg = "Gespeichert." + (f" Nicht übernommen (Format „Titel | Komponist | Noten“, mind. 8 Noten): {', '.join(bad)}"
+                            if bad else "")
+    if not b["songs"] and not custom:
+        msg += " ⚠ Kein Lied ausgewählt – so kann kein Short entstehen."
+    return go("inputs", t["name"], msg=msg, _anchor="ballmusic")
+
+
+def _ball_view(c, tn):
+    from shorts import ballmusic
+    t = C.topic(c, tn or "")
+    if not t or t.get("mode") != "ballmusic":
+        return None
+    s = ballmusic.settings(t)
+    return {"s": s, "lib": list(ballmusic.MELODIES.items()),
+            "custom": "\n".join(f"{x['title']} | {x.get('by', '')} | {x['notes']}" for x in s["custom"])}
+
+
 # ---------------------------------------------------------------- Themen
 @app.post("/topics/add")
 def topics_add():
@@ -586,7 +631,7 @@ def topics_add():
     name = request.form.get("name", "").strip()[:40]
     if not name:
         return go("topics")
-    C.add_topic(c, name, "animated" if request.form.get("mode") == "animated" else "clips")
+    C.add_topic(c, name, (request.form.get("mode") if request.form.get("mode") in ("animated", "ballmusic") else "clips"))
     for q in request.form.get("queries", "").split(","):
         if q.strip():
             C.topic(c, name)["inputs"]["search_queries"].append(q.strip())
@@ -620,7 +665,7 @@ def topics_action(name, action):
         resp.delete_cookie("topic")
         return resp
     elif action == "mode":
-        t["mode"] = "animated" if request.form.get("mode") == "animated" else "clips"
+        t["mode"] = (request.form.get("mode") if request.form.get("mode") in ("animated", "ballmusic") else "clips")
         C.save(c)
     elif action == "run":
         ok = start_job(f"Thema {name}", lambda c2, d2: pipeline.run_inputs(c2, d2, name))
@@ -1735,14 +1780,14 @@ def index():
     resp = app.make_response(render_template_string(
         PAGE, c=c, tab=tab, providers=providers.PROVIDERS,
         sample=_mtime(__import__("shorts.studio", fromlist=["sdir"]).sdir(c) / "voice_sample.wav") if tab == "avatar" else 0, av=_avatar_info(c) if tab == "avatar" else None, studio=_studio_info(c) if tab == "avatar" else None,
-        clipmode=any(t.get("mode") != "animated" for t in c["topics"]),
+        clipmode=any(t.get("mode") not in ("animated", "ballmusic") for t in c["topics"]),
         rt=pipeline.routine(c), rt_now=pipeline.local_now(c)[0],
         scope_t=edit_scope() if C.topic(c, edit_scope() or "") else None,
         scope_has=C.has_profile(C.topic(c, edit_scope() or "")),
         profiles=[t["name"] for t in c["topics"] if C.has_profile(t)], suggested_feeds=__import__("shorts.news", fromlist=["SUGGESTED"]).SUGGESTED,
         music=sorted(p.name for p in __import__("shorts.animated", fromlist=["music_dir"]).music_dir(c).glob("*") if p.is_file()) if tab == "settings" and __import__("shorts.animated", fromlist=["music_dir"]).music_dir(c).exists() else [], voices=__import__("shorts.animated", fromlist=["VOICES"]).VOICES, msg=request.args.get("msg"), tn=tn, topic=C.topic(c, tn),
         groups=groups, counts=counts, src_report=SRC_REPORT if tab == "inputs" else None, scripts=_scripts_view(d, tn) if tab == "scripts" else None,
-        bench=_bench_view(c, tn) if tab == "stats" else None, niche=_niche_view(c) if tab == "stats" else None, report=learn.report(d, None if tn in (None, "*") else tn),
+        bench=_bench_view(c, tn) if tab == "stats" else None, niche=_niche_view(c) if tab == "stats" else None, ball=_ball_view(c, tn) if tab == "inputs" else None, report=learn.report(d, None if tn in (None, "*") else tn),
         job=JOB["name"], port=PORT, now=time.strftime("%H:%M"),
         version=version_info() if tab == "settings" else None, app_version=read_version(),
         yt_today=pipeline.youtube_today(d), disk=_disk(c),
@@ -1875,11 +1920,11 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 {% elif tab=='topics' %}
 <div class="card"><h2>🗂 Themen</h2><p class="mut">Jedes Thema hat eigene Quellen, Kanalziele und Konten. Shorts eines Themas werden nur auf die Konten dieses Themas gepostet, und die App lernt pro Thema, was ankommt.</p>
 <form class="row" method="post" action="/topics/add"><input type="text" name="name" placeholder="Neues Thema, z. B. Motivation" required maxlength="40">
-{% if clipmode %}<select name="mode"><option value="animated">🎨 Animierte Shorts (KI, neu erzählt)</option><option value="clips">✂ Clips aus freien Videos schneiden</option></select>{% else %}<input type="hidden" name="mode" value="animated">{% endif %}
+<select name="mode"><option value="animated">🎨 Animierte Shorts (KI, neu erzählt)</option><option value="ballmusic">🎵 Kugel-Musik (Rätsel-Short, ohne KI)</option>{% if clipmode %}<option value="clips">✂ Clips aus freien Videos schneiden</option>{% endif %}</select>
 <input type="text" name="queries" placeholder="Suchbegriffe, durch Komma getrennt (optional)"><button>Thema anlegen</button></form></div>
 {% if orphans %}<div class="msg">⚠ Konten ohne Thema (pausiert): {{orphans|map(attribute='name')|join(', ')}} – unter „Konten“ → Bearbeiten einem Thema zuordnen.</div>{% endif %}
 <div class="topics">{% for t in c.topics %}<div class="card">
-<div style="display:flex;justify-content:space-between;align-items:center"><h2>{{t.name}}{% if clipmode %} <span class="pill">{{'🎨 animiert' if t.mode=='animated' else '✂ Clips'}}</span>{% endif %}{% if t.name in profiles %} <span class="pill">🎛 eigenes Profil</span>{% endif %}</h2>
+<div style="display:flex;justify-content:space-between;align-items:center"><h2>{{t.name}}{% if t.mode=='ballmusic' %} <span class="pill">🎵 Kugel-Musik</span>{% elif clipmode %} <span class="pill">{{'🎨 animiert' if t.mode=='animated' else '✂ Clips'}}</span>{% endif %}{% if t.name in profiles %} <span class="pill">🎛 eigenes Profil</span>{% endif %}</h2>
 <form method="post" action="/topics/{{t.name|urlencode}}/run"><button class="mini" {{'disabled' if job}} title="Nur dieses Thema verarbeiten">▶ Shorts erstellen</button></form></div>
 <div class="kv"><div><span class="mut">Quellen</span><b>{{t.n_inputs}}</b></div><div><span class="mut">Shorts</span><b>{{t.clips}}</b></div>
 <div><span class="mut">Offen</span><b>{{t.open}}</b></div><div><span class="mut">Views</span><b>{{"{:,}".format(t.views).replace(",",".")}}</b></div></div>
@@ -1892,10 +1937,11 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 <a href="/?tab=clips&t={{t.name|urlencode}}"><button class="mini sec">Vorschläge{% if t.open %} ({{t.open}}){% endif %}</button></a>
 <a href="/?tab=stats&t={{t.name|urlencode}}"><button class="mini sec">Auswertung</button></a>
 <a href="/?tab=avatar&scope={{t.name|urlencode}}"><button class="mini sec">🎛 Moderator & Aussehen</button></a></div>
-<details style="margin-top:10px"><summary>{{'Art · ' if clipmode}}Umbenennen · Löschen</summary>
-{% if clipmode %}<form class="row" method="post" action="/topics/{{t.name|urlencode}}/mode" style="margin-top:8px"><select name="mode" onchange="this.form.submit()">
+<details style="margin-top:10px"><summary>Art · Umbenennen · Löschen</summary>
+<form class="row" method="post" action="/topics/{{t.name|urlencode}}/mode" style="margin-top:8px"><select name="mode" onchange="this.form.submit()">
 <option value="animated" {{'selected' if t.mode=='animated'}}>🎨 Animierte Shorts (KI, neu erzählt)</option>
-<option value="clips" {{'selected' if t.mode!='animated'}}>✂ Clips aus freien Videos schneiden</option></select></form>{% endif %}<form class="row" method="post" action="/topics/{{t.name|urlencode}}/rename" style="margin-top:8px">
+<option value="ballmusic" {{'selected' if t.mode=='ballmusic'}}>🎵 Kugel-Musik (Rätsel-Short, ohne KI)</option>
+{% if clipmode or t.mode not in ('animated','ballmusic') %}<option value="clips" {{'selected' if t.mode not in ('animated','ballmusic')}}>✂ Clips aus freien Videos schneiden</option>{% endif %}</select></form><form class="row" method="post" action="/topics/{{t.name|urlencode}}/rename" style="margin-top:8px">
 <input type="text" name="new" value="{{t.name}}" maxlength="40"><button class="mini sec">Umbenennen</button></form>
 <form method="post" action="/topics/{{t.name|urlencode}}/delete" onsubmit="return confirm('Thema {{t.name}} löschen? Quellen gehen verloren, Konten werden pausiert.')" style="margin-top:8px"><button class="mini sec">Thema löschen</button></form></details>
 </div>{% else %}<p class="mut">Noch keine Themen – oben das erste anlegen.</p>{% endfor %}</div>
@@ -1905,6 +1951,26 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 
 {% elif tab=='inputs' %}
 <h2 style="margin:0 0 12px">Quellen für „{{topic.name}}“</h2>
+{% if topic.mode=='ballmusic' %}{% set bm = ball %}
+<div class="card" id="ballmusic"><h2>🎵 Kugel-Musik</h2>
+<p class="mut">Eine Kugel springt im Ring – jeder Aufprall spielt den nächsten Ton eines bekannten Lieds. {{bm.s.name}} in der Mitte
+folgt der Kugel mit den Augen und singt mit. Zuschauer raten das Lied in den Kommentaren, am Ende wird es verraten.
+Komplett per Code: keine KI, keine Kosten, ca. 1–3 Min. Rechenzeit pro Short. Farben und Klang wechseln automatisch.</p>
+<form method="post" action="/ballmusic/save">
+<div class="row"><label>Shorts pro Lauf<br><input type="number" name="per_run" min="1" max="5" value="{{bm.s.per_run}}"></label>
+<label>Figur in der Mitte<br><select name="character"><option value="cat" {{'selected' if bm.s.character=='cat'}}>🐱 Katze</option><option value="none" {{'selected' if bm.s.character!='cat'}}>Keine (nur Kugel)</option></select></label>
+<label>Name der Figur<br><input type="text" name="name" maxlength="20" value="{{bm.s.name}}"></label></div>
+<p style="margin:12px 0 4px"><b>Lieder (gemeinfrei)</b> – die App nimmt jeweils das, das am längsten nicht dran war:</p>
+<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px">{% for k, m in bm.lib %}
+<label><input type="checkbox" name="songs" value="{{k}}" {{'checked' if k in bm.s.songs}}> {{m[0]}} <span class="mut">· {{m[1]}}</span></label>{% endfor %}</div>
+<p style="margin:12px 0 4px"><b>Eigene Melodien</b> – eine pro Zeile: <code>Titel | Komponist | Noten</code>, z. B.
+<code>Mein Lied | Ich | C4 E4 G4 C5 G4 E4 C4</code> (Notennamen mit Oktave, # für Halbtöne).</p>
+<textarea name="custom" rows="4" style="width:100%">{{bm.custom}}</textarea>
+<div class="msg">⚠ Melodien aktueller Hits (z. B. Chart-Songs) sind Cover-Versionen: YouTube kann den Short für den Rechteinhaber
+beanspruchen (Einnahmen gehen an ihn) oder sperren – auf eigene Verantwortung. Gemeinfreie Lieder sind unbedenklich.</div>
+<button>Speichern</button></form>
+<form method="post" action="/topics/{{topic.name|urlencode}}/run" style="margin-top:10px"><button class="sec">▶ Jetzt einen Short erzeugen</button></form></div>
+{% else %}
 {% if topic.mode=='animated' %}<div class="msg">🎨 <b>So entsteht ein Short:</b> Quellen liefern Storys → Trend-Check → KI recherchiert und schreibt ein
 {{ "deutsches" if topic.language == "de" else "englisches" if topic.language == "en" else "englisches und deutsches" }} Skript →
 Prüfinstanz bewertet → <a href="/?tab=scripts">Skripte</a> → Video → <a href="/?tab=clips">Vorschläge</a> → Freigabe → Konten.</div>{% endif %}
@@ -2006,6 +2072,7 @@ oder ein direkter Datei-Link (nur „eigen/lizenziert“). Wird beim nächsten L
 <form class="row" method="post" action="/inputs/add"><input type="hidden" name="kind" value="video"><input type="text" name="url" placeholder="https://archive.org/details/… oder Datei-Link">
 <select name="license"><option value="cc">nur Creative Commons</option><option value="own">eigen/lizenziert</option></select><button>Link hinzufügen</button></form><br>
 <form class="row" method="post" action="/inputs/add" enctype="multipart/form-data"><input type="hidden" name="kind" value="video"><input type="file" name="file" accept="video/*"><button class="sec">Eigene Datei hochladen</button></form></div>{% endif %}
+{% endif %}
 
 {% elif tab=='outputs' %}
 <div class="card"><h2>{{'Alle Konten' if tn=='*' else 'Konten für „'~tn~'“'}}</h2><p class="mut">Jedes Konto bekommt die freigegebenen Shorts seines Themas (beste zuerst).</p>

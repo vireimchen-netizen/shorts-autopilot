@@ -207,6 +207,14 @@ def _run_topic(cfg, db, t, phase="all", take_pool=False):
     if t.get("mode") == "animated":
         from . import animated
         return animated.run_topic(cfg, db, t, _push_err, phase, take_pool)
+    if t.get("mode") == "ballmusic":
+        from . import ballmusic
+        try:
+            return ballmusic.run_topic(cfg, db, t, phase)
+        except Exception as e:  # noqa: BLE001
+            print(f"  ⚠ Kugel-Musik fehlgeschlagen: {e}")
+            _push_err(cfg, f"Kugel-Musik „{name}“: {e}")
+            return 0
     for v in inp["videos"]:
         if not v.get("done"):
             try:

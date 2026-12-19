@@ -1,5 +1,15 @@
 # Neuerungen
 
+## 2.30.0 – Kugel-Musik
+- 🎵 Neue Thema-Art „Kugel-Musik“ (Thema anlegen → Art wählen): Eine Kugel springt im Ring, jeder Aufprall spielt den
+  nächsten Ton eines bekannten Lieds. Katze „Mochi“ in der Mitte folgt der Kugel mit den Augen, singt mit und kneift
+  bei einem Treffer die Augen zu. „Guess the song?“ – am Ende wird das Lied verraten (gut für Kommentare).
+- Komplett per Code: keine KI, keine Kosten, ca. 1–2 Min. Rechenzeit pro Short. Farben, Klang (Glocke, Marimba,
+  Klavier, Synth) und Titel wechseln automatisch; immer das Lied, das am längsten nicht dran war.
+- 10 gemeinfreie Lieder (Ode an die Freude, Für Elise, Jingle Bells, Bergkönig …) und eigene Melodien als Notennamen
+  (Reiter „Quellen“). Hinweis: Noten aktueller Hits sind Cover – YouTube kann sie für den Rechteinhaber beanspruchen.
+- Läuft bei jedem Produktionslauf mit (Shorts pro Lauf einstellbar) oder per „▶ Jetzt einen Short erzeugen“.
+
 ## 2.29.0 – Nischen-Finder
 - 🧭 Reiter „Auswertung“ → „Nischen-Finder“: wertet die meistgesehenen Shorts der letzten 30 Tage zu 30 Themen aus
   (Kugel-Simulationen, Murmelrennen, Fakten, Rätsel, Weltraum, Geschichte, Größenvergleiche, KI-News …).
