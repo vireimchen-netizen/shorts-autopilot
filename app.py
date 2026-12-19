@@ -481,6 +481,13 @@ def benchmark_run(name):
     return go("start" if ok else "stats", name, msg=None if ok else "Es läuft gerade ein anderer Job.")
 
 
+@app.post("/niches/run")
+def niches_run():
+    from shorts import niches
+    ok = start_job("Nischen-Finder", lambda c2, d2: niches.run(c2))
+    return go("start" if ok else "stats", msg=None if ok else "Es läuft gerade ein anderer Job.")
+
+
 @app.post("/benchmark/<path:name>/use")
 def benchmark_use(name):
     c = cfg()
@@ -1502,6 +1509,14 @@ def clip_file(cid):
     return send_file(Path(row[0]["path"]).resolve(), mimetype="video/mp4")
 
 
+def _niche_view(c):
+    from shorts import niches
+    r = niches.load(c)
+    if r:
+        r["when"] = time.strftime("%d.%m. %H:%M", time.localtime(r.get("at", 0)))
+    return r
+
+
 def _bench_view(c, tn):
     """Vorbild-Analysen der gewählten Themen für den Reiter „Auswertung“."""
     from shorts import benchmark
@@ -1727,7 +1742,7 @@ def index():
         profiles=[t["name"] for t in c["topics"] if C.has_profile(t)], suggested_feeds=__import__("shorts.news", fromlist=["SUGGESTED"]).SUGGESTED,
         music=sorted(p.name for p in __import__("shorts.animated", fromlist=["music_dir"]).music_dir(c).glob("*") if p.is_file()) if tab == "settings" and __import__("shorts.animated", fromlist=["music_dir"]).music_dir(c).exists() else [], voices=__import__("shorts.animated", fromlist=["VOICES"]).VOICES, msg=request.args.get("msg"), tn=tn, topic=C.topic(c, tn),
         groups=groups, counts=counts, src_report=SRC_REPORT if tab == "inputs" else None, scripts=_scripts_view(d, tn) if tab == "scripts" else None,
-        bench=_bench_view(c, tn) if tab == "stats" else None, report=learn.report(d, None if tn in (None, "*") else tn),
+        bench=_bench_view(c, tn) if tab == "stats" else None, niche=_niche_view(c) if tab == "stats" else None, report=learn.report(d, None if tn in (None, "*") else tn),
         job=JOB["name"], port=PORT, now=time.strftime("%H:%M"),
         version=version_info() if tab == "settings" else None, app_version=read_version(),
         yt_today=pipeline.youtube_today(d), disk=_disk(c),
@@ -2097,6 +2112,22 @@ Das spart Rechenzeit und Bild-Kontingent. Automatische Freigabe ab einer Note st
 </div></details></div>{% endif %}{% endfor %}
 
 {% elif tab=='stats' %}
+<div class="card" id="niches"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:start">
+<div><h2>🧭 Nischen-Finder: Welche Themen gehen gerade viral?</h2>
+<p class="mut">Wertet die meistgesehenen Shorts der letzten 30 Tage zu 30 Themen aus – vor allem, ob <b>kleine und neue Kanäle</b> dort Millionen Aufrufe holen.
+Dann belohnt YouTube das Format und nicht die Bekanntheit, und ein neuer Kanal hat echte Chancen. Kostet ca. 3.100 von 10.000 YouTube-Einheiten des Tages – kostenlos, aber nur gelegentlich starten.</p></div>
+<form method="post" action="/niches/run" onsubmit="return confirm('Nischen-Finder starten? Braucht ca. 3.100 YouTube-Einheiten (ein Drittel des Tages) und dauert einige Minuten.')"><button {{'disabled' if job}}>🧭 {{'Neu auswerten' if niche else 'Nischen-Finder starten'}}</button></form></div>
+{% if niche %}<p class="mut">Stand {{niche.when}} · Punktzahl = Reichweite (30) + Durchbrüche kleiner Kanäle (30) + neue Kanäle (15) + wenig Konkurrenz-Dominanz (10) + für die App machbar (15) − Kinderinhalte (bis 25)</p>
+<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px">
+<tr class="mut" style="text-align:left"><th>Pkt</th><th>Thema</th><th>Median-Aufrufe</th><th title="Anteil der Treffer ab 300.000 Aufrufen von Kanälen unter 20.000 Abos">Kleine Kanäle</th><th title="Treffer von Kanälen jünger als 1 Jahr">Neue Kanäle</th><th>Kinder</th><th>Machbar</th><th>Ø Länge</th></tr>
+{% for r in niche.rows %}<tr style="border-top:1px solid #1d3a6b"><td><b>{{r.score}}</b></td><td>{{r.name}}{% if r.note %}<br><span class="mut" style="font-size:12px">{{r.note}}</span>{% endif %}</td>
+<td>{{'{:,}'.format(r.median_views or 0).replace(',', '.')}}</td><td>{{(100*(r.small_share or 0))|round|int}} % <span class="mut">({{r.small_hits or 0}})</span></td><td>{{(100*(r.new_share or 0))|round|int}} %</td>
+<td>{{(100*(r.kids_share or 0))|round|int}} %</td><td>{{ {'voll':'✅','teilweise':'🟡','nein':'❌'}[r.feasible] }}</td><td>{{r.median_seconds or '–'}} s</td></tr>{% endfor %}</table></div>
+{% for r in niche.rows if r.ai %}<details style="margin-top:10px" {{'open' if loop.first}}><summary><b>{{loop.index}}. {{r.name}}</b> <span class="pill">{{r.score}} Pkt</span>{% if r.ai.effort %} <span class="pill">Aufwand: {{r.ai.effort}}</span>{% endif %}</summary>
+<p style="margin:6px 0"><b>Format:</b> {{r.ai.format_de}}<br><b>Warum viral:</b> {{r.ai.why_de}}<br><b>Unsere Idee:</b> {{r.ai.our_idea_de}}</p>
+{% if r.ai.series_de %}<ul class="mut" style="margin:4px 0 6px 18px;padding:0">{% for x in r.ai.series_de %}<li>{{x}}</li>{% endfor %}</ul>{% endif %}
+<div class="mut" style="font-size:13px">Beispiele: {% for e in r.examples[:4] %}<a href="{{e.url}}" target="_blank" rel="noopener">{{e.title[:60]}}</a> ({{'{:,}'.format(e.views).replace(',', '.')}} Aufrufe · {% if e.subs is not none %}{{'{:,}'.format(e.subs).replace(',', '.')}} Abos{% else %}Abos verborgen{% endif %}){{' · ' if not loop.last}}{% endfor %}</div></details>{% endfor %}
+{% endif %}</div>
 {% for bv in bench %}{% set b = bv.b %}<div class="card" id="bench"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:start">
 <div><h2>🏆 Was machen die besten Shorts der Nische?{% if bench|length > 1 %} – {{bv.topic}}{% endif %}</h2>
 <p class="mut">Die App holt jede Woche die meistgesehenen Shorts der letzten 30 Tage zu deinen Suchbegriffen (nur Titel, Beschreibung und Zahlen über die

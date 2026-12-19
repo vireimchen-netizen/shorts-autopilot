@@ -51,3 +51,9 @@ Anwenden **nur nach OK**:
   `.venv/bin/python main.py agent benchmark-rules --topic NAME --file regeln.json`
 
 Feeds vorher prüfen (RSS/Atom muss erreichbar sein). Keine Werte erfinden; Zahlen nur aus den JSON-Daten.
+
+## Nischen-Finder (welche Themen gehen viral?)
+`.venv/bin/python main.py agent niches` zeigt die letzte Auswertung über 30 Themen (Punktzahl, Median-Aufrufe,
+Anteil Durchbrüche kleiner/neuer Kanäle, Kinder-Anteil, Machbarkeit, KI-Einschätzung der Top 5).
+`--check` wertet neu aus (ca. 3.100 YouTube-Einheiten – nur nach Rückfrage beim Nutzer).
+

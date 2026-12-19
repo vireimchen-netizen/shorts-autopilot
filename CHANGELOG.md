@@ -1,5 +1,15 @@
 # Neuerungen
 
+## 2.29.0 – Nischen-Finder
+- 🧭 Reiter „Auswertung“ → „Nischen-Finder“: wertet die meistgesehenen Shorts der letzten 30 Tage zu 30 Themen aus
+  (Kugel-Simulationen, Murmelrennen, Fakten, Rätsel, Weltraum, Geschichte, Größenvergleiche, KI-News …).
+- Rangliste mit Chancen-Punktzahl: Reichweite, Durchbrüche kleiner Kanäle (< 20.000 Abos mit ≥ 300.000 Aufrufen),
+  Erfolge neuer Kanäle, Konkurrenz-Dominanz, Machbarkeit für die App, Abzug für Kinderinhalte.
+- Für die 5 besten Themen: KI-Einschätzung von Format, Viral-Mechanik, eigener Format-Idee und ersten 3 Shorts,
+  dazu Beispiel-Shorts mit Kanalgröße.
+- Kostet ca. 3.100 von 10.000 YouTube-Einheiten des Tages (kostenlos) – nur gelegentlich starten.
+- Für Claude: `python main.py agent niches [--check]`.
+
 ## 2.28.0 – 3D-Moderator aus Blender
 - 🤖 Eigener 3D-Roboter mit LED-Gesicht (Reiter „Avatar“ → „🤖 3D-Moderator“): einmal in hoher Qualität mit Blender
   gerendert (6-s-Schleife mit Kopfbewegung, Atmen, Blinzeln, Neon-Studio mit Tiefenschärfe), danach in jedem Short

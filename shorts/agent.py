@@ -19,6 +19,7 @@
   python main.py agent script-review ID --file BEWERTUNG.json   # Claude-Bewertung speichern
   python main.py agent sources --topic T              # jede Quelle testen + Bilanz (Skripte, Ø Note, freigegeben)
   python main.py agent benchmark --topic T [--check]  # Top-Shorts der Nische + abgeleitete Regeln (--check = neu analysieren)
+  python main.py agent niches [--check]             # Nischen-Finder: welche Themen gehen viral (--check = neu, ca. 3.100 Einheiten)
   python main.py agent benchmark-rules --topic T --file REGELN.json   # Claudes eigene Regeln ({"rules": [...]}) – gehen an die Skript-KI
   python main.py agent ideas --topic T [--limit N]   # aktuelle Story-Ideen mit Trend-Wert (für Claude)
   python main.py agent produce --topic T --file SKRIPT.json [--check]
@@ -282,6 +283,16 @@ def run(cfg, db, a):
             b = benchmark.load(cfg, t["name"])
         _out({"topic": t["name"], "used_for_scripts": t.get("benchmark_use", True), "benchmark": b,
               "prompt_block": benchmark.prompt_block(cfg, t)})
+    elif cmd == "niches":
+        from . import niches
+        if a.check:
+            import contextlib
+            import io
+            with contextlib.redirect_stdout(io.StringIO()):
+                r = niches.run(cfg, log=lambda *_: None)
+        else:
+            r = niches.load(cfg)
+        _out(r or {"rows": [], "hint": "Noch keine Auswertung – mit --check starten (ca. 3.100 YouTube-Einheiten)."})
     elif cmd == "benchmark-rules":
         from . import benchmark
         t = _topic(cfg, a.topic)
