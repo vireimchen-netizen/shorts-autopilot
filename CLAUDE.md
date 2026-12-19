@@ -7,6 +7,9 @@
   Sie nutzen `.venv/bin/python main.py agent …` (JSON; ohne `.venv` → `python3`). Hilfe: `.venv/bin/python main.py agent help`.
 - Die Web-App läuft als systemd-Dienst (Port 8080). `config.yaml`, `data/`, Tokens und Schlüssel sind geheim:
   nie ausgeben, nie committen.
+- Selbstständig arbeiten: Was Claude selbst erledigen kann (Daten lesen und auswerten, Status prüfen, testen,
+  entwickeln, andere eigene Sitzungen des Nutzers fragen), selbst erledigen statt den Nutzer zu bitten.
+  Nur nachfragen bei: Öffentlichem (s. u.), Kosten (z. B. Higgsfield-Credits), Löschen und Zugangsdaten.
 - Alles, was öffentlich wirkt (Freigeben, Posten, Kanal-Einstellungen ändern), nur nach ausdrücklichem OK.
 - Auf dem Server (App-Ordner, Remote Control) ist dies die laufende Installation: Branch `main` nicht verlassen,
   keine Commits, kein `git checkout`/`switch`/`stash`, keine Code-Änderungen – sonst funktioniert
