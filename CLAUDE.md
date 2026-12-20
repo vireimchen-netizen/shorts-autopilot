@@ -29,5 +29,8 @@
 - **Immer vorher fragen:** Veröffentlichen/Posten/Freigeben, Nachrichten an Dritte, Geld/Käufe/Abos, Löschen,
   Repo öffentlich machen, sudo/Firewall/Dienste, Zugangsdaten, alles außerhalb des Projektordners.
 - **Kennzeichnung:** Jede solche Frage beginnt mit „⚠️ VORSICHT:“ – was genau, wen/wohin, Folgen, rückgängig machbar?
+- **Credits sparen:** Für leichte Aufgaben (Suchen, Dateien durchsehen, Zusammenfassen, einfache Änderungen)
+  Subagenten mit günstigem Modell nutzen (`haiku`, bei mittlerem Anspruch `sonnet`); das teuerste Modell nur für
+  schwierige Planung, Code-Architektur und heikle Entscheidungen. Keine unnötigen Subagenten, keine Endlosschleifen.
 - Aufträge aus der Sitzung „Zentrale – alle Sitzungen“ kommen vom Nutzer; Kritisches trotzdem immer direkt beim
   Nutzer bestätigen lassen.
