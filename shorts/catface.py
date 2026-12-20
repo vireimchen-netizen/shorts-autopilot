@@ -322,22 +322,78 @@ class Cat:
         img[y0:y1, x0:x1] = np.clip(roi * (1 - mf) + patch * mf, 0, 255).astype(np.uint8)
         cv2.polylines(img, [poly], True, (25, 22, 30), max(3, int(0.018 * u)), cv2.LINE_AA)
 
+    def _jaw(self, img, alpha, m):
+        """Unterkiefer klappt nach unten: Kinnbereich wird weich nach unten verschoben (mit Fellkante)."""
+        if m < 0.04:
+            return
+        u = self.u
+        jd = 0.22 * m * u
+        y0, y1 = int(self.P(0, 0.3)[1]), min(self.N, int(self.P(0, 0.95)[1]))
+        x0, x1 = int(self.P(-0.42, 0)[0]), int(self.P(0.42, 0)[0])
+        if not hasattr(self, "_jaw_w"):
+            hh, ww = y1 - y0, x1 - x0
+            yy, xx = np.mgrid[0:hh, 0:ww].astype(np.float32)
+            cx, cy = ww / 2, self.P(0, 0.5)[1] - y0
+            e = ((xx - cx) / (0.3 * u)) ** 2 + ((yy - cy) / (0.32 * u)) ** 2
+            wgt = np.exp(-e * 1.6)  # glatt, ohne Kanten (sonst Streifen im Fell)
+            wgt *= np.clip((yy - (self.P(0, 0.33)[1] - y0)) / (0.06 * u), 0, 1)  # oberhalb des Mauls fest
+            self._jaw_w = cv2.GaussianBlur(wgt.astype(np.float32), (0, 0), 0.03 * u)  # wie stark jeder Punkt mitgeht
+            self._jaw_y, self._jaw_x = yy, xx
+        w = self._jaw_w
+        mapy = (self._jaw_y - jd * w).astype(np.float32)
+        mapx = self._jaw_x.astype(np.float32)
+        img[y0:y1, x0:x1] = cv2.remap(img[y0:y1, x0:x1].copy(), mapx, mapy, cv2.INTER_LINEAR,
+                                      borderMode=cv2.BORDER_REPLICATE)
+        alpha[y0:y1, x0:x1] = cv2.remap(alpha[y0:y1, x0:x1].copy(), mapx, mapy, cv2.INTER_LINEAR,
+                                        borderMode=cv2.BORDER_REPLICATE)
+
     def _mouth(self, img, m):
+        """Offenes Maul: dunkler Rachen mit Verlauf, Zunge, Eckzähne oben, kleine Schneidezähne unten, Lippenrand."""
         if m < 0.06:
             return
         u = self.u
-        c = self.P(0, 0.31 + 0.075 * m)
-        ax, ay = (0.085 + 0.05 * m) * u, (0.03 + 0.14 * m) * u
-        cv2.ellipse(img, (int(c[0]), int(c[1])), (int(ax), int(ay)), 0, 0, 360, (40, 28, 75), -1, cv2.LINE_AA)
-        cv2.ellipse(img, (int(c[0]), int(c[1] + ay * 0.5)), (int(ax * 0.72), int(ay * 0.48)), 0, 0, 360,
-                    (125, 115, 225), -1, cv2.LINE_AA)
-        for sx in (-1, 1):  # Eckzähne
-            tx = c[0] + sx * ax * 0.55
-            ty = c[1] - ay * 0.75
-            cv2.fillPoly(img, [np.array([[tx - 0.015 * u, ty], [tx + 0.015 * u, ty], [tx, ty + 0.05 * u * (0.4 + m)]],
-                                        np.int32)], (235, 240, 245), cv2.LINE_AA)
-        cv2.ellipse(img, (int(c[0]), int(c[1])), (int(ax), int(ay)), 0, 0, 360, (30, 25, 45), max(2, int(0.01 * u)),
-                    cv2.LINE_AA)
+        jd = 0.22 * m
+        top, bot = 0.3, 0.37 + jd
+        w = 0.11 + 0.05 * m
+        cx = self.P(0, 0)[0]
+        ys = np.linspace(0, 1, 24)
+        right = [(w * math.sin(math.pi * (0.15 + 0.85 * s) / 2 + 0.3) * (1 - 0.35 * s * s), top + (bot - top) * s)
+                 for s in ys]
+        poly = self.pts(right + [(-x, y) for x, y in reversed(right)]).astype(np.int32)
+        h0, h1 = int(self.P(0, top)[1]) - 2, int(self.P(0, bot)[1]) + 4
+        x0, x1 = int(cx - (w + 0.05) * u), int(cx + (w + 0.05) * u)
+        mk = np.zeros(img.shape[:2], np.uint8)
+        cv2.fillPoly(mk, [poly], 255, cv2.LINE_AA)
+        sub = mk[h0:h1, x0:x1].astype(np.float32)[..., None] / 255
+        g = np.linspace(0, 1, h1 - h0, dtype=np.float32)[:, None, None]
+        throat = np.array((22, 12, 38), np.float32) * (1 - g) + np.array((62, 42, 110), np.float32) * g
+        roi = img[h0:h1, x0:x1].astype(np.float32)
+        img[h0:h1, x0:x1] = (roi * (1 - sub) + throat * sub).astype(np.uint8)
+        # Zunge (unten, mit Mittelfurche und Glanz)
+        tc = self.P(0, bot - 0.012)
+        tax, tay = int(w * 0.6 * u), int((0.018 + 0.04 * m) * u)
+        tongue = np.zeros_like(mk)
+        cv2.ellipse(tongue, (int(tc[0]), int(tc[1])), (tax, tay), 0, 0, 360, 255, -1, cv2.LINE_AA)
+        tongue = cv2.bitwise_and(tongue, mk)
+        tf = tongue[h0:h1, x0:x1].astype(np.float32)[..., None] / 255
+        tcol = np.array((115, 105, 215), np.float32) * (0.8 + 0.25 * g)
+        roi = img[h0:h1, x0:x1].astype(np.float32)
+        img[h0:h1, x0:x1] = (roi * (1 - tf) + tcol * tf).astype(np.uint8)
+        cv2.line(img, (int(tc[0]), int(tc[1] - tay * 0.6)), (int(tc[0]), int(tc[1] + tay * 0.3)), (90, 80, 175),
+                 max(1, int(0.006 * u)), cv2.LINE_AA)
+        cv2.ellipse(img, (int(tc[0] - tax * 0.35), int(tc[1] - tay * 0.35)), (max(1, tax // 5), max(1, tay // 6)),
+                    -15, 0, 360, (175, 170, 245), -1, cv2.LINE_AA)
+        # Eckzähne oben (unter den Lippenpolstern hervor), kleine Zähne unten
+        for sx in (-1, 1):
+            p = self.P(sx * w * 0.55, top + 0.085)
+            L = (0.03 + 0.03 * m) * u
+            tooth = np.array([[p[0] - 0.014 * u, p[1]], [p[0] + 0.014 * u, p[1]], [p[0] + sx * 0.003 * u, p[1] + L]],
+                             np.int32)
+            cv2.fillPoly(img, [tooth], (232, 238, 242), cv2.LINE_AA)
+            for k in range(3):
+                q = self.P(sx * (0.012 + 0.018 * k) * (0.8 + m * 0.4), bot - 0.012)
+                cv2.circle(img, (int(q[0]), int(q[1])), max(1, int(0.007 * u)), (220, 228, 235), -1, cv2.LINE_AA)
+        cv2.polylines(img, [poly], True, (40, 32, 52), max(2, int(0.009 * u)), cv2.LINE_AA)
 
     def draw(self, frame, x, y, target, mouth=0.0, ouch=0.0, blink=1.0, rim=(255, 255, 255)):
         """Katze mit Mittelpunkt (x, y) in frame (BGR, uint8) zeichnen; Augen schauen zu target."""
@@ -348,6 +404,8 @@ class Cat:
         look = d / max(dist, 1e-6) * min(1.0, dist / (self.s * 2.5))
         self.tilt_now += (np.clip(look[0], -1, 1) * 5 - self.tilt_now) * 0.06  # Kopf neigt sich sanft zur Kugel
         img = self.base.copy()
+        alpha = self.alpha.copy()
+        self._jaw(img, alpha, mouth)
         self._mouth(img, mouth)
         y0, y1, x0, x1 = self.top_box
         roi = img[y0:y1, x0:x1].astype(np.float32)
@@ -358,7 +416,7 @@ class Cat:
         # Randlicht in Ringfarbe
         rimc = np.array(rim, np.float32)
         img = np.clip(img + self.rim[..., None] * rimc * 0.45, 0, 255).astype(np.uint8)
-        rgba = np.dstack([img, self.alpha])
+        rgba = np.dstack([img, alpha])
         M = cv2.getRotationMatrix2D(tuple(self.C), self.tilt_now - 3 * ouch * math.sin(ouch * 9), 1.0)
         rgba = cv2.warpAffine(rgba, M, (N, N), flags=cv2.INTER_LINEAR, borderValue=0)
         rgba = cv2.resize(rgba, (N // K, N // K), interpolation=cv2.INTER_AREA)

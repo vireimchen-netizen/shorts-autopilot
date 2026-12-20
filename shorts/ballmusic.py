@@ -20,6 +20,7 @@ import cv2
 import numpy as np
 
 from . import config as C
+from . import meow
 from .catface import Cat
 
 W, H, FPS, SR = 1080, 1920, 60, 44100
@@ -308,14 +309,17 @@ def render(out: Path, melody, song_title, song_by, name="Mochi", character="cat"
     melody = [m if isinstance(m, tuple) else (m, 1.0) for m in melody]
     rnd = random.Random(seed)
     top, bottom, hue0 = rnd.choice(PALETTES)
-    timbre = rnd.choice(TIMBRES)
+    timbre = "meow" if character == "cat" else rnd.choice(TIMBRES)
     title_tpl = rnd.choice(TITLES if character == "cat" else [x for x in TITLES if "{n}" not in x])
     cx, cy, R = W / 2, H * 0.52, 430.0
     HR = 132.0 if character == "cat" else 0.0
     cat = Cat(HR, seed=7) if character == "cat" else None  # immer dieselbe Mochi (rote Tigerkatze)
-    times, end_t = note_times(melody, beat)
+    times, end_t = note_times(melody, beat, start=0.35)  # sofort los – kein toter Anfang
     g0 = gravity_for(times)
     notes = [m for m, _ in melody[:len(times)]]
+    durs = [min((times[i + 1] - times[i]) if i + 1 < len(times) else 9, melody[i][1] * beat)
+            for i in range(len(times))]
+    meow_len = [float(np.clip(d * 0.92, 0.16, 0.75)) for d in durs]
     r0, rmax = 26.0, R * (0.2 if character == "cat" else 0.36)
     radii = [min(r0 * 1.02 ** i, rmax) for i in range(len(times) + 1)]
     start = np.array([cx + rnd.uniform(-140, 140), cy - R * 0.62])
@@ -330,7 +334,9 @@ def render(out: Path, melody, song_title, song_by, name="Mochi", character="cat"
     _, g, arcs, kinds = best
     hits, trail, notes_played = [], [], 0
     flash = mouth = ouch = 0.0
-    reveal = 3.0
+    reveal = 2.8
+    loop_fade = 0.35  # letzte Bilder blenden ins erste über → nahtlose Endlosschleife
+    first = None
     done_at = end_t + 0.3
     bg = np.zeros((H, W, 3), np.uint8)
     for y in range(H):
@@ -353,11 +359,13 @@ def render(out: Path, melody, song_title, song_by, name="Mochi", character="cat"
                 break
             pos = pos_at(arcs, t, g)
             while notes_played < len(times) and times[notes_played] <= t + 1e-6:
-                hits.append((times[notes_played], notes[notes_played], pos.copy()))
+                hits.append((times[notes_played], notes[notes_played], pos.copy(), durs[notes_played]))
                 if kinds[notes_played] == "head":
                     ouch = 1.0
                 notes_played += 1
-                flash = mouth = 1.0
+                flash = 1.0
+                if character != "cat":
+                    mouth = 1.0
             r = radii[notes_played]
             if notes_played == len(times):  # nach dem letzten Ton: Kugel zerplatzt sanft
                 r *= max(0.0, 1 - (t - times[-1]) / 0.45)
@@ -377,13 +385,22 @@ def render(out: Path, melody, song_title, song_by, name="Mochi", character="cat"
                 cv2.circle(img, (int(pos[0]), int(pos[1])), int(r), _hsv(hue + 0.5, 0.75, 1.0), -1, cv2.LINE_AA)
                 cv2.circle(img, (int(pos[0] - r * 0.3), int(pos[1] - r * 0.3)), max(2, int(r * 0.12)),
                            (235, 235, 235), -1, cv2.LINE_AA)
-            for ht, _, hp in hits[-6:]:
+            prog = notes_played / max(1, len(times))  # Fortschrittsring: man will sehen, wie er voll wird
+            if prog > 0:
+                cv2.ellipse(img, (int(cx), int(cy)), (int(R + 30), int(R + 30)), -90, 0, 360 * prog,
+                            (90, 235, 255), 7, cv2.LINE_AA)
+            for ht, _, hp, _ in hits[-6:]:
                 age = t - ht
                 if age < 0.5:
                     cv2.circle(img, (int(hp[0]), int(hp[1])), int(10 + 160 * age), _hsv(hue + 0.15, 0.6, 1 - age * 2),
                                3, cv2.LINE_AA)
             img = _glow(img)
             if character == "cat":
+                mouth = 0.0
+                for j in range(max(0, len(hits) - 3), len(hits)):  # Maul folgt dem Miau (m-i-a-u)
+                    x = (t - hits[j][0]) / meow_len[j]
+                    if 0 <= x <= 1:
+                        mouth = max(mouth, float(meow.mouth_curve(x)))
                 bl = 1.0
                 for bt in blinks:
                     if abs(t - bt) < 0.09:
@@ -400,8 +417,14 @@ def render(out: Path, melody, song_title, song_by, name="Mochi", character="cat"
                 img = _over(img, head)
             cnt = f"{notes_played}/{len(notes)}"
             (tw, _), _ = cv2.getTextSize(cnt, cv2.FONT_HERSHEY_DUPLEX, 2.4, 5)
-            cv2.putText(img, cnt, ((W - tw) // 2, int(cy + R + 150)), cv2.FONT_HERSHEY_DUPLEX, 2.4, ring, 5,
-                        cv2.LINE_AA)
+            for col, th in (((20, 10, 30), 12), ((255, 255, 255), 5)):  # weiß mit dunklem Rand – überall lesbar
+                cv2.putText(img, cnt, ((W - tw) // 2, int(cy + R + 150)), cv2.FONT_HERSHEY_DUPLEX, 2.4, col, th,
+                            cv2.LINE_AA)
+            if first is None:
+                first = img.copy()
+            elif t > done_at + reveal - loop_fade:
+                k = min(1.0, (t - (done_at + reveal - loop_fade)) / loop_fade)
+                img = cv2.addWeighted(img, 1 - k, first, k, 0)
             enc.stdin.write(img.tobytes())
             flash *= 0.85
             mouth *= 0.82
@@ -414,7 +437,11 @@ def render(out: Path, melody, song_title, song_by, name="Mochi", character="cat"
         raise RuntimeError("Video fehlgeschlagen: " + enc.stderr.read().decode(errors="ignore")[-300:])
     secs = f / FPS
     wav = out.with_suffix(".wav")
-    _write_wav(wav, synth([(h[0], h[1]) for h in hits], secs, timbre))
+    if timbre == "meow":
+        audio = meow.sing([(h[0], h[1], h[3]) for h in hits], secs, seed=rnd.randrange(1 << 30))
+    else:
+        audio = synth([(h[0], h[1]) for h in hits], secs, timbre)
+    _write_wav(wav, audio)
     p = subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(tmp), "-i", str(wav), "-c:v", "copy", "-c:a", "aac",
                         "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(out)], capture_output=True,
                        text=True)

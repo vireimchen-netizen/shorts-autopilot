@@ -1,5 +1,13 @@
 # Neuerungen
 
+## 2.31.0 – Mochi singt Miau
+- 🐱 Mochi singt die Melodie jetzt selbst: jeder Ton ist ein Miau in der passenden Tonhöhe (synthetisch erzeugt –
+  „m-i-a-u“ mit echtem Tonhöhen- und Klangverlauf, keine fremden Aufnahmen).
+- Das Maul folgt jedem Miau: Der Unterkiefer klappt herunter, man sieht Rachen, Zunge, Eckzähne und kleine Zähne.
+- Mehr Suchtfaktor: nahtlose Endlosschleife (das Ende blendet ins erste Bild über – Zuschauer schauen automatisch
+  ein zweites Mal), sofortiger Start ohne Leerlauf, Fortschrittsring um den Kreis, gut lesbarer Zähler.
+- Ohne Figur bleiben die Instrument-Klänge (Glocke, Marimba, Klavier, Synth).
+
 ## 2.30.2 – Kugel-Musik im Takt
 - 🎵 Jede Berührung des Rings ist jetzt genau ein Ton – und kein Ton ohne Berührung. Die Melodie gibt mit ihrem
   echten Rhythmus die Zeitpunkte vor, die Flugbahn wird so berechnet, dass die Kugel genau dann aufprallt
