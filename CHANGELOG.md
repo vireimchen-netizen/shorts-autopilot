@@ -1,5 +1,18 @@
 # Neuerungen
 
+## 2.32.0 – Escape the Rings & Team-Battle
+- 🔓 Neues Format „Escape the Rings“: Eine Kugel springt in 8–11 sich drehenden Ringen um Mochi; fliegt sie durch
+  eine Lücke, zerspringt der Ring (Splitter, Klirren). „Rings left: 7“, am Ende „ESCAPED! 193 bounces“ –
+  „Guess how many bounces!“ bringt Tipps in die Kommentare.
+- 🔵🔴 Neues Format „Team-Battle“: Blau gegen Rot in denselben Ringen, Kugeln stoßen sich ab; wer eine Lücke
+  trifft, sprengt den Ring und bekommt den Punkt. „Comment your team!“, am Ende „RED WINS! 3 : 6“.
+- Jeder Aufprall ist ein Miau (Töne aus den ausgewählten Liedern), Mochi schaut immer auf die Kugel, die dem
+  Ausgang am nächsten ist, und jubelt am Ende. Nahtlose Endlosschleife wie bei der Kugel-Musik.
+- Die Simulation wird vorab durchgerechnet: 18–45 s lang, der erste Ring zerspringt nach 1–3 s (schneller Einstieg),
+  bleibt die Kugel zu lange hängen, wächst die Lücke langsam. Battle endet nie unentschieden.
+- Im Kugel-Musik-Thema unter „Quellen“ die Formate anhaken – die App wechselt automatisch ab, damit man sieht,
+  was am besten ankommt. Kostenlos, ca. 1,5–2 Min. Rechenzeit pro Short.
+
 ## 2.31.0 – Mochi singt Miau
 - 🐱 Mochi singt die Melodie jetzt selbst: jeder Ton ist ein Miau in der passenden Tonhöhe (synthetisch erzeugt –
   „m-i-a-u“ mit echtem Tonhöhen- und Klangverlauf, keine fremden Aufnahmen).

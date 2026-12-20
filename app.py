@@ -594,6 +594,7 @@ def ballmusic_save():
     b["character"] = "cat" if f.get("character") == "cat" else "none"
     b["name"] = (f.get("name") or "Mochi").strip()[:20] or "Mochi"
     b["songs"] = [k for k in f.getlist("songs") if k in ballmusic.MELODIES]
+    b["formats"] = [k for k in f.getlist("formats") if k in ballmusic.FORMATS] or ["music"]
     custom, bad = [], []
     for line in (f.get("custom") or "").splitlines():
         parts = [p.strip() for p in line.split("|")]
@@ -620,7 +621,7 @@ def _ball_view(c, tn):
     if not t or t.get("mode") != "ballmusic":
         return None
     s = ballmusic.settings(t)
-    return {"s": s, "lib": list(ballmusic.MELODIES.items()),
+    return {"s": s, "lib": list(ballmusic.MELODIES.items()), "formats": list(ballmusic.FORMATS.items()),
             "custom": "\n".join(f"{x['title']} | {x.get('by', '')} | {x['notes']}" for x in s["custom"])}
 
 
@@ -1957,6 +1958,10 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 folgt der Kugel mit den Augen und singt mit. Zuschauer raten das Lied in den Kommentaren, am Ende wird es verraten.
 Komplett per Code: keine KI, keine Kosten, ca. 1–3 Min. Rechenzeit pro Short. Farben und Klang wechseln automatisch.</p>
 <form method="post" action="/ballmusic/save">
+<p style="margin:0 0 4px"><b>Formate</b> – die App wechselt ab (immer das, das am längsten nicht dran war), damit du siehst, was am besten ankommt:</p>
+<div class="row">{% for k, lab in bm.formats %}<label><input type="checkbox" name="formats" value="{{k}}" {{'checked' if k in bm.s.formats}}> {{lab}}</label>{% endfor %}</div>
+<p class="mut" style="margin:4px 0 10px">🔓 Escape: Kugel muss durch die Lücken von 8–11 drehenden Ringen, jeder Ring zerspringt.
+🔵🔴 Battle: Blau gegen Rot – wer mehr Ringe sprengt, gewinnt („Comment your team!“). Jeder Aufprall ist ein Miau.</p>
 <div class="row"><label>Shorts pro Lauf<br><input type="number" name="per_run" min="1" max="5" value="{{bm.s.per_run}}"></label>
 <label>Figur in der Mitte<br><select name="character"><option value="cat" {{'selected' if bm.s.character=='cat'}}>🐱 Katze</option><option value="none" {{'selected' if bm.s.character!='cat'}}>Keine (nur Kugel)</option></select></label>
 <label>Name der Figur<br><input type="text" name="name" maxlength="20" value="{{bm.s.name}}"></label></div>

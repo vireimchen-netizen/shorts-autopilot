@@ -9,6 +9,7 @@ Melodien: gemeinfreie Stücke (Klassik, Volkslieder) oder eigene Noten aus den E
 """
 from __future__ import annotations
 
+import json
 import random
 import re
 import subprocess
@@ -99,7 +100,26 @@ def settings(t):
     b = t.get("ballmusic") or {}
     return {"per_run": max(1, min(5, int(b.get("per_run", 1)))), "character": b.get("character", "cat"),
             "name": (b.get("name") or "Mochi")[:20], "songs": b["songs"] if "songs" in b else list(MELODIES),
-            "custom": [c for c in (b.get("custom") or []) if c.get("title") and c.get("notes")]}
+            "custom": [c for c in (b.get("custom") or []) if c.get("title") and c.get("notes")],
+            "formats": [f for f in (b.get("formats") or list(FORMATS)) if f in FORMATS] or ["music"]}
+
+
+FORMATS = {"music": "🎵 Lied erraten", "escape": "🔓 Escape the Rings", "battle": "🔵🔴 Team-Battle"}
+
+
+def pick_format(db, t):
+    """Format, das in diesem Thema am längsten nicht dran war (zum Testen, was am besten ankommt)."""
+    last = {}
+    for r in db.q("SELECT features, created_at FROM clips WHERE topic=?", (t["name"],)):
+        try:
+            fmt = json.loads(r["features"] or "{}").get("format")
+        except ValueError:
+            continue
+        fmt = "music" if fmt == "ballmusic" else fmt
+        last[fmt] = max(last.get(fmt, 0), r["created_at"] or 0)
+    fmts = settings(t)["formats"]
+    random.shuffle(fmts)
+    return min(fmts, key=lambda f: last.get(f, 0))
 
 
 def songs(t):
@@ -459,6 +479,10 @@ def run_topic(cfg, db, t, phase="all", log=print):
     s = settings(t)
     made = 0
     for _ in range(s["per_run"]):
+        fmt = pick_format(db, t)
+        if fmt in ("escape", "battle"):
+            made += _run_sim(cfg, db, t, s, fmt, log)
+            continue
         key, title, by, notes_txt, beat, custom = pick_song(db, t)
         notes = parse_melody(notes_txt)
         if len(notes) < 8:
@@ -486,3 +510,34 @@ def run_topic(cfg, db, t, phase="all", log=print):
         log(f"  ✅ Short fertig ({info['seconds']:.0f} s, {info['notes']} Töne, Klang: {info['timbre']}, "
             f"{time.time() - t0:.0f} s Rechenzeit)")
     return made
+
+
+def _run_sim(cfg, db, t, s, fmt, log):
+    from . import escape
+    key, title, by, notes_txt, beat, custom = pick_song(db, t)
+    notes = parse_melody(notes_txt) or [(60, 1)]
+    sid = f"ball{fmt}:{key}:{int(time.time())}"
+    out = C.work_dir(cfg) / "clips" / re.sub(r"[^\w-]+", "_", t["name"]) / f"{sid.replace(':', '_')}.mp4"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    log(f"  {FORMATS[fmt]}: Simulation läuft (Miau-Töne aus „{title}“) …")
+    t0 = time.time()
+    info = escape.render(out, fmt, notes, s["name"], s["character"], seed=sid, log=log)
+    lic = ("Eigener Inhalt (Physik-Simulation, selbst erzeugte Töne) | Töne: " + title
+           + (" (eigene Noten)" if custom else " (gemeinfrei)"))
+    db.add_source({"id": sid, "title": FORMATS[fmt], "channel": "Simulation", "webpage_url": "", "view_count": 0},
+                  lic, None)
+    if fmt == "escape":
+        text = (f"{info['rings']} spinning rings, one ball. Every bounce is a meow, every ring shatters. "
+                f"How many bounces did you guess? 👇")
+        hook = "Can the ball escape all the rings?"
+    else:
+        text = "Blue vs Red: whoever flies through a gap breaks the ring. Which team did you pick? 🔵🔴👇"
+        hook = "Blue vs Red – who breaks more rings?"
+    db.add_clip(sid, out, {"start": 0, "end": info["seconds"], "title": info["title"], "text": text, "score": 6.0,
+                           "features": {"format": fmt, "rings": info["rings"], "bounces": info["bounces"],
+                                        "score": info["score"]}, "hook": hook}, t["name"], "en")
+    db.exec("UPDATE clips SET hashtags=? WHERE path=?", (info["hashtags"], str(out)))
+    log(f"  ✅ Short fertig ({info['seconds']:.0f} s, {info['rings']} Ringe, {info['bounces']} Aufpralle"
+        + (f", {info['score'][0]}:{info['score'][1]}" if fmt == "battle" else "")
+        + f", {time.time() - t0:.0f} s Rechenzeit)")
+    return 1
