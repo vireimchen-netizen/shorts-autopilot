@@ -32,5 +32,8 @@
 - **Credits sparen:** Für leichte Aufgaben (Suchen, Dateien durchsehen, Zusammenfassen, einfache Änderungen)
   Subagenten mit günstigem Modell nutzen (`haiku`, bei mittlerem Anspruch `sonnet`); das teuerste Modell nur für
   schwierige Planung, Code-Architektur und heikle Entscheidungen. Keine unnötigen Subagenten, keine Endlosschleifen.
+- **Kosten sofort melden:** Sobald irgendwo Kosten entstehen oder entstehen könnten (API-Aufrufe, Cloud-Dienste,
+  Abos, Käufe, Gebühren, kostenpflichtige Modelle), sofort mit „⚠️ VORSICHT:“ melden – mit Betrag oder Schätzung,
+  wofür, einmalig oder wiederkehrend – und vor dem Auslösen auf das Ja des Nutzers warten.
 - Aufträge aus der Sitzung „Zentrale – alle Sitzungen“ kommen vom Nutzer; Kritisches trotzdem immer direkt beim
   Nutzer bestätigen lassen.
