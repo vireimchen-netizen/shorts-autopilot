@@ -101,7 +101,8 @@ def settings(t):
     return {"per_run": max(1, min(5, int(b.get("per_run", 1)))), "character": b.get("character", "cat"),
             "name": (b.get("name") or "Mochi")[:20], "songs": b["songs"] if "songs" in b else list(MELODIES),
             "custom": [c for c in (b.get("custom") or []) if c.get("title") and c.get("notes")],
-            "formats": [f for f in (b.get("formats") or list(FORMATS)) if f in FORMATS] or ["music"]}
+            "formats": [f for f in (b.get("formats") or list(FORMATS)) if f in FORMATS] or ["music"],
+            "sound": b.get("sound") if b.get("sound") in ("auto", "meow", "instrument") else "auto"}
 
 
 FORMATS = {"music": "🎵 Lied erraten", "escape": "🔓 Escape the Rings", "battle": "🔵🔴 Team-Battle"}
@@ -323,13 +324,14 @@ def pos_at(arcs, t, g):
 
 
 # ------------------------------------------------------------------ Video
-def render(out: Path, melody, song_title, song_by, name="Mochi", character="cat", seed=None, log=print, beat=BEAT):
+def render(out: Path, melody, song_title, song_by, name="Mochi", character="cat", seed=None, log=print, beat=BEAT,
+           sound="auto"):
     """Ein Short rendern. melody: [(MIDI, Schläge)] oder [MIDI]. Jeder Aufprall = genau ein Ton, im Rhythmus des
     Lieds. Rückgabe: dict mit Dauer, Anzahl Töne, Titel-Vorschlag."""
     melody = [m if isinstance(m, tuple) else (m, 1.0) for m in melody]
     rnd = random.Random(seed)
     top, bottom, hue0 = rnd.choice(PALETTES)
-    timbre = "meow" if character == "cat" else rnd.choice(TIMBRES)
+    timbre = "meow" if sound == "meow" or (sound == "auto" and character == "cat") else rnd.choice(TIMBRES)
     title_tpl = rnd.choice(TITLES if character == "cat" else [x for x in TITLES if "{n}" not in x])
     cx, cy, R = W / 2, H * 0.52, 430.0
     HR = 132.0 if character == "cat" else 0.0
@@ -494,7 +496,8 @@ def run_topic(cfg, db, t, phase="all", log=print):
         out.parent.mkdir(parents=True, exist_ok=True)
         log(f"  🎵 Kugel-Musik: „{title}“ ({len(notes)} Töne) …")
         t0 = time.time()
-        info = render(out, notes, title, by, s["name"], s["character"], seed=sid, log=log, beat=beat)
+        info = render(out, notes, title, by, s["name"], s["character"], seed=sid, log=log, beat=beat,
+                      sound=s["sound"])
         lic = ("Eigener Inhalt (Code-Animation, selbst erzeugte Töne) | Melodie: " + title + (f" – {by}" if by else "")
                + (" (eigene Noten – Cover, Rechte beim Rechteinhaber)" if custom else " (gemeinfrei)"))
         db.add_source({"id": sid, "title": title, "channel": by or "Traditional", "webpage_url": "",
@@ -519,25 +522,25 @@ def _run_sim(cfg, db, t, s, fmt, log):
     sid = f"ball{fmt}:{key}:{int(time.time())}"
     out = C.work_dir(cfg) / "clips" / re.sub(r"[^\w-]+", "_", t["name"]) / f"{sid.replace(':', '_')}.mp4"
     out.parent.mkdir(parents=True, exist_ok=True)
-    log(f"  {FORMATS[fmt]}: Simulation läuft (Miau-Töne aus „{title}“) …")
+    log(f"  {FORMATS[fmt]}: Simulation läuft (im Takt von „{title}“) …")
     t0 = time.time()
-    info = escape.render(out, fmt, notes, s["name"], s["character"], seed=sid, log=log)
+    info = escape.render(out, fmt, notes, title, by, beat, s["name"], s["character"], s["sound"], seed=sid, log=log)
     lic = ("Eigener Inhalt (Physik-Simulation, selbst erzeugte Töne) | Töne: " + title
            + (" (eigene Noten)" if custom else " (gemeinfrei)"))
     db.add_source({"id": sid, "title": FORMATS[fmt], "channel": "Simulation", "webpage_url": "", "view_count": 0},
                   lic, None)
     if fmt == "escape":
-        text = (f"{info['rings']} spinning rings, one ball. Every bounce is a meow, every ring shatters. "
-                f"How many bounces did you guess? 👇")
+        text = (f"{info['rings']} spinning rings, one ball – every bounce is the next note. "
+                f"Did you guess the song before the end? 👇")
         hook = "Can the ball escape all the rings?"
     else:
-        text = "Blue vs Red: whoever flies through a gap breaks the ring. Which team did you pick? 🔵🔴👇"
-        hook = "Blue vs Red – who breaks more rings?"
+        text = "Blue vs Red play the song together – who escapes first? Which team did you pick? 🔵🔴👇"
+        hook = "Blue vs Red – who escapes first?"
     db.add_clip(sid, out, {"start": 0, "end": info["seconds"], "title": info["title"], "text": text, "score": 6.0,
                            "features": {"format": fmt, "rings": info["rings"], "bounces": info["bounces"],
                                         "score": info["score"]}, "hook": hook}, t["name"], "en")
     db.exec("UPDATE clips SET hashtags=? WHERE path=?", (info["hashtags"], str(out)))
     log(f"  ✅ Short fertig ({info['seconds']:.0f} s, {info['rings']} Ringe, {info['bounces']} Aufpralle"
-        + (f", {info['score'][0]}:{info['score'][1]}" if fmt == "battle" else "")
+        + (f", Sieger {('Blau', 'Rot')[info['winner']]}" if fmt == "battle" else "")
         + f", {time.time() - t0:.0f} s Rechenzeit)")
     return 1

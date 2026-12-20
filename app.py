@@ -592,6 +592,7 @@ def ballmusic_save():
     except ValueError:
         pass
     b["character"] = "cat" if f.get("character") == "cat" else "none"
+    b["sound"] = f.get("sound") if f.get("sound") in ("auto", "meow", "instrument") else "auto"
     b["name"] = (f.get("name") or "Mochi").strip()[:20] or "Mochi"
     b["songs"] = [k for k in f.getlist("songs") if k in ballmusic.MELODIES]
     b["formats"] = [k for k in f.getlist("formats") if k in ballmusic.FORMATS] or ["music"]
@@ -1960,11 +1961,13 @@ Komplett per Code: keine KI, keine Kosten, ca. 1–3 Min. Rechenzeit pro Short. 
 <form method="post" action="/ballmusic/save">
 <p style="margin:0 0 4px"><b>Formate</b> – die App wechselt ab (immer das, das am längsten nicht dran war), damit du siehst, was am besten ankommt:</p>
 <div class="row">{% for k, lab in bm.formats %}<label><input type="checkbox" name="formats" value="{{k}}" {{'checked' if k in bm.s.formats}}> {{lab}}</label>{% endfor %}</div>
-<p class="mut" style="margin:4px 0 10px">🔓 Escape: Kugel muss durch die Lücken von 8–11 drehenden Ringen, jeder Ring zerspringt.
-🔵🔴 Battle: Blau gegen Rot – wer mehr Ringe sprengt, gewinnt („Comment your team!“). Jeder Aufprall ist ein Miau.</p>
+<p class="mut" style="margin:4px 0 10px">🔓 Escape: Kugel muss durch die Lücken von 5–9 drehenden Ringen, jeder Ring zerspringt.
+🔵🔴 Battle: Blau und Rot in zwei Ringsystemen – wer zuerst draußen ist, gewinnt („Comment your team!“).
+Bei allen Formaten ist jeder Aufprall genau der nächste Ton im Rhythmus des Lieds; am Ende wird das Lied verraten.</p>
 <div class="row"><label>Shorts pro Lauf<br><input type="number" name="per_run" min="1" max="5" value="{{bm.s.per_run}}"></label>
 <label>Figur in der Mitte<br><select name="character"><option value="cat" {{'selected' if bm.s.character=='cat'}}>🐱 Katze</option><option value="none" {{'selected' if bm.s.character!='cat'}}>Keine (nur Kugel)</option></select></label>
-<label>Name der Figur<br><input type="text" name="name" maxlength="20" value="{{bm.s.name}}"></label></div>
+<label>Name der Figur<br><input type="text" name="name" maxlength="20" value="{{bm.s.name}}"></label>
+<label>Klang<br><select name="sound"><option value="auto" {{'selected' if bm.s.sound=='auto'}}>Auto (Lied erraten: Miau, Escape/Battle: Instrument)</option><option value="meow" {{'selected' if bm.s.sound=='meow'}}>Immer Miau</option><option value="instrument" {{'selected' if bm.s.sound=='instrument'}}>Immer Instrument</option></select></label></div>
 <p style="margin:12px 0 4px"><b>Lieder (gemeinfrei)</b> – die App nimmt jeweils das, das am längsten nicht dran war:</p>
 <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px">{% for k, m in bm.lib %}
 <label><input type="checkbox" name="songs" value="{{k}}" {{'checked' if k in bm.s.songs}}> {{m[0]}} <span class="mut">· {{m[1]}}</span></label>{% endfor %}</div>

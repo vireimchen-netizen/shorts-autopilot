@@ -1,5 +1,18 @@
 # Neuerungen
 
+## 2.33.0 – Escape & Battle spielen die Melodie
+- 🎵 Escape the Rings und Team-Battle laufen jetzt im Takt des Lieds: Die Flugbahnen werden vorab berechnet, jeder
+  Aufprall ist genau der nächste Ton (mit Rhythmus, lange und kurze Töne). Die Ausbrüche durch die Lücken fallen
+  zwischen zwei Töne – die Drehung der Ringe wird so gewählt, dass die Lücke genau dann an der richtigen Stelle ist.
+  Kein Zufalls-Gebimmel mehr, das Lied ist klar zu erkennen.
+- 🎹 Klarer Instrumentenklang (Klavier, Glocke oder Marimba) statt Miau; Mochi singt stumm mit. Neue Einstellung
+  „Klang“: Auto (Lied erraten: Miau, Escape/Battle: Instrument), immer Miau oder immer Instrument.
+- Am Ende wird das Lied verraten („ESCAPED! / Song: Ode to Joy“) – Escape wird damit auch zum Lied-Rätsel.
+- 🔵🔴 Battle ist jetzt ein Rennen: zwei Ringsysteme nebeneinander (Blau links, Rot rechts, in Team-Farben),
+  Blau und Rot spielen abwechselnd die Töne, wer zuerst draußen ist, gewinnt. Mochi schaut von unten zu.
+- Ruhiger: weniger, aber größere Ringe, keine Kugel-Kollisionen, leiseres Klirren. Kurze Lieder werden bis zu 3×
+  wiederholt (Videos 20–28 s).
+
 ## 2.32.0 – Escape the Rings & Team-Battle
 - 🔓 Neues Format „Escape the Rings“: Eine Kugel springt in 8–11 sich drehenden Ringen um Mochi; fliegt sie durch
   eine Lücke, zerspringt der Ring (Splitter, Klirren). „Rings left: 7“, am Ende „ESCAPED! 193 bounces“ –
