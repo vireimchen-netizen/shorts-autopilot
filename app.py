@@ -1964,7 +1964,8 @@ Komplett per Code: keine KI, keine Kosten, ca. 1–3 Min. Rechenzeit pro Short. 
 <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px">{% for k, m in bm.lib %}
 <label><input type="checkbox" name="songs" value="{{k}}" {{'checked' if k in bm.s.songs}}> {{m[0]}} <span class="mut">· {{m[1]}}</span></label>{% endfor %}</div>
 <p style="margin:12px 0 4px"><b>Eigene Melodien</b> – eine pro Zeile: <code>Titel | Komponist | Noten</code>, z. B.
-<code>Mein Lied | Ich | C4 E4 G4 C5 G4 E4 C4</code> (Notennamen mit Oktave, # für Halbtöne).</p>
+<code>Mein Lied | Ich | C4 E4 G4:2 C5 G4:.5 E4:.5 C4:2</code> (Notenname mit Oktave, # für Halbtöne;
+„:2“ = doppelt so lang, „:.5“ = halb so lang – der Rhythmus bestimmt, wann die Kugel aufprallt).</p>
 <textarea name="custom" rows="4" style="width:100%">{{bm.custom}}</textarea>
 <div class="msg">⚠ Melodien aktueller Hits (z. B. Chart-Songs) sind Cover-Versionen: YouTube kann den Short für den Rechteinhaber
 beanspruchen (Einnahmen gehen an ihn) oder sperren – auf eigene Verantwortung. Gemeinfreie Lieder sind unbedenklich.</div>

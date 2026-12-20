@@ -9,7 +9,6 @@ Melodien: gemeinfreie Stücke (Klassik, Volkslieder) oder eigene Noten aus den E
 """
 from __future__ import annotations
 
-import math
 import random
 import re
 import subprocess
@@ -24,34 +23,45 @@ from . import config as C
 from .catface import Cat
 
 W, H, FPS, SR = 1080, 1920, 60, 44100
-NOTE_GAP = 0.24          # Mindestabstand zwischen zwei Tönen (Melodie bleibt erkennbar)
+MIN_GAP = 0.15           # kürzester Abstand zwischen zwei Aufprallen (s)
+BEAT = 0.42              # Standard-Länge eines Schlags (s), wenn das Lied nichts anderes sagt
 
-# Gemeinfreie Melodien als Notennamen (Oktave 4 = mittlere Lage). „-“ trennt nichts, nur Leerzeichen.
+# Gemeinfreie Melodien: Notenname mit Oktave (C4 = mittleres C), optional „:Länge“ in Schlägen (Standard 1).
+# Dritter Wert: Sekunden pro Schlag. Der Rhythmus bestimmt, wann die Kugel aufprallt.
 MELODIES = {
     "ode": ("Ode to Joy", "Beethoven",
-            "E4 E4 F4 G4 G4 F4 E4 D4 C4 C4 D4 E4 E4 D4 D4 E4 E4 F4 G4 G4 F4 E4 D4 C4 C4 D4 E4 D4 C4 C4 "
-            "D4 D4 E4 C4 D4 E4 F4 E4 C4 D4 E4 F4 E4 D4 C4 D4 G3 E4 E4 F4 G4 G4 F4 E4 D4 C4 C4 D4 E4 D4 C4 C4"),
+            "E4 E4 F4 G4 G4 F4 E4 D4 C4 C4 D4 E4 E4:1.5 D4:0.5 D4:2 "
+            "E4 E4 F4 G4 G4 F4 E4 D4 C4 C4 D4 E4 D4:1.5 C4:0.5 C4:2 "
+            "D4 D4 E4 C4 D4 E4:0.5 F4:0.5 E4 C4 D4 E4:0.5 F4:0.5 E4 D4 C4 D4 G3:2 "
+            "E4 E4 F4 G4 G4 F4 E4 D4 C4 C4 D4 E4 D4:1.5 C4:0.5 C4:2", 0.4),
     "twinkle": ("Twinkle Twinkle Little Star", "Traditional",
-                "C4 C4 G4 G4 A4 A4 G4 F4 F4 E4 E4 D4 D4 C4 G4 G4 F4 F4 E4 E4 D4 G4 G4 F4 F4 E4 E4 D4 "
-                "C4 C4 G4 G4 A4 A4 G4 F4 F4 E4 E4 D4 D4 C4"),
+                "C4 C4 G4 G4 A4 A4 G4:2 F4 F4 E4 E4 D4 D4 C4:2 G4 G4 F4 F4 E4 E4 D4:2 "
+                "G4 G4 F4 F4 E4 E4 D4:2 C4 C4 G4 G4 A4 A4 G4:2 F4 F4 E4 E4 D4 D4 C4:2", 0.42),
     "elise": ("Für Elise", "Beethoven",
-              "E5 D#5 E5 D#5 E5 B4 D5 C5 A4 C4 E4 A4 B4 E4 G#4 B4 C5 E4 E5 D#5 E5 D#5 E5 B4 D5 C5 A4 "
-              "C4 E4 A4 B4 E4 C5 B4 A4"),
+              "E5:.5 D#5:.5 E5:.5 D#5:.5 E5:.5 B4:.5 D5:.5 C5:.5 A4:1.5 C4:.5 E4:.5 A4:.5 B4:1.5 E4:.5 G#4:.5 "
+              "B4:.5 C5:1.5 E4:.5 E5:.5 D#5:.5 E5:.5 D#5:.5 E5:.5 B4:.5 D5:.5 C5:.5 A4:1.5 C4:.5 E4:.5 A4:.5 "
+              "B4:1.5 E4:.5 C5:.5 B4:.5 A4:2", 0.5),
     "jingle": ("Jingle Bells", "James Lord Pierpont",
-               "E4 E4 E4 E4 E4 E4 E4 G4 C4 D4 E4 F4 F4 F4 F4 F4 E4 E4 E4 E4 D4 D4 E4 D4 G4 "
-               "E4 E4 E4 E4 E4 E4 E4 G4 C4 D4 E4 F4 F4 F4 F4 F4 E4 E4 E4 G4 G4 F4 D4 C4"),
+               "E4 E4 E4:2 E4 E4 E4:2 E4 G4 C4:1.5 D4:.5 E4:4 F4 F4 F4:1.5 F4:.5 F4 E4 E4 E4:.5 E4:.5 "
+               "E4 D4 D4 E4 D4:2 G4:2 E4 E4 E4:2 E4 E4 E4:2 E4 G4 C4:1.5 D4:.5 E4:4 "
+               "F4 F4 F4:1.5 F4:.5 F4 E4 E4 E4:.5 E4:.5 G4 G4 F4 D4 C4:4", 0.32),
     "frere": ("Frère Jacques", "Traditional",
-              "C4 D4 E4 C4 C4 D4 E4 C4 E4 F4 G4 E4 F4 G4 G4 A4 G4 F4 E4 C4 G4 A4 G4 F4 E4 C4 C4 G3 C4 C4 G3 C4"),
+              "C4 D4 E4 C4 C4 D4 E4 C4 E4 F4 G4:2 E4 F4 G4:2 G4:.75 A4:.25 G4:.5 F4:.5 E4 C4 "
+              "G4:.75 A4:.25 G4:.5 F4:.5 E4 C4 C4 G3 C4:2 C4 G3 C4:2", 0.42),
     "mountain": ("In the Hall of the Mountain King", "Grieg",
-                 "B3 C#4 D4 E4 F#4 D4 F#4 F4 C#4 F4 E4 C4 E4 B3 C#4 D4 E4 F#4 D4 F#4 B4 A4 F#4 D4 F#4 A4"),
+                 "B3:.5 C#4:.5 D4:.5 E4:.5 F#4:.5 D4:.5 F#4 F4:.5 C#4:.5 F4 E4:.5 C4:.5 E4 "
+                 "B3:.5 C#4:.5 D4:.5 E4:.5 F#4:.5 D4:.5 F#4:.5 B4:.5 A4:.5 F#4:.5 D4:.5 F#4:.5 A4:2", 0.5),
     "birthday": ("Happy Birthday", "Traditional",
-                 "C4 C4 D4 C4 F4 E4 C4 C4 D4 C4 G4 F4 C4 C4 C5 A4 F4 E4 D4 A#4 A#4 A4 F4 G4 F4"),
+                 "C4:.75 C4:.25 D4 C4 F4 E4:2 C4:.75 C4:.25 D4 C4 G4 F4:2 C4:.75 C4:.25 C5 A4 F4 E4 D4:2 "
+                 "A#4:.75 A#4:.25 A4 F4 G4 F4:2", 0.46),
     "lamb": ("Mary Had a Little Lamb", "Traditional",
-             "E4 D4 C4 D4 E4 E4 E4 D4 D4 D4 E4 G4 G4 E4 D4 C4 D4 E4 E4 E4 E4 D4 D4 E4 D4 C4"),
+             "E4 D4 C4 D4 E4 E4 E4:2 D4 D4 D4:2 E4 G4 G4:2 E4 D4 C4 D4 E4 E4 E4 E4 D4 D4 E4 D4 C4:2", 0.4),
     "brahms": ("Brahms' Lullaby", "Brahms",
-               "E4 E4 G4 E4 E4 G4 E4 G4 C5 B4 A4 A4 G4 D4 E4 F4 D4 D4 E4 F4 D4 F4 B4 A4 G4 B4 C5"),
+               "E4:.5 E4:.5 G4:1.5 E4:.5 E4 G4:2 E4:.5 G4:.5 C5 B4:1.5 A4:.5 A4 G4:2 D4:.5 E4:.5 F4 D4 "
+               "D4:.5 E4:.5 F4:2 D4:.5 F4:.5 B4:.5 A4:.5 G4 B4 C5:2", 0.46),
     "cancan": ("Can-Can", "Offenbach",
-               "C4 D4 F4 E4 D4 G4 G4 G4 A4 E4 F4 D4 D4 D4 F4 E4 D4 C4 C5 B4 A4 G4 F4 E4 D4 C4"),
+               "C4 D4:.5 F4:.5 E4:.5 D4:.5 G4 G4 G4:.5 A4:.5 E4:.5 F4:.5 D4 D4 D4:.5 F4:.5 E4:.5 D4:.5 "
+               "C4:.5 C5:.5 B4:.5 A4:.5 G4:.5 F4:.5 E4:.5 D4:.5 C4:2", 0.4),
 }
 NOTE = {"C": 0, "C#": 1, "DB": 1, "D": 2, "D#": 3, "EB": 3, "E": 4, "F": 5, "F#": 6, "GB": 6, "G": 7, "G#": 8,
         "AB": 8, "A": 9, "A#": 10, "BB": 10, "B": 11, "H": 11}
@@ -65,18 +75,23 @@ TITLES = ["Can {n} guess the song? 🎵", "Every bounce plays a note 🎵 Guess 
 HASHTAGS = "#shorts #guessthesong #satisfying #music #bouncingball #cat"
 
 
-def parse_notes(text):
-    """„E4 E4 F4 G4 …“ → MIDI-Nummern (C4 = 60). Unbekannte Wörter werden übersprungen."""
+def parse_melody(text):
+    """„E4 E4 F4 G4:2 …“ → [(MIDI-Nummer, Länge in Schlägen)] (C4 = 60). Unbekannte Wörter werden übersprungen."""
     out = []
     for tok in re.split(r"[\s,;]+", text.strip()):
-        m = re.fullmatch(r"([A-Ha-h][#bB]?)(-?\d)", tok)
+        m = re.fullmatch(r"([A-Ha-h][#bB]?)(-?\d)(?::(\d*\.?\d+))?", tok)
         if not m:
             continue
         name = m.group(1).upper()
         if name not in NOTE:
             continue
-        out.append(12 * (int(m.group(2)) + 1) + NOTE[name])
+        beats = min(8.0, max(0.25, float(m.group(3)))) if m.group(3) else 1.0
+        out.append((12 * (int(m.group(2)) + 1) + NOTE[name], beats))
     return out
+
+
+def parse_notes(text):
+    return [n for n, _ in parse_melody(text)]
 
 
 def settings(t):
@@ -89,7 +104,8 @@ def settings(t):
 def songs(t):
     s = settings(t)
     out = [(k, *MELODIES[k], False) for k in s["songs"] if k in MELODIES]
-    out += [(f"custom{i}", c["title"][:60], c.get("by", "")[:40], c["notes"], True) for i, c in enumerate(s["custom"])]
+    out += [(f"custom{i}", c["title"][:60], c.get("by", "")[:40], c["notes"], BEAT, True)
+            for i, c in enumerate(s["custom"])]
     return out
 
 
@@ -203,9 +219,93 @@ def _write_wav(path, audio):
         wf.writeframes((np.clip(audio, -1, 1) * 32767).astype(np.int16).tobytes())
 
 
+# ------------------------------------------------------------------ Flugbahn passend zur Melodie
+def note_times(melody, beat, start=0.9, max_seconds=55.0):
+    """Aufprall-Zeitpunkte aus dem Rhythmus (auf Bildraster gerundet, damit Bild und Ton exakt zusammenfallen)."""
+    times, t = [], start
+    for i, (_, beats) in enumerate(melody):
+        if t > max_seconds:
+            break
+        times.append(round(t * FPS) / FPS)
+        t += max(MIN_GAP, beats * beat)
+    return times, round(t * FPS) / FPS
+
+
+def gravity_for(times):
+    """Schwerkraft so wählen, dass auch der längste Ton als Bogen in den Ring passt (Scheitelhöhe ≤ ca. 260 px)."""
+    gaps = np.diff([0.0] + list(times))[1:] if len(times) > 1 else [0.5]
+    tmax = max(gaps) if len(gaps) else 0.5
+    return float(np.clip(8 * 260 / max(tmax, 0.1) ** 2, 600, 1400))
+
+
+def plan_path(times, c, R, HR, radii, g, rnd, start):
+    """Für jeden Ton einen Aufprallpunkt so wählen, dass die Kugel GENAU zum Zeitpunkt des Tons den Ring (oder
+    selten den Kopf der Figur) berührt – als Wurfparabel unter Schwerkraft, möglichst wie ein echter Abprall.
+    Rückgabe: Liste von Bögen (t0, p0, v0) und Trefferart je Ton ("ring"/"head")."""
+    c = np.asarray(c, float)
+    angles = np.radians(np.arange(0, 360, 3))
+    dirs = np.stack([np.cos(angles), np.sin(angles)], 1)
+    arcs, kinds, violation = [], [], 0.0
+    p, t0, v_in = np.asarray(start, float), 0.0, None
+    for i, t1 in enumerate(times):
+        T = max(1e-3, t1 - t0)
+        r = radii[i]
+        cands = [("ring", c + dirs * (R - r))]
+        last_head = max([k for k, x in enumerate(kinds) if x == "head"], default=-99)
+        if HR and i > 2 and i - last_head >= 8:
+            up = dirs[dirs[:, 1] < -0.35]
+            cands.append(("head", c + up * (HR + r)))
+        best = None
+        ss = np.linspace(0.04, 0.96, 24)[:, None, None]
+        # zwischen zwei Tönen Abstand zum Ring halten (sonst sieht es aus wie ein Aufprall ohne Ton)
+        margin = np.minimum(16.0, 90.0 * np.minimum(ss, 1 - ss))[:, :, 0] * min(1.0, T / 0.3)
+        for kind, Q in cands:
+            V = (Q - p) / T - 0.5 * g * T                      # Startgeschwindigkeit je Kandidat
+            P = p + V[None] * (ss * T) + 0.5 * g * (ss * T) ** 2  # Punkte entlang der Bahn
+            dist = np.linalg.norm(P - c, axis=2)
+            bad = np.clip(dist - (R - r) + margin, 0, None).sum(0)
+            if HR:
+                bad += np.clip(HR + r + 2 - dist, 0, None).sum(0)
+            Vend = V + g * T
+            n = (Q - c) / np.linalg.norm(Q - c, axis=1, keepdims=True)
+            vn = (Vend * n).sum(1)
+            bad += np.where(vn > 0, 0, 1e4) if kind == "ring" else np.where(vn < 0, 0, 1e4)
+            sp = np.linalg.norm(V, axis=1)
+            cost = bad * 50 + np.abs(sp - 1250) / 1250 * 0.6
+            if v_in is not None:
+                pn = (p - c) / max(np.linalg.norm(p - c), 1e-6)
+                v_ref = v_in - 2 * (v_in @ pn) * pn           # so würde die Kugel physikalisch abprallen
+                cost = cost + np.linalg.norm(V - v_ref, axis=1) / max(np.linalg.norm(v_ref), 300) * 1.5
+            cost = cost + (0.6 if kind == "head" else 0) + np.array([rnd.uniform(0, 0.12) for _ in range(len(Q))])
+            j = int(np.argmin(cost))
+            if best is None or cost[j] < best[0]:
+                best = (cost[j], kind, Q[j], V[j], bad[j])
+        _, kind, q, v, b = best
+        violation += b
+        arcs.append((t0, p.copy(), v.copy()))
+        kinds.append(kind)
+        v_in = v + g * T
+        p, t0 = q, t1
+    arcs.append((t0, p.copy(), None))  # nach dem letzten Ton: Kugel bleibt am Aufprallpunkt
+    return arcs, kinds, violation
+
+
+def pos_at(arcs, t, g):
+    k = 0
+    while k + 1 < len(arcs) and arcs[k + 1][0] <= t:
+        k += 1
+    t0, p0, v0 = arcs[k]
+    if v0 is None:
+        return p0.copy()
+    dt = t - t0
+    return p0 + v0 * dt + 0.5 * g * dt * dt
+
+
 # ------------------------------------------------------------------ Video
-def render(out: Path, notes, song_title, song_by, name="Mochi", character="cat", seed=None, log=print):
-    """Ein Short rendern. Rückgabe: dict mit Dauer, Anzahl Töne, Titel-Vorschlag."""
+def render(out: Path, melody, song_title, song_by, name="Mochi", character="cat", seed=None, log=print, beat=BEAT):
+    """Ein Short rendern. melody: [(MIDI, Schläge)] oder [MIDI]. Jeder Aufprall = genau ein Ton, im Rhythmus des
+    Lieds. Rückgabe: dict mit Dauer, Anzahl Töne, Titel-Vorschlag."""
+    melody = [m if isinstance(m, tuple) else (m, 1.0) for m in melody]
     rnd = random.Random(seed)
     top, bottom, hue0 = rnd.choice(PALETTES)
     timbre = rnd.choice(TIMBRES)
@@ -213,17 +313,25 @@ def render(out: Path, notes, song_title, song_by, name="Mochi", character="cat",
     cx, cy, R = W / 2, H * 0.52, 430.0
     HR = 132.0 if character == "cat" else 0.0
     cat = Cat(HR, seed=7) if character == "cat" else None  # immer dieselbe Mochi (rote Tigerkatze)
-    pos = np.array([cx + rnd.uniform(-120, 120), cy - 260.0])
-    vel = np.array([rnd.choice([-1, 1]) * rnd.uniform(300, 450), 0.0])
-    g = np.array([0.0, 1400.0])
-    r, rmax = 26.0, R * (0.2 if character == "cat" else 0.36)
-    min_speed = rnd.uniform(950, 1080)
+    times, end_t = note_times(melody, beat)
+    g0 = gravity_for(times)
+    notes = [m for m, _ in melody[:len(times)]]
+    r0, rmax = 26.0, R * (0.2 if character == "cat" else 0.36)
+    radii = [min(r0 * 1.02 ** i, rmax) for i in range(len(times) + 1)]
+    start = np.array([cx + rnd.uniform(-140, 140), cy - R * 0.62])
+    best = None
+    for gk in (1.0, 0.8, 0.64, 0.5, 0.4):  # passt eine Bahn nicht sauber, mit weniger Schwerkraft neu planen
+        g = np.array([0.0, max(450.0, g0 * gk)])
+        arcs, kinds, bad = plan_path(times, (cx, cy), R, HR, radii, g, random.Random(rnd.random()), start)
+        if best is None or bad < best[0]:
+            best = (bad, g, arcs, kinds)
+        if bad < 1:
+            break
+    _, g, arcs, kinds = best
     hits, trail, notes_played = [], [], 0
-    sub = 8
-    dt = 1 / FPS / sub
     flash = mouth = ouch = 0.0
     reveal = 3.0
-    max_seconds = 58.0
+    done_at = end_t + 0.3
     bg = np.zeros((H, W, 3), np.uint8)
     for y in range(H):
         k = y / H
@@ -237,44 +345,22 @@ def render(out: Path, notes, song_title, song_by, name="Mochi", character="cat",
     enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}",
                             "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "19",
                             "-pix_fmt", "yuv420p", str(tmp)], stdin=subprocess.PIPE, stderr=subprocess.PIPE)
-    f, done_at = 0, None
+    f = 0
     try:
         while True:
             t = f / FPS
-            if done_at is not None and t >= done_at + reveal:
+            if t >= done_at + reveal:
                 break
-            if done_at is None and t > max_seconds:
-                done_at = t  # Notbremse: Lied ist zu lang für einen Short → jetzt auflösen
-            for _ in range(sub):
-                vel += g * dt
-                pos += vel * dt
-                d = pos - (cx, cy)
-                dist = math.hypot(*d)
-                hit = False
-                if HR and dist < r + HR:  # trifft die Figur
-                    nrm = d / max(dist, 1e-6)
-                    pos[:] = np.array([cx, cy]) + nrm * (r + HR + 0.5)
-                    vn = vel @ nrm
-                    if vn < 0:
-                        vel -= 2 * vn * nrm
-                        ouch, hit = 1.0, True
-                elif dist + r >= R:      # trifft den Ring
-                    nrm = d / dist
-                    pos[:] = np.array([cx, cy]) + nrm * (R - r - 0.5)
-                    vn = vel @ nrm
-                    if vn > 0:
-                        vel -= 2 * vn * nrm
-                        sp = math.hypot(*vel)
-                        if sp < min_speed:
-                            vel *= min_speed / sp
-                        hit = True
-                if hit and done_at is None and (not hits or t - hits[-1][0] >= NOTE_GAP):
-                    hits.append((t, notes[notes_played], pos.copy()))
-                    notes_played += 1
-                    r = min(r * 1.02, rmax)
-                    flash = mouth = 1.0
-                    if notes_played >= len(notes):
-                        done_at = t + 0.6
+            pos = pos_at(arcs, t, g)
+            while notes_played < len(times) and times[notes_played] <= t + 1e-6:
+                hits.append((times[notes_played], notes[notes_played], pos.copy()))
+                if kinds[notes_played] == "head":
+                    ouch = 1.0
+                notes_played += 1
+                flash = mouth = 1.0
+            r = radii[notes_played]
+            if notes_played == len(times):  # nach dem letzten Ton: Kugel zerplatzt sanft
+                r *= max(0.0, 1 - (t - times[-1]) / 0.45)
             trail.append((pos.copy(), r))
             trail = trail[-26:]
             img = bg.copy()
@@ -282,12 +368,15 @@ def render(out: Path, notes, song_title, song_by, name="Mochi", character="cat",
             ring = _hsv(hue, 0.85, 1.0)
             cv2.circle(img, (int(cx), int(cy)), int(R + 6), ring, 10 + int(10 * flash), cv2.LINE_AA)
             for i, (p, rr) in enumerate(trail[:-1]):
+                if rr < 1:
+                    continue
                 a = (i + 1) / len(trail)
                 cv2.circle(img, (int(p[0]), int(p[1])), max(2, int(rr * (0.5 + 0.5 * a))),
                            _hsv(hue + 0.3 + 0.2 * a, 0.8, 0.35 + 0.4 * a), -1, cv2.LINE_AA)
-            cv2.circle(img, (int(pos[0]), int(pos[1])), int(r), _hsv(hue + 0.5, 0.75, 1.0), -1, cv2.LINE_AA)
-            cv2.circle(img, (int(pos[0] - r * 0.3), int(pos[1] - r * 0.3)), max(2, int(r * 0.12)), (235, 235, 235),
-                       -1, cv2.LINE_AA)
+            if r >= 1:
+                cv2.circle(img, (int(pos[0]), int(pos[1])), int(r), _hsv(hue + 0.5, 0.75, 1.0), -1, cv2.LINE_AA)
+                cv2.circle(img, (int(pos[0] - r * 0.3), int(pos[1] - r * 0.3)), max(2, int(r * 0.12)),
+                           (235, 235, 235), -1, cv2.LINE_AA)
             for ht, _, hp in hits[-6:]:
                 age = t - ht
                 if age < 0.5:
@@ -300,7 +389,7 @@ def render(out: Path, notes, song_title, song_by, name="Mochi", character="cat",
                     if abs(t - bt) < 0.09:
                         bl = 0.1 + abs(t - bt) / 0.09 * 0.9
                 cat.draw(img, cx, cy, pos, mouth, ouch, bl, rim=ring)
-            revealing = done_at is not None and t >= done_at
+            revealing = t >= done_at
             if revealing:  # Auflösung ersetzt oben die Überschrift (unten verdeckt die YouTube-Oberfläche)
                 if end_layer is None:
                     end_layer = text_layer([("It was:", 170, 50, (255, 255, 255)),
@@ -343,8 +432,8 @@ def run_topic(cfg, db, t, phase="all", log=print):
     s = settings(t)
     made = 0
     for _ in range(s["per_run"]):
-        key, title, by, notes_txt, custom = pick_song(db, t)
-        notes = parse_notes(notes_txt)
+        key, title, by, notes_txt, beat, custom = pick_song(db, t)
+        notes = parse_melody(notes_txt)
         if len(notes) < 8:
             log(f"  ⚠ „{title}“: zu wenige gültige Noten – übersprungen.")
             continue
@@ -354,7 +443,7 @@ def run_topic(cfg, db, t, phase="all", log=print):
         out.parent.mkdir(parents=True, exist_ok=True)
         log(f"  🎵 Kugel-Musik: „{title}“ ({len(notes)} Töne) …")
         t0 = time.time()
-        info = render(out, notes, title, by, s["name"], s["character"], seed=sid, log=log)
+        info = render(out, notes, title, by, s["name"], s["character"], seed=sid, log=log, beat=beat)
         lic = ("Eigener Inhalt (Code-Animation, selbst erzeugte Töne) | Melodie: " + title + (f" – {by}" if by else "")
                + (" (eigene Noten – Cover, Rechte beim Rechteinhaber)" if custom else " (gemeinfrei)"))
         db.add_source({"id": sid, "title": title, "channel": by or "Traditional", "webpage_url": "",

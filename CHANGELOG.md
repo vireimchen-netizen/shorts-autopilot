@@ -1,5 +1,14 @@
 # Neuerungen
 
+## 2.30.2 – Kugel-Musik im Takt
+- 🎵 Jede Berührung des Rings ist jetzt genau ein Ton – und kein Ton ohne Berührung. Die Melodie gibt mit ihrem
+  echten Rhythmus die Zeitpunkte vor, die Flugbahn wird so berechnet, dass die Kugel genau dann aufprallt
+  (Wurfparabeln unter Schwerkraft, möglichst wie ein echter Abprall; zwischen zwei Tönen hält sie Abstand zum Ring).
+- Die Lieder haben jetzt Notenlängen (Viertel, Halbe, Achtel …) und sind dadurch viel besser zu erkennen.
+- Gelegentlich prallt die Kugel von Mochis Kopf ab (auch das ist ein Ton) – sie kneift dann die Augen zu.
+- Eigene Melodien können Längen angeben: `G4:2` = doppelt so lang, `E4:.5` = halb so lang.
+- Nach dem letzten Ton zerplatzt die Kugel sanft, dann wird das Lied verraten.
+
 ## 2.30.1 – Realistische Mochi
 - 🐱 Kugel-Musik: Mochi ist jetzt eine realistisch gemalte rote Tigerkatze – Fell aus tausenden Haar-Strichen,
   Tabby-Streifen, Licht und Schatten, weiche Fellkante mit Randlicht in der Ringfarbe, Schnurrhaare.
