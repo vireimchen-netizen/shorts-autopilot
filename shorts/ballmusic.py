@@ -21,6 +21,7 @@ import cv2
 import numpy as np
 
 from . import config as C
+from .catface import Cat
 
 W, H, FPS, SR = 1080, 1920, 60, 44100
 NOTE_GAP = 0.24          # Mindestabstand zwischen zwei Tönen (Melodie bleibt erkennbar)
@@ -118,52 +119,6 @@ def _glow(img):
     return np.clip(img.astype(np.float32) + cv2.resize(g, (W, H)), 0, 255).astype(np.uint8)
 
 
-def draw_cat(img, x, y, s, target, mouth, ouch, blink, fur=(175, 182, 196)):
-    """Katzenkopf: Augen folgen dem Ziel, Mund singt, zuckt bei Treffer zusammen."""
-    x, y = int(x), int(y + 8 * ouch)
-    dark = (40, 30, 45)
-    for sx in (-1, 1):  # Ohren
-        pts = np.array([[x + sx * 0.92 * s, y - 0.35 * s], [x + sx * 0.62 * s, y - 1.12 * s],
-                        [x + sx * 0.18 * s, y - 0.78 * s]], np.int32)
-        cv2.fillPoly(img, [pts], fur, cv2.LINE_AA)
-        inner = np.array([[x + sx * 0.78 * s, y - 0.48 * s], [x + sx * 0.62 * s, y - 0.95 * s],
-                          [x + sx * 0.34 * s, y - 0.75 * s]], np.int32)
-        cv2.fillPoly(img, [inner], (170, 140, 235), cv2.LINE_AA)
-    cv2.ellipse(img, (x, y), (int(s), int(0.88 * s)), 0, 0, 360, fur, -1, cv2.LINE_AA)
-    cv2.ellipse(img, (x, y + int(0.3 * s)), (int(0.55 * s), int(0.38 * s)), 0, 0, 360, (235, 238, 245), -1,
-                cv2.LINE_AA)
-    v = np.array(target, float) - (x, y)
-    v = v / max(np.linalg.norm(v), 1e-6)
-    for sx in (-1, 1):  # Augen
-        ex, ey = x + int(sx * 0.38 * s), y - int(0.12 * s)
-        if ouch > 0.35:  # zusammengekniffen: > <
-            k = int(0.16 * s)
-            cv2.line(img, (ex - k * sx, ey - k), (ex + k * sx, ey), dark, max(3, int(s * 0.06)), cv2.LINE_AA)
-            cv2.line(img, (ex + k * sx, ey), (ex - k * sx, ey + k), dark, max(3, int(s * 0.06)), cv2.LINE_AA)
-            continue
-        h = max(2, int(0.24 * s * blink))
-        cv2.ellipse(img, (ex, ey), (int(0.2 * s), h), 0, 0, 360, (255, 255, 255), -1, cv2.LINE_AA)
-        if blink > 0.3:
-            px, py = ex + int(v[0] * 0.09 * s), ey + int(v[1] * 0.1 * s * blink)
-            cv2.circle(img, (px, py), int(0.12 * s), dark, -1, cv2.LINE_AA)
-            cv2.circle(img, (px - int(0.04 * s), py - int(0.05 * s)), max(2, int(0.035 * s)), (255, 255, 255), -1,
-                       cv2.LINE_AA)
-    nx, ny = x, y + int(0.17 * s)
-    cv2.fillPoly(img, [np.array([[nx - 0.07 * s, ny], [nx + 0.07 * s, ny], [nx, ny + 0.07 * s]], np.int32)],
-                 (150, 110, 240), cv2.LINE_AA)
-    if mouth > 0.08:
-        cv2.ellipse(img, (nx, ny + int(0.2 * s)), (int(0.13 * s), int(0.04 * s + 0.16 * s * mouth)), 0, 0, 360,
-                    (60, 40, 110), -1, cv2.LINE_AA)
-    else:
-        for sx in (-1, 1):
-            cv2.ellipse(img, (nx + sx * int(0.07 * s), ny + int(0.09 * s)), (int(0.07 * s), int(0.06 * s)), 0, 0,
-                        180, dark, max(2, int(s * 0.035)), cv2.LINE_AA)
-    for sx in (-1, 1):  # Schnurrhaare
-        for k in (-1, 0, 1):
-            cv2.line(img, (x + sx * int(0.3 * s), y + int((0.25 + 0.06 * k) * s)),
-                     (x + sx * int(0.85 * s), y + int((0.2 + 0.12 * k) * s)), (150, 150, 165), 2, cv2.LINE_AA)
-
-
 _FONT_CACHE = {}
 
 
@@ -256,7 +211,8 @@ def render(out: Path, notes, song_title, song_by, name="Mochi", character="cat",
     timbre = rnd.choice(TIMBRES)
     title_tpl = rnd.choice(TITLES if character == "cat" else [x for x in TITLES if "{n}" not in x])
     cx, cy, R = W / 2, H * 0.52, 430.0
-    HR = 118.0 if character == "cat" else 0.0
+    HR = 132.0 if character == "cat" else 0.0
+    cat = Cat(HR, seed=7) if character == "cat" else None  # immer dieselbe Mochi (rote Tigerkatze)
     pos = np.array([cx + rnd.uniform(-120, 120), cy - 260.0])
     vel = np.array([rnd.choice([-1, 1]) * rnd.uniform(300, 450), 0.0])
     g = np.array([0.0, 1400.0])
@@ -343,7 +299,7 @@ def render(out: Path, notes, song_title, song_by, name="Mochi", character="cat",
                 for bt in blinks:
                     if abs(t - bt) < 0.09:
                         bl = 0.1 + abs(t - bt) / 0.09 * 0.9
-                draw_cat(img, cx, cy, HR * 0.95, pos, mouth, ouch, bl)
+                cat.draw(img, cx, cy, pos, mouth, ouch, bl, rim=ring)
             revealing = done_at is not None and t >= done_at
             if revealing:  # Auflösung ersetzt oben die Überschrift (unten verdeckt die YouTube-Oberfläche)
                 if end_layer is None:

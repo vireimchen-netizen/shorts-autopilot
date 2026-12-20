@@ -1,5 +1,12 @@
 # Neuerungen
 
+## 2.30.1 – Realistische Mochi
+- 🐱 Kugel-Musik: Mochi ist jetzt eine realistisch gemalte rote Tigerkatze – Fell aus tausenden Haar-Strichen,
+  Tabby-Streifen, Licht und Schatten, weiche Fellkante mit Randlicht in der Ringfarbe, Schnurrhaare.
+- Echte Katzenaugen: grün-goldene Iris mit Schlitzpupille, die der Kugel folgt, Glanzlichter, Blinzeln;
+  beim Treffer kneift sie die Augen zu, beim Singen öffnet sich das Maul (Zunge, Eckzähne), der Kopf neigt sich zur Kugel.
+- Weiterhin ohne KI und kostenlos, kaum mehr Rechenzeit.
+
 ## 2.30.0 – Kugel-Musik
 - 🎵 Neue Thema-Art „Kugel-Musik“ (Thema anlegen → Art wählen): Eine Kugel springt im Ring, jeder Aufprall spielt den
   nächsten Ton eines bekannten Lieds. Katze „Mochi“ in der Mitte folgt der Kugel mit den Augen, singt mit und kneift
