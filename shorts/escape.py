@@ -29,17 +29,15 @@ from .catface import Cat
 
 TEAMS = [("BLUE", (255, 200, 110)), ("RED", (95, 95, 255))]  # BGR
 TITLES = {
-    "escape": ["Free {n}! Break all {k} rings", "Can it escape all {k} rings?", "Every bounce is a note – can it escape?",
-               "{n} bets it can't escape all {k} rings", "Escape all {k} rings – and guess the song!"],
-    "layers": ["Guess the song before the melody starts!", "Drums… bass… do you know it yet?",
-               "Name the song with only the drums!", "{n} knows it from the drums. Do you?"],
+    "escape": ["Name this song. Drums only.", "Only the rhythm. Can you guess?", "{n} cracked it. Can you?",
+               "Guess the song before the bass drops", "Free {n}! Name the song on the way"],
     "battle": ["Blue vs Red – who escapes first?", "Pick a team before it starts!",
                "Blue or Red – which team wins?"],
 }
-HASHTAGS = {"escape": "#shorts #satisfying #simulation #guessthesong #music #cat",
-            "battle": "#shorts #satisfying #simulation #bluevsred #guessthesong #music",
-            "layers": "#shorts #guessthesong #satisfying #music #remix #cat"}
+HASHTAGS = {"escape": "#shorts #guessthesong #satisfying #music #remix #cat",
+            "battle": "#shorts #satisfying #simulation #bluevsred #guessthesong #music"}
 DEBUG = False
+CY = 990  # Mitte der Ringe – alles Wichtige zwischen y≈200 und y≈1500 (unten verdeckt die Shorts-Oberfläche)
 TIMBRES = ("piano", "bell", "marimba")
 
 
@@ -240,8 +238,8 @@ def repeat_melody(melody, beat, min_seconds=18.0):
 
 
 def plan(rnd, mode, melody, beat, HR):
-    times, end_t = note_times(melody, beat, start=0.35)
-    cy = H * 0.52
+    times, end_t = note_times(melody, beat, start=0.3)
+    cy = CY
     for attempt in range(48):
         r_ = random.Random(rnd.random())
         scale = 0.85 ** (attempt // 8)
@@ -249,12 +247,12 @@ def plan(rnd, mode, melody, beat, HR):
             if mode == "escape":
                 c = (W / 2, cy)
                 last_len = int(np.clip(len(times) // 7, 5, 9))
-                n = int(np.clip((len(times) - last_len) / 2.0 + 1, 8, 18))
-                radii = list(np.linspace(HR + 100, 505, n))
+                n = int(np.clip((len(times) - last_len) / 2.4 + 1, 8, 14))
+                radii = list(np.linspace(HR + 82, 462, n))
                 om = [r_.uniform(0.5, 1.1) * (1 if i % 2 else -1) for i in range(n)]
                 start = np.array([c[0] + r_.uniform(-50, 50), c[1] - (HR + radii[0]) / 2 - 10])
                 gs = _gravities(times, radii, HR, scale)
-                s = plan_system(times, c, radii, HR, 12.0, gs, r_, start,
+                s = plan_system(times, c, radii, HR, 13.0, gs, r_, start,
                                 set(_schedule(times, n - 1, r_, last_len)), True, om, drama=True)
                 return {"mode": mode, "systems": [s], "times": [times], "notes": melody[:len(times)],
                         "end": s["breaks"][-1][0], "winner": 0, "n": n, "all_times": times}
@@ -354,6 +352,13 @@ def _snare(seed=5):
     return (np.sin(2 * np.pi * 190 * t) * np.exp(-t * 30) * 0.6 + nz * np.exp(-t * 18) * 0.8).astype(np.float32)
 
 
+REMIX_STYLES = ("house", "trap", "chip")
+FINALES = ("disco", "clones", "mega", "spin", "fireworks", "rave")
+FINALE_POP = {"disco": "PARTY MODE!", "clones": "MOCHI x16!", "mega": "MEGA MOCHI!", "spin": "SPIN MODE!",
+              "fireworks": "FIREWORKS!", "rave": "RING RAVE!"}
+STAGES = [("SNARE ONLY", 0.0), ("+ HI-HAT", 0.2), ("+ KICK", 0.4), ("+ BASS", 0.6), ("+ CHORDS", 0.8)]
+
+
 def remix_plan(melody, beat, start):
     """Remix nach dem Ausbruch: Stotter-Intro mit dem ersten Ton („O-O-O-Ode…“), dann das Hauptmotiv im vollen Beat."""
     phrase, acc = [], 0.0
@@ -374,35 +379,60 @@ def remix_plan(melody, beat, start):
 
 
 def layer_stages(M, times):
-    """Schicht für Schicht: Ab welchem Ton kommt was dazu? (Trommeln → +Bass → +Akkorde → Melodie ab Ton M)."""
-    i2, i3 = max(1, int(0.35 * M)), max(2, int(0.7 * M))
-    return [(times[0], "DRUMS ONLY"), (times[i2], "+ BASS"), (times[i3], "+ CHORDS"), (times[M], "MELODY!")], i2, i3
+    """Schicht für Schicht: Snare → + Hi-Hat → + Bassdrum → + Bass → + Akkorde → Melodie ab Ton M."""
+    out = [(0.0 if f == 0 else times[int(f * M)], lbl) for lbl, f in STAGES]
+    out.append((times[M], "MELODY!"))
+    return out
+
+
+def _sq(midi, dur, duty=0.5):
+    n = int(dur * SR)
+    t = np.arange(n) / SR
+    f = 440 * 2 ** ((midi - 69) / 12)
+    return (np.where((t * f) % 1 < duty, 1.0, -1.0) * _env(n, 0.002, 5)).astype(np.float32)
+
+
+def _808(midi, dur):
+    n = int(dur * SR)
+    t = np.arange(n) / SR
+    f = 440 * 2 ** ((midi - 69) / 12)
+    ph = 2 * np.pi * np.cumsum(f * (1 + 0.6 * np.exp(-t * 25))) / SR
+    return (np.tanh(np.sin(ph) * 1.8) * np.exp(-t * 1.3)).astype(np.float32)
 
 
 def build_music(notes, times, beat, n_rings, breaks, s0, v_break, total, timbre, use_meow, durs, seed,
-                layered_from=None, remix=()):
-    """Melodie (genau auf den Aufprallen) + Begleitung.
-    Normal: Begleitung kommt mit jedem zerbrochenen Ring dazu (Bassdrum → Bass → Klatschen/Hi-Hats → Akkorde).
-    Schicht für Schicht (layered_from=M): erst spielen die Aufpralle nur eine Snare (der Rhythmus des Lieds), dann
-    kommen Bassdrum + Bass dazu (die Tonhöhen tief), dann Akkorde – die Melodie erst ab Ton M.
-    Zeitlupe vor dem letzten Ausbruch: nur ein Riser. Danach: Drop und ein kurzer Remix des Lieds."""
+                layered_from=None, remix=(), style="house", rbeat=None):
+    """Ton zum Video.
+    Schicht für Schicht (layered_from=M): Die Aufpralle spielen zuerst nur eine Snare (der Rhythmus des Lieds),
+    dann kommen Hi-Hat, Bassdrum, Bass (die Tonhöhen tief) und Akkorde dazu – die Melodie erst ab Ton M.
+    Ohne layered_from (Battle): Melodie von Anfang an, Begleitung wächst mit den zerbrochenen Ringen.
+    Zeitlupe vor dem letzten Ausbruch: nur ein Riser. Danach Drop und Remix im Stil house / trap / chip."""
     n = int(total * SR)
     N = len(times)
-    M = N if layered_from is None else layered_from
-    mel_idx = list(range(N)) if layered_from is None else list(range(M, N))
+    rb = rbeat or beat
+    layered = layered_from is not None
+    M = layered_from if layered else 0
+    mel_idx = range(M, N)
     if use_meow:
         mel = meow.sing([(times[i], notes[i], durs[i]) for i in mel_idx], total, seed=seed)
     else:
         mel = synth([(times[i], notes[i]) for i in mel_idx], total, timbre)
     mel = np.asarray(mel[:n], np.float32)
-    if remix:  # Remix-Lead: Instrument + etwas Synth darüber
+    if remix:
+        rh = [(t, m) for t, m, _ in remix]
+        up = [(t, m + 12) for t, m, _ in remix]
         if use_meow:
             lead = meow.sing(list(remix), total, seed=seed + 1)
+        elif style == "chip":
+            lead = np.asarray(synth(up, total, "synth"), np.float32)
+        elif style == "trap":
+            lead = np.asarray(synth(rh, total, "bell"), np.float32) \
+                + 0.25 * np.asarray(synth(up, total, "piano"), np.float32)
         else:
-            lead = np.asarray(synth([(t, m) for t, m, _ in remix], total, timbre), np.float32) \
-                + 0.3 * np.asarray(synth([(t, m + 12) for t, m, _ in remix], total, "synth"), np.float32)
+            lead = np.asarray(synth(rh, total, timbre), np.float32) \
+                + 0.3 * np.asarray(synth(up, total, "synth"), np.float32)
         mel = mel + np.asarray(lead[:n], np.float32) * 0.9
-    beat_bus = np.zeros(n, np.float32)
+    bus = np.zeros(n, np.float32)
     kick, clap, hat, snare = _kick(), _noise(0.2, 20, 1, 3), _noise(0.06, 70, 2, 4), _snare()
     all_t = np.array(list(times) + [t for t, _, _ in remix])
     all_n = list(notes[:N]) + [m for _, m, _ in remix]
@@ -418,52 +448,56 @@ def build_music(notes, times, beat, n_rings, breaks, s0, v_break, total, timbre,
     def note_at(t):
         return low(all_n[max(0, np.searchsorted(all_t, t + 1e-6) - 1)])
 
-    if layered_from is not None:
-        _, i2, i3 = layer_stages(M, times)
-        for i in range(min(M, N)):  # Aufpralle vor der Melodie: Snare (+ Bass ab Stufe 2)
-            _add(beat_bus, snare, times[i], 1.25)
-            if i >= i2:
-                _add(beat_bus, _bass(low(notes[i]), min(0.5, durs[i] * 0.9)), times[i], 0.42)
-        for i in range(M, N):
-            _add(beat_bus, _bass(low(notes[i]), min(0.5, durs[i] * 0.9)), times[i], 0.3)
-        ts2, ts3, ts4 = times[i2], times[i3], times[min(M, N - 1)]
+    if layered:
+        st_times = [ts for ts, _ in layer_stages(M, times)]
+
+        def stage(t):
+            return sum(1 for ts in st_times if ts <= t + 1e-6) - 1
+
+        for i in range(N):
+            si = stage(times[i])
+            if i < M:
+                _add(bus, snare, times[i], 1.25 if si < 2 else 0.85)
+            if si >= 3:
+                _add(bus, _bass(low(notes[i]), min(0.5, durs[i] * 0.9)), times[i], 0.42 if i < M else 0.3)
         k, t = 0, times[0]
-        while t < ts2:  # Stufe 1: Snare auf den Aufprallen + leise Hi-Hats für den Puls
-            _add(beat_bus, hat, t, 0.16)
-            _add(beat_bus, hat, t + beat / 2, 0.24)
+        while t < s0 - 0.05:
+            si = stage(t)
+            if si >= 1:
+                _add(bus, hat, t, 0.12)
+                _add(bus, hat, t + beat / 2, 0.2)
+            if si >= 2:
+                _add(bus, kick, t, 0.85)
+            if si >= 4:
+                if k % 2 == 1:
+                    _add(bus, clap, t, 0.3)
+                if k % 4 == 0:
+                    m = note_at(t)
+                    _add(bus, _pad([m + 12, m + 19, m + 24], beat * 4), t, 0.16)
             k += 1
             t = times[0] + k * beat
-
-        def level(t):
-            return 0 if t < ts2 else (1 if t < ts3 else (3 if t < ts4 else 4))
     else:
         def level(t):
             b = sum(1 for tb in breaks if tb <= t)
-            if b == 0:
-                return 0
-            return 1 + min(3, int(4 * b / max(1, n_rings - 1)))
+            return 0 if b == 0 else 1 + min(3, int(4 * b / max(1, n_rings - 1)))
 
-    def groove(t, lv, bar_k, bass=True):
-        if lv >= 1:
-            _add(beat_bus, kick, t, 0.85)
-            if layered_from is not None:
-                _add(beat_bus, hat, t + beat / 2, 0.1)
-        if lv >= 2 and bass:
-            _add(beat_bus, _bass(note_at(t), beat * 0.9), t, 0.38)
-        if lv >= 3:
-            if bar_k % 2 == 1:
-                _add(beat_bus, clap, t, 0.34)
-            _add(beat_bus, hat, t + beat / 2, 0.13)
-            _add(beat_bus, hat, t, 0.08)
-        if lv >= 3 and bar_k % 4 == 0 and (layered_from is not None or lv >= 4):
-            m = note_at(t)
-            _add(beat_bus, _pad([m + 12, m + 19, m + 24], beat * 4), t, 0.16)
-
-    k, t = 0, times[0]
-    while t < s0 - 0.05:
-        groove(t, level(t), k, bass=layered_from is None)
-        k += 1
-        t = times[0] + k * beat
+        k, t = 0, times[0]
+        while t < s0 - 0.05:
+            lv = level(t)
+            if lv >= 1:
+                _add(bus, kick, t, 0.85)
+            if lv >= 2:
+                _add(bus, _bass(note_at(t), beat * 0.9), t, 0.38)
+            if lv >= 3:
+                if k % 2 == 1:
+                    _add(bus, clap, t, 0.34)
+                _add(bus, hat, t + beat / 2, 0.13)
+                _add(bus, hat, t, 0.08)
+            if lv >= 4 and k % 4 == 0:
+                m = note_at(t)
+                _add(bus, _pad([m + 12, m + 19, m + 24], beat * 4), t, 0.16)
+            k += 1
+            t = times[0] + k * beat
     # Riser in der Zeitlupe
     rl = max(0.3, v_break - s0)
     m = int(rl * SR)
@@ -471,27 +505,61 @@ def build_music(notes, times, beat, n_rings, breaks, s0, v_break, total, timbre,
     rng = np.random.default_rng(seed)
     riser = (rng.normal(0, 1, m) * 0.5 + np.sin(2 * np.pi * np.cumsum(220 + 900 * (tt / rl) ** 2) / SR)) \
         * (tt / rl) ** 2
-    _add(beat_bus, riser.astype(np.float32), s0, 0.2)
-    # Drop: Boom + Becken, dann Remix mit voller Begleitung
-    boom_n = int(1.6 * SR)
-    bt = np.arange(boom_n) / SR
+    _add(bus, riser.astype(np.float32), s0, 0.2)
+    # Drop: Boom + Becken + Akkord bis zum Remix
+    bt = np.arange(int(1.6 * SR)) / SR
     boom = np.sin(2 * np.pi * np.cumsum(38 + 60 * np.exp(-bt * 10)) / SR) * np.exp(-bt * 2.2)
-    _add(beat_bus, boom.astype(np.float32), v_break, 1.0)
-    _add(beat_bus, _noise(2.5, 1.6, 1, 9), v_break, 0.3)
+    _add(bus, boom.astype(np.float32), v_break, 1.0)
+    _add(bus, _noise(2.5, 1.6, 1, 9), v_break, 0.3)
     last = notes[N - 1]
     r0 = remix[0][0] if remix else total
-    _add(beat_bus, _pad([last - 12, last - 5, last, last + 7], max(0.5, r0 - v_break + 0.3)), v_break, 0.28)
+    _add(bus, _pad([last - 12, last - 5, last, last + 7], max(0.5, r0 - v_break + 0.3)), v_break, 0.28)
+
+    def house(t, k):
+        _add(bus, kick, t, 0.85)
+        _add(bus, hat, t + rb / 2, 0.16)
+        if k % 2:
+            _add(bus, clap, t, 0.34)
+        _add(bus, _bass(note_at(t), rb * 0.45), t + rb / 2, 0.42)
+        if k % 4 == 0:
+            m = note_at(t)
+            _add(bus, _pad([m + 12, m + 19, m + 24], rb * 4), t, 0.14)
+
+    def trap(t, k):
+        b = k % 4
+        if b == 0:
+            _add(bus, kick, t, 0.9)
+            _add(bus, _808(note_at(t), rb * 2.5), t, 0.5)
+        if b == 2:
+            _add(bus, clap, t, 0.5)
+            _add(bus, snare, t, 0.45)
+        if b == 3:
+            _add(bus, kick, t + rb / 2, 0.7)
+        steps = 8 if b == 3 else 4  # Hi-Hat-Wirbel am Taktende
+        for j in range(steps):
+            _add(bus, hat, t + j * rb / steps, 0.08)
+
+    def chip(t, k):
+        _add(bus, kick, t, 0.7)
+        if k % 2:
+            _add(bus, _noise(0.12, 30, 1, 7), t, 0.35)
+        m = note_at(t)
+        for j, d in enumerate((0, 7, 12, 7)):
+            _add(bus, _sq(m + 24 + d, rb / 4 * 0.9, 0.25), t + j * rb / 4, 0.06)
+        _add(bus, _sq(m, rb * 0.8), t, 0.1)
+
+    fn = {"house": house, "trap": trap, "chip": chip}.get(style, house)
     k, t = 0, v_break
     while t < total - 0.2:
-        groove(t, 4, k)
+        fn(t, k)
         k += 1
-        t = v_break + k * beat
+        t = v_break + k * rb
     if remix:  # Becken am Remix-Ende
-        _add(beat_bus, _noise(1.5, 2.5, 1, 10), remix[-1][0] + remix[-1][2], 0.2)
+        _add(bus, _noise(1.5, 2.5, 1, 10), remix[-1][0] + remix[-1][2], 0.2)
     duck = np.ones(n, np.float32)  # Melodie während des Booms kurz leiser
     a = int(v_break * SR)
     duck[a:a + int(0.4 * SR)] = np.linspace(0.6, 1, len(duck[a:a + int(0.4 * SR)]))
-    return mel * duck * 0.8 + beat_bus
+    return mel * duck * 0.8 + bus
 
 
 # ------------------------------------------------------------------ Rätsel
@@ -515,13 +583,46 @@ def riddle_lines(title, shown, color, y=250):
     return [(ln, y + i * (size + 14), size, color) for i, ln in enumerate(lines)]
 
 
+# ------------------------------------------------------------------ Party-Finale
+def sunglasses(img, x, y, s):
+    """Sonnenbrille über Mochis Augen (Augen bei ±0.37·s, −0.06·s)."""
+    for side in (-1, 1):
+        cx, cy_ = int(x + side * 0.37 * s), int(y - 0.07 * s)
+        ax = (int(0.27 * s), int(0.2 * s))
+        cv2.ellipse(img, (cx, cy_), ax, 0, 0, 360, (18, 16, 22), -1, cv2.LINE_AA)
+        cv2.ellipse(img, (cx, cy_), ax, 0, 0, 360, (70, 70, 80), max(2, int(s * 0.03)), cv2.LINE_AA)
+        cv2.line(img, (cx - int(0.12 * s), cy_ - int(0.06 * s)), (cx - int(0.02 * s), cy_ - int(0.13 * s)),
+                 (235, 235, 235), max(2, int(s * 0.035)), cv2.LINE_AA)
+    cv2.line(img, (int(x - 0.1 * s), int(y - 0.12 * s)), (int(x + 0.1 * s), int(y - 0.12 * s)), (30, 30, 36),
+             max(2, int(s * 0.05)), cv2.LINE_AA)
+
+
+def disco_ball(img, x, y, r, v):
+    cv2.line(img, (x, y - r - 60), (x, y - r), (150, 150, 160), 3, cv2.LINE_AA)
+    cv2.circle(img, (x, y), r, (150, 150, 160), -1, cv2.LINE_AA)
+    st = max(6, r // 5)
+    for gy in range(-r, r, st):
+        for gx in range(-r, r, st):
+            if gx * gx + gy * gy < (r - 3) ** 2:
+                b = int(110 + 145 * abs(math.sin(gx * 0.31 + gy * 0.17 + v * 7)))
+                cv2.rectangle(img, (x + gx + 1, y + gy + 1), (x + gx + st - 2, y + gy + st - 2), (b, b, b), -1)
+    for i in range(3):
+        a = v * 2 + i * 2.1
+        px, py = int(x + math.cos(a) * r * 0.6), int(y + math.sin(a) * r * 0.6)
+        cv2.line(img, (px - 14, py), (px + 14, py), (255, 255, 255), 2, cv2.LINE_AA)
+        cv2.line(img, (px, py - 14), (px, py + 14), (255, 255, 255), 2, cv2.LINE_AA)
+
+
 # ------------------------------------------------------------------ Video
 def render(out: Path, mode, melody, song_title="", song_by="", beat=0.42, name="Mochi", character="cat", sound="auto",
-           seed=None, log=print):
+           seed=None, log=print, finale=None, style=None):
+    """mode: "escape" (Schicht für Schicht + Remix + Party) oder "battle". Altes "layers" = "escape"."""
     rnd = random.Random(seed)
-    fmt = mode
-    layered = mode == "layers"
-    mode = "escape" if layered else mode
+    mode = "escape" if mode == "layers" else mode
+    layered = mode == "escape"
+    finale = finale if finale in FINALES else rnd.choice(FINALES)
+    style = style if style in REMIX_STYLES else rnd.choice(REMIX_STYLES)
+    rbeat = beat * (0.8 if style == "chip" else 1.0)
     top, bottom, hue0 = rnd.choice(PALETTES)
     if mode == "battle":  # dunkler Hintergrund, damit Blau und Rot leuchten
         top, bottom = (18, 6, 12), (34, 10, 22)
@@ -545,6 +646,7 @@ def render(out: Path, mode, melody, song_title="", song_by="", beat=0.42, name="
     use_meow = sound == "meow"
     timbre = rnd.choice(TIMBRES)
     n = P["n"]
+    N = len(all_times)
 
     # Zeitlupe: vom letzten Ton bis kurz nach dem letzten Ausbruch läuft die Simulation mit 30 % Tempo
     SLOW = 0.3
@@ -552,20 +654,21 @@ def render(out: Path, mode, melody, song_title="", song_by="", beat=0.42, name="
     s1 = end_sim + 0.25
     v1 = s0 + (s1 - s0) / SLOW
     v_break = s0 + (end_sim - s0) / SLOW
-    loop_fade = 0.35
-    remix, r_end = remix_plan(orig, beat, v_break + beat * 1.5)
-    total_v = max(v1 + 1.5, r_end + 0.9)
-    N = len(all_times)
-    M = None
-    if layered:  # Melodie setzt ein: bei Wiederholung am Anfang der letzten Runde, sonst nach ca. 60 %
+    loop_fade, card = 0.35, 2.4
+    remix, r_end = remix_plan(orig, rbeat, v_break + rbeat * 1.5)
+    r0 = remix[0][0]
+    v_card = max(v1 + 1.5, r_end + 0.4)
+    total_v = v_card + card
+
+    M_mel = None
+    stages = []
+    if layered:  # Melodie setzt bei ca. 30–50 % ein (bevorzugt am Anfang einer Wiederholung)
         reps = max(1, len(melody) // max(1, len(orig)))
-        M = len(orig) * (reps - 1) if reps >= 2 else int(0.6 * N)
-        t_last_ring = W_["breaks"][-2][0] if len(W_["breaks"]) > 1 else 0.0  # Kugel erreicht den letzten Ring
-        last_entry_note = int(np.searchsorted(all_times, t_last_ring))
-        M = int(np.clip(M, 0.45 * N, max(0.45 * N, last_entry_note - 3)))
-        stages = layer_stages(M, all_times)[0]
-    else:
-        stages = []
+        good = [len(orig) * r for r in range(1, reps) if 0.3 * N <= len(orig) * r <= 0.5 * N]
+        M_mel = good[0] if good else int(round(0.4 * N))
+        t_last_ring = W_["breaks"][-2][0] if len(W_["breaks"]) > 1 else 0.0
+        M_mel = int(max(6, min(M_mel, np.searchsorted(all_times, t_last_ring) - 3)))
+        stages = layer_stages(M_mel, all_times)
 
     def sim_t(v):
         if v < s0:
@@ -575,13 +678,21 @@ def render(out: Path, mode, melody, song_title="", song_by="", beat=0.42, name="
         return s1 + (v - v1)
 
     total = int(total_v * FPS)
+    cy = CY
     cat_s = HR if mode == "escape" else 92.0
     cat = Cat(cat_s, seed=7) if character == "cat" else None
-    cy = H * 0.52
     cat_xy = (W / 2, cy) if mode == "escape" else (W / 2, cy + 330)
-    tpl = rnd.choice(TITLES[fmt] if character == "cat" else [x for x in TITLES[fmt] if "{n}" not in x])
-    title = tpl.format(n=name, k=n)
-    head = text_layer([(title, 130, 54, (255, 255, 255))])
+    clone_cat = Cat(52, seed=7) if (cat and finale == "clones") else None
+    mega_cat = Cat(200, seed=7) if (cat and finale == "mega") else None
+    clone_pos = []
+    if clone_cat:
+        for i in range(16):
+            a = i * 2.399 + 0.3
+            rr = 210 + 190 * ((i * 0.618) % 1)
+            clone_pos.append((W / 2 + math.cos(a) * min(rr, 440), cat_xy[1] + math.sin(a) * rr * 0.95))
+    titles = TITLES[mode] if character == "cat" else [x for x in TITLES[mode] if "{n}" not in x]
+    title = rnd.choice(titles).format(n=name, k=n)
+    head = text_layer([(title, 195, 60, (255, 255, 255))])
     # Rätsel: mit jedem Ring erscheint ein Buchstabe – der Rest erst beim Ausbruch
     letters = [i for i, ch in enumerate(song_title.upper()) if ch.isalnum()]
     order = letters[:]
@@ -593,40 +704,47 @@ def render(out: Path, mode, melody, song_title="", song_by="", beat=0.42, name="
         k = round(len(letters) * 0.65 * min(b, n_br) / max(1, n_br))
         key = "final" if final else k  # nur so viele Ebenen wie verschiedene Buchstaben-Stände (spart Speicher)
         if key not in riddle_cache:
-            if final:
-                shown, col = set(letters), (90, 255, 140)
-            else:
-                shown, col = set(order[:k]), (255, 229, 0)
-            riddle_cache[key] = text_layer(riddle_lines(song_title, shown, col, 225))
+            shown, col = (set(letters), (90, 255, 140)) if final else (set(order[:k]), (255, 229, 0))
+            riddle_cache[key] = text_layer(riddle_lines(song_title, shown, col, 285))
         return riddle_cache[key]
 
     if mode == "escape":
-        big = [("ESCAPED!", 110, 96, (255, 229, 0))]
+        big = [("ESCAPED!", 170, 96, (255, 229, 0))]
     else:
         tn, tc = TEAMS[winner]
-        big = [(f"{tn} WINS!", 110, 96, tuple(int(x) for x in tc[::-1]))]
-    end_layer = text_layer(big + ([(song_by[:34], 390, 40, (220, 220, 235))] if song_by else []))
-    # Rangliste: „Ab welcher Sekunde hast du es erraten?“ → Kommentare
+        big = [(f"{tn} WINS!", 170, 96, tuple(int(x) for x in tc[::-1]))]
+    end_layer = text_layer(big + ([(song_by[:34], 420, 38, (220, 220, 235))] if song_by else []))
+    # Endkarte: „Ab welcher Sekunde hattest du es?“ → Kommentare
     if layered:
-        cuts = [st[0] for st in stages[1:]] + [v_break]
-        names = ["LEGEND (drums only)", "GENIUS (with bass)", "PRO (with chords)", "FAN (with melody)"]
+        c1, c2 = stages[3][0], stages[5][0]
     else:
-        cuts = [v_break * k / 4 for k in (1, 2, 3, 4)]
-        names = ["LEGEND", "GENIUS", "PRO", "FAN"]
-    tier_cols = [(255, 215, 0), (120, 230, 255), (90, 255, 140), (255, 255, 255)]
-    lo, rows = 0, []
-    for i, (cut, nm) in enumerate(zip(cuts, names)):
-        rng_ = f"{int(lo)}-{int(round(cut))}s" if i < 3 else f"{int(lo)}s+"
-        rows.append((f"{rng_}   {nm}", 545 + i * 62, 44, tier_cols[i]))
-        lo = round(cut)
-    rank_layer = text_layer([("When did you guess it?", 465, 52, (255, 255, 255))] + rows
-                            + [("Comment your second!", 805, 52, (255, 229, 0))])
-    pop_y = int(cy + (530 if mode == "escape" else 420))
+        c1, c2 = v_break / 3, v_break * 2 / 3
+    c1, c2 = int(round(c1)), int(round(c2))
+    card_layer = text_layer([("What second did you get it?", 1200, 56, (255, 255, 255)),
+                             (f"0-{c1}s LEGEND  |  {c1}-{c2}s PRO  |  {c2}s+ FAN", 1278, 40, (120, 230, 255)),
+                             ("Comment below!", 1335, 54, (255, 229, 0))])
+    pop_y = int(cy + 215) if mode == "escape" else 560
     pops = {"last": text_layer([("LAST RING!", pop_y, 74, (255, 90, 60))]),
-            "close": text_layer([("SO CLOSE!", pop_y, 74, (255, 200, 40))])}
+            "close": text_layer([("SO CLOSE!", pop_y, 74, (255, 200, 40))]),
+            "tease": text_layer([("WAIT FOR THE DROP...", pop_y, 66, (255, 120, 230))]),
+            "party": text_layer([(FINALE_POP[finale], pop_y + (60 if finale == "mega" else 0), 84,
+                                  (255, 229, 0))])}
     for _, lbl in stages:
         pops[lbl] = text_layer([(lbl, pop_y, 74, (120, 230, 255) if lbl != "MELODY!" else (90, 255, 140))])
-    next_bar = v_break + beat * 1.5
+    last_entry = [next((tb for tb, ring in s["breaks"] if ring == len(s["radii"]) - 2), None) for s in systems]
+    close_t = W_["close"]
+    # Zeitplan der Einblendungen vor dem Drop (eine zur Zeit): Stufen, Teaser, letzter Ring, knapp daneben
+    pop_plan = [(ts, lbl, 1.3) for ts, lbl in stages]
+    le = last_entry[winner]
+    if le is not None:
+        pop_plan.append((le, "last", 1.3))
+    pop_plan += [(ct, "close", 0.7) for ct in close_t]
+    busy = sorted(pop_plan)
+    for cand in np.arange(0.5 * s0, 0.8 * s0, 0.1):  # Teaser in eine freie Lücke legen
+        if all(not (ts - 1.5 <= cand <= ts + d) for ts, _, d in busy):
+            pop_plan.append((float(cand), "tease", 1.4))
+            break
+    pop_plan.sort()
     # Hintergrund: Farbton wechselt mit jedem zerbrochenen Ring
     grad = np.linspace(0, 1, H)[:, None]
 
@@ -644,15 +762,16 @@ def render(out: Path, mode, melody, song_title="", song_by="", beat=0.42, name="
     bgs = {}
     all_breaks = sorted((tb, si, ring) for si, s in enumerate(systems) for tb, ring in s["breaks"])
     hit_ev = sorted((ht, si, hp) for si, s in enumerate(systems) for ht, hp in s["hits"])
-    last_entry = [next((tb for tb, ring in s["breaks"] if ring == len(s["radii"]) - 2), None) for s in systems]
-    close_t = W_["close"]
     beat_t0 = all_times[0]
-    shards, sparks, ripples, trails = [], [], [], [[] for _ in systems]
+    shards, sparks, ripples, bursts, trails = [], [], [], [], [[] for _ in systems]
     blinks = [rnd.uniform(1, 4) + 4.3 * i for i in range(16)]
     bi = hi = 0
-    flash = 0.0
-    shake = 0.0
+    flash = shake = 0.0
     last_hit = [-9.0] * len(systems)
+    last_note = -9.0
+    next_conf = r0
+    next_burst = r0
+    st_i = 0
     first = None
     tmp = out.with_suffix(".video.mp4")
     enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}",
@@ -662,6 +781,11 @@ def render(out: Path, mode, melody, song_title="", song_by="", beat=0.42, name="
         for f in range(total):
             v = f / FPS
             t = sim_t(v)
+            party = v >= v_break + 0.2
+            pv = v - v_break
+            kb = int((v - r0) // rbeat) if v >= r0 else -1
+            pb = ((v - r0) % rbeat) / rbeat if v >= r0 else 1.0
+            benv = math.exp(-pb * 5) if v >= r0 else 0.0
             # ---- Ereignisse
             while bi < len(all_breaks) and all_breaks[bi][0] <= t:
                 tb, si, ring = all_breaks[bi]
@@ -684,7 +808,7 @@ def render(out: Path, mode, melody, song_title="", song_by="", beat=0.42, name="
                 ht, si, hp = hit_ev[hi]
                 s = systems[si]
                 c = s["c"]
-                last_hit[si] = ht
+                last_hit[si] = last_note = ht
                 nrm = (hp - c) / max(np.linalg.norm(hp - c), 1e-6)
                 col = TEAMS[si][1] if mode == "battle" else _hsv((hue0 + ht * 0.05 + 0.5) % 1, 0.6, 1.0)
                 for _ in range(10):
@@ -693,19 +817,32 @@ def render(out: Path, mode, melody, song_title="", song_by="", beat=0.42, name="
                                    ht, col])
                 ripples.append([hp + nrm * s["r"], ht, col, 60.0, 0.35])
                 hi += 1
-            if v >= next_bar and next_bar < r_end:  # Remix: Konfetti im Takt
+            while st_i < len(stages) and stages[st_i][0] <= t:  # neue Instrumenten-Stufe: Blitz
+                if st_i > 0:
+                    flash = max(flash, 0.3)
+                st_i += 1
+            if v >= next_conf and next_conf < v_card + card:  # Party: Konfetti im Takt
                 for _ in range(26):
-                    x0 = rnd.uniform(0, W)
-                    shards.append([np.array([x0, rnd.uniform(-60, 80)]),
+                    shards.append([np.array([rnd.uniform(0, W), rnd.uniform(-60, 80)]),
                                    np.array([rnd.uniform(-120, 120), rnd.uniform(-60, 180)]), rnd.uniform(0, 6),
                                    rnd.uniform(10, 24), t, rnd.random(), rnd.uniform(-8, 8), 2.0])
-                next_bar += beat * 2
+                next_conf += rbeat * 2
+            if finale == "fireworks" and v >= next_burst and next_burst < total_v - 0.5:
+                for _ in range(2):
+                    bursts.append([np.array([rnd.uniform(150, W - 150), rnd.uniform(560, 1000)]), v,
+                                   rnd.random(), [(rnd.uniform(0, 6.283), rnd.uniform(260, 640)) for _ in range(64)]])
+                next_burst += rbeat
             hue = (hue0 + t * 0.05) % 1
             broken_w = sum(1 for tb, _ in W_["breaks"] if tb <= t)
             bkey = broken_w if mode == "escape" else 0
             if bkey not in bgs:
                 bgs[bkey] = bg_for(bkey)
             img = bgs[bkey].copy()
+            if party:  # Hintergrund pulsiert im Takt
+                pc = _hsv((v * 0.4 + kb * 0.17) % 1, 0.9, 1.0)
+                k = (0.28 if finale in ("disco", "mega", "rave") else 0.14) * benv
+                if k > 0.01:
+                    img = cv2.addWeighted(img, 1.0, np.full_like(img, pc), k, 0)
             balls = []
             for si, s in enumerate(systems):
                 c = s["c"]
@@ -739,6 +876,43 @@ def render(out: Path, mode, melody, song_title="", song_by="", beat=0.42, name="
                 if mode == "battle" and si != winner and t > end_sim:  # Verlierer verschwindet
                     rr *= max(0.0, 1 - (t - end_sim) / 0.35)
                 balls.append((p, rr, si))
+            # ---- Party-Hintergrund (vor dem Leuchten)
+            if party:
+                if finale == "disco":
+                    for i, (ox_, oy_, base_a) in enumerate(((0, 520, 0.4), (W, 520, 2.7), (140, 0, 1.2),
+                                                            (W - 140, 0, 1.9))):
+                        a = base_a + 0.55 * math.sin(v * 1.8 + i * 1.3)
+                        cv2.line(img, (ox_, oy_), (int(ox_ + math.cos(a) * 2600), int(oy_ + math.sin(a) * 2600)),
+                                 _hsv((v * 0.3 + i * 0.25) % 1, 0.9, 1.0), 6, cv2.LINE_AA)
+                    disco_ball(img, W // 2, 560, 50, v)
+                elif finale == "rave":
+                    a_ = min(1.0, max(0.0, (pv - 0.3) / 0.6))
+                    for s in systems:
+                        for i, R in enumerate(s["radii"]):
+                            Rr = R * (0.35 + 0.65 * a_) * (1 + 0.06 * benv * ((i % 3) + 1) / 3)
+                            cv2.circle(img, (int(s["c"][0]), int(s["c"][1])), int(Rr),
+                                       _hsv((v * 0.6 + i * 0.06) % 1, 0.9, 1.0), 5, cv2.LINE_AA)
+                elif finale == "spin":
+                    for i in range(7):
+                        R = 125 + i * 14
+                        st_ = math.degrees(v * (3 + i) * (1 if i % 2 else -1))
+                        cv2.ellipse(img, (int(cat_xy[0]), int(cat_xy[1])), (R, R), 0, st_, st_ + 250,
+                                    _hsv(i / 7, 0.9, 1.0), 7, cv2.LINE_AA)
+                for bx in bursts:
+                    age = v - bx[1]
+                    if 0 <= age < 1.05:
+                        if age < 0.12:  # heller Kern beim Zünden
+                            cv2.circle(img, (int(bx[0][0]), int(bx[0][1])), int(30 + age * 400), (255, 255, 255), -1,
+                                       cv2.LINE_AA)
+                        for ang, sp in bx[3]:
+                            d = np.array([math.cos(ang), math.sin(ang)])
+                            p = bx[0] + d * sp * age * (1 - age * 0.35) + np.array([0, 260]) * age * age
+                            q = bx[0] + d * sp * max(0.0, age - 0.08) * (1 - max(0.0, age - 0.08) * 0.35) \
+                                + np.array([0, 260]) * max(0.0, age - 0.08) ** 2
+                            col = _hsv((bx[2] + ang * 0.03) % 1, 0.75, 1 - 0.45 * age / 1.3)
+                            cv2.line(img, (int(q[0]), int(q[1])), (int(p[0]), int(p[1])), col, 4, cv2.LINE_AA)
+                            cv2.circle(img, (int(p[0]), int(p[1])), 6, col, -1, cv2.LINE_AA)
+                bursts = [bx for bx in bursts if v - bx[1] < 1.3]
             # ---- Partikel
             for rp in ripples:
                 age = t - rp[1]
@@ -765,7 +939,7 @@ def render(out: Path, mode, melody, song_title="", song_by="", beat=0.42, name="
                 ang = sh[2] + sh[6] * age
                 q = p + np.array([math.cos(ang + 1.57), math.sin(ang + 1.57)]) * sh[3]
                 cv2.line(img, (int(p[0]), int(p[1])), (int(q[0]), int(q[1])),
-                         _hsv(hue + sh[5], 0.75, max(0.0, 1 - age / life)), 5, cv2.LINE_AA)
+                         _hsv(hue + sh[5], 0.75, 1 - 0.5 * age / life), 5, cv2.LINE_AA)
             shards = [sh for sh in shards if t - sh[4] <= 1.1 * sh[7]]
             for p, rr, si in balls:
                 trails[si].append((p.copy(), rr))
@@ -782,22 +956,23 @@ def render(out: Path, mode, melody, song_title="", song_by="", beat=0.42, name="
                     cv2.circle(img, (int(p[0] - rr * .3), int(p[1] - rr * .3)), max(2, int(rr * .18)),
                                (245, 245, 245), -1, cv2.LINE_AA)
             img = _glow(img)
+            # ---- Mochi
             if cat:
                 mouth = 0.0
                 if t < s0:
-                    for j, ht in enumerate(all_times):  # Mochi singt mit (Maul im Takt der Töne)
-                        if M is not None and j < M:
+                    for j, ht in enumerate(all_times):  # Mochi singt mit, sobald die Melodie läuft
+                        if M_mel is not None and j < M_mel:
                             continue
                         x = (t - ht) / max(0.16, min(0.6, durs[j] * 0.9))
                         if 0 <= x <= 1:
                             mouth = max(mouth, float(meow.mouth_curve(x)) * (1.0 if use_meow else 0.55))
                 if v >= v_break:
-                    x = (v - v_break) / 1.2
+                    x = pv / 1.2
                     mouth = 1.0 if x < 0.7 else (max(0.25, 1 - (x - 0.7) * 2) if x < 1 else 0.0)
                     for rt, _, rd in remix:  # singt den Remix mit
                         x = (v - rt) / max(0.16, min(0.6, rd * 0.9))
                         if 0 <= x <= 1:
-                            mouth = max(mouth, float(meow.mouth_curve(x)) * 0.8)
+                            mouth = max(mouth, float(meow.mouth_curve(x)) * 0.85)
                 bl = 1.0
                 if s0 > t or v > v_break + 1:
                     for b_ in blinks:
@@ -805,16 +980,46 @@ def render(out: Path, mode, melody, song_title="", song_by="", beat=0.42, name="
                             bl = 0.1 + abs(t - b_) / 0.09 * 0.9
                 lead = balls[winner][0] if t >= s0 else max(
                     balls, key=lambda b: np.linalg.norm(b[0] - systems[b[2]]["c"]) / systems[b[2]]["radii"][-1])[0]
-                cat.draw(img, cat_xy[0], cat_xy[1], lead, mouth, 0.0, bl, rim=_hsv(hue, 0.85, 1.0))
-            # ---- Kamera: Takt-Puls, Wackeln, Zoom in der Zeitlupe
+                cx_, cy_ = cat_xy[0], cat_xy[1] - 9 * math.exp(-(t - last_note) / 0.08)  # nickt bei jedem Ton
+                rim = _hsv(hue, 0.85, 1.0)
+                hop = abs(math.sin(math.pi * pb)) if v >= r0 else 0.0
+                if party and finale == "mega":
+                    j_ = 10 * benv + 3
+                    mega_cat.draw(img, W / 2 + rnd.uniform(-j_, j_), cy + rnd.uniform(-j_, j_), (W / 2, cy + 600),
+                                  max(mouth, 0.85 + 0.15 * math.sin(v * 31)), 1.0, 1.0, rim=rim)
+                elif party and finale == "spin":
+                    ang = 360 * 0.5 * max(0.0, pv - 0.2) ** 1.7
+                    cat.draw(img, cx_, cy_, (cx_, cy_ + 300), max(mouth, 0.6), 0.0, 1.0, rim=rim, spin=ang)
+                elif party and finale in ("disco", "rave"):
+                    side = 1 if kb % 2 else -1
+                    yy = cy_ - 22 * hop
+                    cat.draw(img, cx_, yy, (cx_ + side * 400, yy + 260), mouth, 0.0, 1.0, rim=rim)
+                    sunglasses(img, cx_, yy, cat_s)
+                elif party and finale == "fireworks":
+                    cat.draw(img, cx_, cy_ - 80 * hop, (cx_, cy_ - 500), max(mouth, 0.3), 0.0, 1.0, rim=rim)
+                else:
+                    cat.draw(img, cx_, cy_ - (18 * hop if party else 0), lead if not party else (cx_, cy_ + 300),
+                             mouth, 0.0, bl, rim=rim)
+                if party and clone_cat and kb >= 0:
+                    for i in range(min(16, 2 ** (kb + 1))):
+                        px, py = clone_pos[i]
+                        bob = 22 * abs(math.sin(math.pi * (pb + i * 0.13)))
+                        clone_cat.draw(img, px, py - bob, (px, py + 300), mouth, 0.0, 1.0,
+                                       rim=_hsv((i / 16 + v * 0.3) % 1, 0.9, 1.0))
+            # ---- Kamera: Takt-Puls, Stufen-Punch, Wackeln, Zoom in der Zeitlupe
             z, ox, oy = 1.0, 0.0, 0.0
             zx, zy = W / 2, cy
-            if (broken_w >= 1 or (layered and t >= stages[1][0])) and t < s0:
+            if t < s0 and ((layered and t >= stages[2][0]) or (not layered and broken_w >= 1)):
                 ph = ((t - beat_t0) % beat) / beat
                 z += 0.014 * math.exp(-ph * 6)
-            if v >= v_break + 0.6:
-                ph = ((v - v_break) % beat) / beat
-                z += 0.025 * math.exp(-ph * 6)
+            if layered and t < s0:
+                ts_last = max((ts for ts, _ in stages if ts <= t), default=-9)
+                if ts_last > 0:
+                    z += 0.07 * math.exp(-(t - ts_last) / 0.12)
+            if v >= r0:
+                z += 0.03 * benv
+                if finale == "mega":
+                    shake = max(shake, 9 * benv)
             if s0 <= v < v1 + 0.6:
                 k = min(1.0, (v - s0) / 0.5) * (1 - max(0.0, (v - v_break) / 0.6) if v > v_break else 1.0)
                 k = max(0.0, k)
@@ -827,8 +1032,8 @@ def render(out: Path, mode, melody, song_title="", song_by="", beat=0.42, name="
                 z = max(z, 1.0 + 2.2 * shake / W)  # beim Wackeln leicht zoomen, damit kein Rand sichtbar wird
                 tx = float(np.clip(W / 2 - zx * z + ox, W - W * z, 0))
                 ty_ = float(np.clip(cy - zy * z + oy, H - H * z, 0))
-                Maff = np.float32([[z, 0, tx], [0, z, ty_]])
-                img = cv2.warpAffine(img, Maff, (W, H), borderMode=cv2.BORDER_REPLICATE)
+                img = cv2.warpAffine(img, np.float32([[z, 0, tx], [0, z, ty_]]), (W, H),
+                                     borderMode=cv2.BORDER_REPLICATE)
             shake *= 0.84 if v < v1 else 0.9
             if s0 <= v < v_break:  # Vignette in der Zeitlupe
                 k = min(1.0, (v - s0) / 0.4)
@@ -837,53 +1042,55 @@ def render(out: Path, mode, melody, song_title="", song_by="", beat=0.42, name="
             if v >= v_break + 0.05:
                 img = _over(img, end_layer)
                 img = _over(img, riddle(0, final=True))
-                if v >= v_break + 0.9:
-                    rgb, a_ = rank_layer
-                    img = _over(img, (rgb, a_ * min(1.0, (v - v_break - 0.9) / 0.25)))
+                if v_break + 0.4 <= v < v_break + 1.9:
+                    rgb, a_ = pops["party"]
+                    img = _over(img, (rgb, a_ * min(1.0, (v - v_break - 0.4) / 0.1)))
+                if v >= v_card:  # Endkarte über der weiterlaufenden Party
+                    k = min(1.0, (v - v_card) / 0.25)
+                    y0_, y1_ = 1170, 1410
+                    img[y0_:y1_] = (img[y0_:y1_].astype(np.float32) * (1 - 0.55 * k)).astype(np.uint8)
+                    rgb, a_ = card_layer
+                    img = _over(img, (rgb, a_ * k))
             else:
                 img = _over(img, head)
                 img = _over(img, riddle(broken_w))
-                sec = f"0:{int(v):02d}" if v < 60 else f"{int(v) // 60}:{int(v) % 60:02d}"  # Stoppuhr
-                (sw, _), _ = cv2.getTextSize(sec, cv2.FONT_HERSHEY_DUPLEX, 1.5, 4)
-                for cc, th in (((20, 10, 30), 10), ((255, 255, 255), 3)):
-                    cv2.putText(img, sec, ((W - sw) // 2, 430), cv2.FONT_HERSHEY_DUPLEX, 1.5, cc, th, cv2.LINE_AA)
-                le = last_entry[winner]
-                st = next(((ts, lbl) for ts, lbl in reversed(stages) if ts <= t < ts + 1.3), None)
-                if st and (le is None or not (le <= t < le + 1.3) or st[0] > le):
-                    rgb, a_ = pops[st[1]]
-                    img = _over(img, (rgb, a_ * min(1.0, (t - st[0]) / 0.12 + 0.3)))
-                elif le is not None and le <= t < le + 1.3:
-                    rgb, a_ = pops["last"]
-                    img = _over(img, (rgb, a_ * min(1.0, (t - le) / 0.12)))
-                else:
-                    for ct in close_t:
-                        if ct <= t < ct + 0.7:
-                            rgb, a_ = pops["close"]
-                            img = _over(img, (rgb, a_ * min(1.0, (0.7 - (t - ct)) / 0.2)))
-                            break
+                cur = None
+                for ts, key, d in pop_plan:
+                    if ts <= t < ts + d:
+                        cur = (ts, key, d)
+                if cur:
+                    ts, key, d = cur
+                    rgb, a_ = pops[key]
+                    img = _over(img, (rgb, a_ * min(1.0, (t - ts) / 0.1 + 0.3, (ts + d - t) / 0.15)))
+            # Info-Zeile: Stoppuhr + Ringe (oben, außerhalb der Shorts-Bedienelemente)
+            secs_ = int(min(v, v_break))
+            sw_ = f"0:{secs_:02d}" if secs_ < 60 else f"{secs_ // 60}:{secs_ % 60:02d}"
             if mode == "escape":
-                lbl = f"RING {min(broken_w + 1, n)} / {n}" if v < v_break else "FREE!"
-                ty = int(cy + 680)
-                cols = [((255, 255, 255), lbl)]
+                cols = [((255, 255, 255), sw_ + "     "),
+                        ((255, 229, 0), f"RING {min(broken_w + 1, n)}/{n}" if v < v_break else "FREE!")]
             else:
                 left = [n - sum(1 for tb, _ in s["breaks"] if tb <= t) for s in systems]
-                cols = [(TEAMS[0][1], f"BLUE {left[0]}"), ((255, 255, 255), "  rings left  "),
-                        (TEAMS[1][1], f"{left[1]} RED")]
-                ty = int(cy + 560)
-            full = "".join(s_ for _, s_ in cols)
-            (tw, _), _ = cv2.getTextSize(full, cv2.FONT_HERSHEY_DUPLEX, 1.6, 4)
-            x = (W - tw) // 2
-            for col, s_ in cols:
-                for cc, th in (((20, 10, 30), 11), (col, 4)):
-                    cv2.putText(img, s_, (x, ty), cv2.FONT_HERSHEY_DUPLEX, 1.6, cc, th, cv2.LINE_AA)
-                x += cv2.getTextSize(s_, cv2.FONT_HERSHEY_DUPLEX, 1.6, 4)[0][0]
-            if mode == "escape":  # Fortschrittsbalken
-                bw = 520
-                x0, y0 = (W - bw) // 2, ty + 28
-                prog = min(1.0, broken_w / max(1, n)) if v < v_break else 1.0
-                cv2.rectangle(img, (x0, y0), (x0 + bw, y0 + 16), (40, 25, 50), -1, cv2.LINE_AA)
-                cv2.rectangle(img, (x0, y0), (x0 + int(bw * prog), y0 + 16), _hsv(hue + 0.15, 0.8, 1.0), -1,
-                              cv2.LINE_AA)
+                cols = [((255, 255, 255), sw_ + "   "), (TEAMS[0][1], f"BLUE {left[0]}"),
+                        ((255, 255, 255), " : "), (TEAMS[1][1], f"{left[1]} RED")]
+            if v < v_break + 0.05:
+                full = "".join(s_ for _, s_ in cols)
+                (tw, _), _ = cv2.getTextSize(full, cv2.FONT_HERSHEY_DUPLEX, 1.3, 3)
+                x = (W - tw) // 2
+                for col, s_ in cols:
+                    for cc, th in (((20, 10, 30), 9), (col, 3)):
+                        cv2.putText(img, s_, (x, 470), cv2.FONT_HERSHEY_DUPLEX, 1.3, cc, th, cv2.LINE_AA)
+                    x += cv2.getTextSize(s_, cv2.FONT_HERSHEY_DUPLEX, 1.3, 3)[0][0]
+                if mode == "escape":  # Fortschrittsbalken mit Teaser am Ende
+                    bw = 440
+                    x0, y0 = (W - bw) // 2 - 40, 490
+                    prog = min(1.0, broken_w / max(1, n))
+                    cv2.rectangle(img, (x0, y0), (x0 + bw, y0 + 14), (40, 25, 50), -1, cv2.LINE_AA)
+                    cv2.rectangle(img, (x0, y0), (x0 + int(bw * prog), y0 + 14), _hsv(hue + 0.15, 0.8, 1.0), -1,
+                                  cv2.LINE_AA)
+                    pc_ = _hsv((v * 0.7) % 1, 0.8, 1.0)
+                    for cc, th in (((20, 10, 30), 7), (pc_, 2)):
+                        cv2.putText(img, "PARTY?", (x0 + bw + 14, y0 + 17), cv2.FONT_HERSHEY_DUPLEX, 0.95, cc, th,
+                                    cv2.LINE_AA)
             if flash > 0.03:
                 img = cv2.addWeighted(img, 1.0, np.full_like(img, 255), 0.5 * flash, 0)
             flash *= 0.86
@@ -901,12 +1108,14 @@ def render(out: Path, mode, melody, song_title="", song_by="", beat=0.42, name="
     secs = total / FPS
     w_breaks = [tb for tb, _ in W_["breaks"]]
     audio = build_music(notes, all_times, beat, len(W_["radii"]), w_breaks, s0, v_break, secs, timbre, use_meow,
-                        durs, rnd.randrange(1 << 30), layered_from=M, remix=remix)
+                        durs, rnd.randrange(1 << 30), layered_from=M_mel, remix=remix, style=style, rbeat=rbeat)
     for i, (tb, si, ring) in enumerate(all_breaks):
         if tb < s0:
             _add(audio, glass(i + 11), tb, 0.13)
     _add(audio, glass(99), v_break, 0.3)
     audio = np.tanh(audio * 1.1) * 0.9
+    fade = int(loop_fade * SR)  # Ton am Ende weich ausblenden (Schleife)
+    audio[-fade:] *= np.linspace(1, 0.3, fade)
     wav = out.with_suffix(".wav")
     _write_wav(wav, audio)
     p = subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(tmp), "-i", str(wav), "-c:v", "copy", "-c:a", "aac",
@@ -918,4 +1127,5 @@ def render(out: Path, mode, melody, song_title="", song_by="", beat=0.42, name="
         raise RuntimeError("Ton fehlgeschlagen: " + p.stderr[-300:])
     rings_left = [n - len(s["breaks"]) for s in systems]
     return {"seconds": secs, "bounces": len(all_times), "rings": n, "score": rings_left, "winner": winner,
-            "title": title, "hashtags": HASHTAGS[fmt], "timbre": "meow" if use_meow else timbre}
+            "title": title, "hashtags": HASHTAGS[mode], "timbre": "meow" if use_meow else timbre,
+            "finale": finale, "style": style}

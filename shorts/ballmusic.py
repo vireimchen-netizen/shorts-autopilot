@@ -101,11 +101,12 @@ def settings(t):
     return {"per_run": max(1, min(5, int(b.get("per_run", 1)))), "character": b.get("character", "cat"),
             "name": (b.get("name") or "Mochi")[:20], "songs": b["songs"] if "songs" in b else list(MELODIES),
             "custom": [c for c in (b.get("custom") or []) if c.get("title") and c.get("notes")],
-            "formats": [f for f in (b.get("formats") or list(FORMATS)) if f in FORMATS] or ["music"],
+            "formats": list(dict.fromkeys("escape" if f == "layers" else f for f in (b.get("formats") or list(FORMATS))
+                                          if f in FORMATS or f == "layers")) or ["music"],
             "sound": b.get("sound") if b.get("sound") in ("auto", "meow", "instrument") else "auto"}
 
 
-FORMATS = {"music": "🎵 Lied erraten", "escape": "🔓 Escape the Rings", "layers": "🥁 Schicht für Schicht",
+FORMATS = {"music": "🎵 Lied erraten", "escape": "🔓 Escape the Rings (Schicht für Schicht + Party)",
            "battle": "🔵🔴 Team-Battle"}
 
 
@@ -117,11 +118,26 @@ def pick_format(db, t):
             fmt = json.loads(r["features"] or "{}").get("format")
         except ValueError:
             continue
-        fmt = "music" if fmt == "ballmusic" else fmt
+        fmt = {"ballmusic": "music", "layers": "escape"}.get(fmt, fmt)
         last[fmt] = max(last.get(fmt, 0), r["created_at"] or 0)
     fmts = settings(t)["formats"]
     random.shuffle(fmts)
     return min(fmts, key=lambda f: last.get(f, 0))
+
+
+def _least_used(db, t, key, options):
+    """Variante (Finale, Remix-Stil), die in diesem Thema am längsten nicht dran war – jedes Video endet anders."""
+    last = {}
+    for r in db.q("SELECT features, created_at FROM clips WHERE topic=?", (t["name"],)):
+        try:
+            val = json.loads(r["features"] or "{}").get(key)
+        except ValueError:
+            continue
+        if val:
+            last[val] = max(last.get(val, 0), r["created_at"] or 0)
+    opts = list(options)
+    random.shuffle(opts)
+    return min(opts, key=lambda o: last.get(o, 0))
 
 
 def songs(t):
@@ -483,7 +499,7 @@ def run_topic(cfg, db, t, phase="all", log=print):
     made = 0
     for _ in range(s["per_run"]):
         fmt = pick_format(db, t)
-        if fmt in ("escape", "battle", "layers"):
+        if fmt in ("escape", "battle"):
             made += _run_sim(cfg, db, t, s, fmt, log)
             continue
         key, title, by, notes_txt, beat, custom = pick_song(db, t)
@@ -525,27 +541,27 @@ def _run_sim(cfg, db, t, s, fmt, log):
     out.parent.mkdir(parents=True, exist_ok=True)
     log(f"  {FORMATS[fmt]}: Simulation läuft (im Takt von „{title}“) …")
     t0 = time.time()
-    info = escape.render(out, fmt, notes, title, by, beat, s["name"], s["character"], s["sound"], seed=sid, log=log)
+    finale, style = _least_used(db, t, "finale", escape.FINALES), _least_used(db, t, "style", escape.REMIX_STYLES)
+    info = escape.render(out, fmt, notes, title, by, beat, s["name"], s["character"], s["sound"], seed=sid, log=log,
+                         finale=finale, style=style)
     lic = ("Eigener Inhalt (Physik-Simulation, selbst erzeugte Töne) | Töne: " + title
            + (" (eigene Noten)" if custom else " (gemeinfrei)"))
     db.add_source({"id": sid, "title": FORMATS[fmt], "channel": "Simulation", "webpage_url": "", "view_count": 0},
                   lic, None)
     if fmt == "escape":
-        text = (f"{info['rings']} spinning rings, one ball – every bounce is the next note. "
-                f"At which second did you guess the song? ⏱👇")
-        hook = "Can the ball escape all the rings?"
-    elif fmt == "layers":
-        text = ("First only drums, then bass, then chords – the melody comes last. "
+        text = ("First only the drums, then bass and chords – the melody comes last. Wait for the drop 🎉 "
                 "At which second did you know the song? ⏱👇")
-        hook = "Guess the song before the melody starts!"
+        hook = "Name this song. Drums only."
     else:
         text = "Blue vs Red play the song together – who escapes first? Which team did you pick? 🔵🔴👇"
         hook = "Blue vs Red – who escapes first?"
     db.add_clip(sid, out, {"start": 0, "end": info["seconds"], "title": info["title"], "text": text, "score": 6.0,
                            "features": {"format": fmt, "rings": info["rings"], "bounces": info["bounces"],
-                                        "score": info["score"]}, "hook": hook}, t["name"], "en")
+                                        "score": info["score"], "finale": info["finale"], "style": info["style"]},
+                           "hook": hook}, t["name"], "en")
     db.exec("UPDATE clips SET hashtags=? WHERE path=?", (info["hashtags"], str(out)))
     log(f"  ✅ Short fertig ({info['seconds']:.0f} s, {info['rings']} Ringe, {info['bounces']} Aufpralle"
         + (f", Sieger {('Blau', 'Rot')[info['winner']]}" if fmt == "battle" else "")
+        + f", Finale {info['finale']}/{info['style']}"
         + f", {time.time() - t0:.0f} s Rechenzeit)")
     return 1

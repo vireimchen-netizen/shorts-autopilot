@@ -1961,12 +1961,11 @@ Komplett per Code: keine KI, keine Kosten, ca. 1–3 Min. Rechenzeit pro Short. 
 <form method="post" action="/ballmusic/save">
 <p style="margin:0 0 4px"><b>Formate</b> – die App wechselt ab (immer das, das am längsten nicht dran war), damit du siehst, was am besten ankommt:</p>
 <div class="row">{% for k, lab in bm.formats %}<label><input type="checkbox" name="formats" value="{{k}}" {{'checked' if k in bm.s.formats}}> {{lab}}</label>{% endfor %}</div>
-<p class="mut" style="margin:4px 0 10px">🔓 Escape: Kugel muss durch 8–18 drehende Ringe, oben wird mit jedem Ring ein Buchstabe des Liedtitels verraten,
-die Musik baut sich auf, am letzten Ring knappe Fehlversuche, dann Zeitlupe, Drop und Remix.
-🥁 Schicht für Schicht: erst nur Trommeln (Rhythmus des Lieds), dann Bass, dann Akkorde – die Melodie kommt zuletzt.
-Am Ende „When did you guess it?“ mit Rangliste nach Sekunden.
-🔵🔴 Battle: Blau und Rot in zwei Ringsystemen – wer zuerst draußen ist, gewinnt („Comment your team!“).
-Bei allen Formaten ist jeder Aufprall genau der nächste Ton im Rhythmus des Lieds; am Ende wird das Lied verraten.</p>
+<p class="mut" style="margin:4px 0 10px">🔓 Escape (Schicht für Schicht + Party): Kugel bricht durch 8–18 drehende Ringe. Erst spielen die Aufpralle nur eine
+Snare, dann kommen Hi-Hat, Bassdrum, Bass und Akkorde dazu, die Melodie zuletzt; oben wird der Liedtitel Buchstabe für
+Buchstabe verraten. Am letzten Ring knappe Fehlversuche, Zeitlupe, Drop, dann ein Remix (House, Trap oder Chiptune) mit
+wechselndem Party-Finale (Disco, Klone, Mega-Mochi, Spin, Feuerwerk, Ring-Rave) und „What second did you get it?“.
+🔵🔴 Battle: Blau und Rot in zwei Ringsystemen – wer zuerst draußen ist, gewinnt („Comment your team!“).</p>
 <div class="row"><label>Shorts pro Lauf<br><input type="number" name="per_run" min="1" max="5" value="{{bm.s.per_run}}"></label>
 <label>Figur in der Mitte<br><select name="character"><option value="cat" {{'selected' if bm.s.character=='cat'}}>🐱 Katze</option><option value="none" {{'selected' if bm.s.character!='cat'}}>Keine (nur Kugel)</option></select></label>
 <label>Name der Figur<br><input type="text" name="name" maxlength="20" value="{{bm.s.name}}"></label>

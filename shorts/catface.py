@@ -395,7 +395,7 @@ class Cat:
                 cv2.circle(img, (int(q[0]), int(q[1])), max(1, int(0.007 * u)), (220, 228, 235), -1, cv2.LINE_AA)
         cv2.polylines(img, [poly], True, (40, 32, 52), max(2, int(0.009 * u)), cv2.LINE_AA)
 
-    def draw(self, frame, x, y, target, mouth=0.0, ouch=0.0, blink=1.0, rim=(255, 255, 255)):
+    def draw(self, frame, x, y, target, mouth=0.0, ouch=0.0, blink=1.0, rim=(255, 255, 255), spin=0.0):
         """Katze mit Mittelpunkt (x, y) in frame (BGR, uint8) zeichnen; Augen schauen zu target."""
         N = self.N
         y = y + 0.06 * self.s * ouch
@@ -417,7 +417,7 @@ class Cat:
         rimc = np.array(rim, np.float32)
         img = np.clip(img + self.rim[..., None] * rimc * 0.45, 0, 255).astype(np.uint8)
         rgba = np.dstack([img, alpha])
-        M = cv2.getRotationMatrix2D(tuple(self.C), self.tilt_now - 3 * ouch * math.sin(ouch * 9), 1.0)
+        M = cv2.getRotationMatrix2D(tuple(self.C), self.tilt_now - 3 * ouch * math.sin(ouch * 9) + spin, 1.0)
         rgba = cv2.warpAffine(rgba, M, (N, N), flags=cv2.INTER_LINEAR, borderValue=0)
         rgba = cv2.resize(rgba, (N // K, N // K), interpolation=cv2.INTER_AREA)
         sh = cv2.resize(self.shadow, (N // K, N // K), interpolation=cv2.INTER_AREA)

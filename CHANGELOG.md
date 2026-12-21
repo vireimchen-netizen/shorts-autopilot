@@ -1,5 +1,21 @@
 # Neuerungen
 
+## 2.36.0 – Ein Format mit Aufbau, Remix und wechselndem Party-Finale
+- 🔓🥁 Escape und „Schicht für Schicht“ sind jetzt ein Format: Die Aufpralle spielen zuerst nur eine Snare
+  („SNARE ONLY“), dann kommen nacheinander Hi-Hat, Bassdrum, Bass und Akkorde dazu, die Melodie bei ca. 30–50 %.
+  Jede neue Spur mit Blitz und Zoom-Ruck. Am Ende wird alles zum Remix.
+- 🎧 Remix in drei Stilen, die reihum wechseln: House, Trap (808-Bass, Hi-Hat-Wirbel) und Chiptune (8-Bit,
+  etwas schneller).
+- 🎉 Party-Finale, das jedes Video anders ist (wechselt reihum): Disco (Laser, Discokugel, Mochi mit Sonnenbrille
+  headbangt), Klone (Mochi verdoppelt sich im Takt bis x16), Mega-Mochi (riesig, schreit, Bild wackelt),
+  Spin (Mochi dreht sich in Regenbogen-Ringen), Feuerwerk (Mochi hüpft), Ring-Rave (die Ringe kommen zurück und
+  pulsieren). Teaser: „PARTY?“ am Fortschrittsbalken und „WAIT FOR THE DROP...“ in der Mitte des Videos.
+- 🧠 Nach einer Viral-Analyse: neue Hook-Titel („Name this song. Drums only.“, „Guess the song before the bass
+  drops“), alle Texte aus dem unteren Bereich geholt (dort liegen die YouTube-Bedienelemente), Stoppuhr und Ringe
+  oben, kurze Endkarte „What second did you get it?“ mit LEGEND/PRO/FAN, Mochi nickt bei jedem Ton,
+  Bild pulsiert ab der Bassdrum im Takt. 8–14 Ringe.
+- Neuer Beschreibungstext; Finale und Remix-Stil werden pro Short gespeichert (für die spätere Auswertung).
+
 ## 2.35.0 – Schicht für Schicht, Remix & „Ab welcher Sekunde?“
 - 🥁 Neues Format „Schicht für Schicht“ (Escape-Optik): Erst spielen die Aufpralle nur eine Snare – man hört
   nur den Rhythmus des Lieds („DRUMS ONLY“). Dann kommen Bassdrum und Bass dazu (die Tonhöhen ganz tief, „+ BASS“),
