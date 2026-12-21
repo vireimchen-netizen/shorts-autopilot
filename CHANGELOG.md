@@ -1,5 +1,11 @@
 # Neuerungen
 
+## 2.36.1 – Ein Thema = ein Kanal
+- 🗂 Reiter „Themen“ zeigt jetzt pro Thema direkt, mit welchem Kanal es verknüpft ist (Kanalname, verbunden/
+  pausiert) und mit welchem Moderator (Bild, eigener oder geteilter Standard-Moderator; bei Kugel-Musik die Figur).
+- ▶️ „YouTube-Kanal verknüpfen“ direkt in der Themen-Karte – nach der Google-Anmeldung landet man wieder beim Thema.
+- ⚠ Warnung, wenn derselbe Kanal an mehreren Themen hängt.
+
 ## 2.36.0 – Ein Format mit Aufbau, Remix und wechselndem Party-Finale
 - 🔓🥁 Escape und „Schicht für Schicht“ sind jetzt ein Format: Die Aufpralle spielen zuerst nur eine Snare
   („SNARE ONLY“), dann kommen nacheinander Hi-Hat, Bassdrum, Bass und Akkorde dazu, die Melodie bei ca. 30–50 %.

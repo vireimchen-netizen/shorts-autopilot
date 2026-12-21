@@ -638,7 +638,7 @@ def topics_add():
         if q.strip():
             C.topic(c, name)["inputs"]["search_queries"].append(q.strip())
     C.save(c)
-    return go("topics", name, msg=f"Thema „{name}“ angelegt – jetzt Quellen und ein Konto hinzufügen; eigener Moderator & Aussehen: Reiter „Avatar“ → {name}.")
+    return go("topics", name, msg=f"Thema „{name}“ angelegt – jetzt in seiner Karte den YouTube-Kanal verknüpfen und Quellen hinzufügen.")
 
 
 @app.post("/topics/<name>/<action>")
@@ -787,6 +787,10 @@ def _finish_oauth(flow, name):
         except Exception:  # noqa: BLE001
             pass
         C.save(c)
+    if o and o.get("topic"):
+        resp = go("topics", o["topic"], msg=f"✓ Thema „{o['topic']}“ ist jetzt mit "
+                  f"„{o.get('channel_title') or name}“ verknüpft.")
+        return resp
     return redirect(url_for("index", tab="outputs", msg=f"„{name}“ verbunden."))
 
 
@@ -977,6 +981,22 @@ def music_delete(name):
 
 
 # ---------------------------------------------------------------- Studio & Moderator
+def _topic_avatar_path(c, t):
+    """Bild des Moderators, den dieses Thema benutzt (eigenes Profil oder Standard), sonst None."""
+    tc = C.for_topic(c, t)
+    sub = re.sub(r"[^\w-]", "", str((tc.get("animated") or {}).get("studio_dir") or "")) or "studio"
+    p = C.work_dir(tc) / sub / "avatar_rgba.png"
+    return p if p.exists() else None
+
+
+@app.get("/topic/<path:name>/avatar.png")
+def topic_avatar(name):
+    c = C.load(CFG_PATH)
+    t = C.topic(c, name) or abort(404)
+    p = _topic_avatar_path(c, t) or abort(404)
+    return send_file(p, max_age=0)
+
+
 @app.get("/studio/img/<path:name>")
 def studio_img(name):
     from shorts import studio
@@ -1775,6 +1795,18 @@ def index():
         t["open"] = opened.get(t["name"], 0)
         t["views"] = views.get(t["name"], 0)
         t["clips"] = d.q("SELECT COUNT(*) n FROM clips WHERE topic=?", (t["name"],))[0]["n"]
+        t["own_avatar"] = C.has_profile(t)
+        t["has_avatar_img"] = _topic_avatar_path(c, t) is not None if t.get("mode") == "animated" else False
+    shared = [t["name"] for t in c["topics"] if t.get("mode") == "animated" and not t["own_avatar"]]
+    by_chan = {}
+    for o in c["outputs"]:
+        if o.get("channel_title") and o.get("topic"):
+            by_chan.setdefault((o["type"], o["channel_title"]), set()).add(o["topic"])
+    for t in c["topics"]:
+        t["shared_with"] = [n for n in shared if n != t["name"]] if t.get("mode") == "animated" and not t["own_avatar"] else []
+        t["chan_clash"] = sorted({n for o in t["accounts"] for n in by_chan.get((o["type"], o.get("channel_title")), ())
+                                  if n != t["name"]})
+        t["has_yt"] = any(o["type"] == "youtube" for o in t["accounts"])
     counts = {"clips": d.q("SELECT COUNT(*) n FROM clips")[0]["n"],
               "uploads": d.q("SELECT COUNT(*) n FROM uploads")[0]["n"],
               "open": sum(opened.values()), "views": sum(views.values()),
@@ -1920,7 +1952,7 @@ var cb=document.getElementById('cancelBtn');if(cb){cb.style.display=r.running?''
 setTimeout(poll,r.running?1500:5000)}poll()</script>
 
 {% elif tab=='topics' %}
-<div class="card"><h2>🗂 Themen</h2><p class="mut">Jedes Thema hat eigene Quellen, Kanalziele und Konten. Shorts eines Themas werden nur auf die Konten dieses Themas gepostet, und die App lernt pro Thema, was ankommt.</p>
+<div class="card"><h2>🗂 Themen = Kanäle</h2><p class="mut">Ein Thema ist ein Kanal: Es hat eigene Quellen, einen eigenen YouTube-Kanal (und ggf. Instagram) und – bei animierten Shorts – einen eigenen Moderator. Shorts eines Themas werden nur auf dessen Kanal gepostet, und die App lernt pro Thema, was ankommt.</p>
 <form class="row" method="post" action="/topics/add"><input type="text" name="name" placeholder="Neues Thema, z. B. Motivation" required maxlength="40">
 <select name="mode"><option value="animated">🎨 Animierte Shorts (KI, neu erzählt)</option><option value="ballmusic">🎵 Kugel-Musik (Rätsel-Short, ohne KI)</option>{% if clipmode %}<option value="clips">✂ Clips aus freien Videos schneiden</option>{% endif %}</select>
 <input type="text" name="queries" placeholder="Suchbegriffe, durch Komma getrennt (optional)"><button>Thema anlegen</button></form></div>
@@ -1930,15 +1962,31 @@ setTimeout(poll,r.running?1500:5000)}poll()</script>
 <form method="post" action="/topics/{{t.name|urlencode}}/run"><button class="mini" {{'disabled' if job}} title="Nur dieses Thema verarbeiten">▶ Shorts erstellen</button></form></div>
 <div class="kv"><div><span class="mut">Quellen</span><b>{{t.n_inputs}}</b></div><div><span class="mut">Shorts</span><b>{{t.clips}}</b></div>
 <div><span class="mut">Offen</span><b>{{t.open}}</b></div><div><span class="mut">Views</span><b>{{"{:,}".format(t.views).replace(",",".")}}</b></div></div>
-<div class="mut" style="margin-bottom:10px">{% for o in t.accounts %}{{'▶️' if o.type=='youtube' else '📸'}} {{o.name}}
-{% if not o.connected %}<span class="pill warn">nicht verbunden</span>{% elif not o.enabled %}<span class="pill">pausiert</span>{% endif %}<br>
-{% else %}<span class="pill warn">noch kein Konto</span>{% endfor %}</div>
+<div style="border-top:1px solid #2a2f3a;padding-top:8px;margin-bottom:8px"><b>📺 Kanal</b>
+<div class="mut" style="margin-top:4px">{% for o in t.accounts %}{{'▶️' if o.type=='youtube' else '📸'}}
+{% if o.channel_title %}<b style="color:#e5e7eb">{{o.channel_title}}</b> <span class="mut">({{o.name}})</span>{% else %}{{o.name}}{% endif %}
+{% if not o.connected %}<span class="pill warn">nicht verbunden</span>{% if o.type=='youtube' %} <a href="/oauth/start/{{o.name|urlencode}}">jetzt verbinden</a>{% endif %}{% elif not o.enabled %}<span class="pill">pausiert</span>{% else %}<span class="pill">✓ verbunden</span>{% endif %}<br>
+{% else %}<span class="pill warn">noch kein Kanal – Shorts dieses Themas werden nirgends gepostet</span>{% endfor %}
+{% if t.chan_clash %}<div class="pill warn" style="margin-top:4px">⚠ Derselbe Kanal hängt auch an: {{t.chan_clash|join(', ')}}</div>{% endif %}</div>
+{% if not t.has_yt %}<form method="post" action="/outputs/add" style="margin-top:6px"><input type="hidden" name="type" value="youtube">
+<input type="hidden" name="name" value="{{t.name}}"><input type="hidden" name="topic" value="{{t.name}}"><input type="hidden" name="privacy" value="public">
+<button class="mini">▶️ YouTube-Kanal verknüpfen</button></form>
+<p class="mut" style="font-size:12px;margin:4px 0 0">Bei der Google-Anmeldung den Kanal wählen, der zu diesem Thema gehört (eigener Kanal = eigenes Google- oder Brand-Konto). Instagram: Reiter „Konten“.</p>{% endif %}</div>
+<div style="border-top:1px solid #2a2f3a;padding-top:8px;margin-bottom:10px"><b>🎨 Inhalt</b>
+{% if t.mode=='animated' %}<div style="display:flex;gap:10px;align-items:center;margin-top:4px">
+{% if t.has_avatar_img %}<img src="/topic/{{t.name|urlencode}}/avatar.png?v={{now}}" alt="" style="width:52px;height:52px;object-fit:contain;border-radius:10px;background:#1b1f27">{% endif %}
+<div class="mut">{% if t.own_avatar %}Eigener Moderator & eigenes Aussehen{% else %}Standard-Moderator{% if t.shared_with %} – geteilt mit {{t.shared_with|join(', ')}}{% endif %}{% endif %}
+{% if not t.has_avatar_img %}<br><span class="pill warn">noch kein Moderator-Bild</span>{% endif %}<br>
+<a href="/?tab=avatar&scope={{t.name|urlencode}}">{{'Moderator bearbeiten' if t.own_avatar else 'Eigenen Moderator für dieses Thema anlegen'}} →</a></div></div>
+{% elif t.mode=='ballmusic' %}<div class="mut" style="margin-top:4px">🎵 Kugel-Musik mit eigener Figur (kein Moderator nötig) – Figur, Formate & Lieder unter
+<a href="/?tab=inputs&t={{t.name|urlencode}}#ballmusic">Quellen</a>.</div>
+{% else %}<div class="mut" style="margin-top:4px">✂ Clips aus freien Videos – Quellen unter <a href="/?tab=inputs&t={{t.name|urlencode}}">Quellen</a>.</div>{% endif %}</div>
 <div class="btns"><a href="/?tab=inputs&t={{t.name|urlencode}}"><button class="mini sec">Quellen</button></a>
 <a href="/?tab=scripts&t={{t.name|urlencode}}"><button class="mini sec">Skripte</button></a>
 <a href="/?tab=outputs&t={{t.name|urlencode}}"><button class="mini sec">Konten</button></a>
 <a href="/?tab=clips&t={{t.name|urlencode}}"><button class="mini sec">Vorschläge{% if t.open %} ({{t.open}}){% endif %}</button></a>
 <a href="/?tab=stats&t={{t.name|urlencode}}"><button class="mini sec">Auswertung</button></a>
-<a href="/?tab=avatar&scope={{t.name|urlencode}}"><button class="mini sec">🎛 Moderator & Aussehen</button></a></div>
+{% if t.mode=='animated' %}<a href="/?tab=avatar&scope={{t.name|urlencode}}"><button class="mini sec">🎛 Moderator & Aussehen</button></a>{% endif %}</div>
 <details style="margin-top:10px"><summary>Art · Umbenennen · Löschen</summary>
 <form class="row" method="post" action="/topics/{{t.name|urlencode}}/mode" style="margin-top:8px"><select name="mode" onchange="this.form.submit()">
 <option value="animated" {{'selected' if t.mode=='animated'}}>🎨 Animierte Shorts (KI, neu erzählt)</option>
