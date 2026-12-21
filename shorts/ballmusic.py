@@ -105,7 +105,8 @@ def settings(t):
             "sound": b.get("sound") if b.get("sound") in ("auto", "meow", "instrument") else "auto"}
 
 
-FORMATS = {"music": "🎵 Lied erraten", "escape": "🔓 Escape the Rings", "battle": "🔵🔴 Team-Battle"}
+FORMATS = {"music": "🎵 Lied erraten", "escape": "🔓 Escape the Rings", "layers": "🥁 Schicht für Schicht",
+           "battle": "🔵🔴 Team-Battle"}
 
 
 def pick_format(db, t):
@@ -482,7 +483,7 @@ def run_topic(cfg, db, t, phase="all", log=print):
     made = 0
     for _ in range(s["per_run"]):
         fmt = pick_format(db, t)
-        if fmt in ("escape", "battle"):
+        if fmt in ("escape", "battle", "layers"):
             made += _run_sim(cfg, db, t, s, fmt, log)
             continue
         key, title, by, notes_txt, beat, custom = pick_song(db, t)
@@ -531,8 +532,12 @@ def _run_sim(cfg, db, t, s, fmt, log):
                   lic, None)
     if fmt == "escape":
         text = (f"{info['rings']} spinning rings, one ball – every bounce is the next note. "
-                f"Did you guess the song before the end? 👇")
+                f"At which second did you guess the song? ⏱👇")
         hook = "Can the ball escape all the rings?"
+    elif fmt == "layers":
+        text = ("First only drums, then bass, then chords – the melody comes last. "
+                "At which second did you know the song? ⏱👇")
+        hook = "Guess the song before the melody starts!"
     else:
         text = "Blue vs Red play the song together – who escapes first? Which team did you pick? 🔵🔴👇"
         hook = "Blue vs Red – who escapes first?"

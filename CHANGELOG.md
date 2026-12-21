@@ -1,5 +1,17 @@
 # Neuerungen
 
+## 2.35.0 – Schicht für Schicht, Remix & „Ab welcher Sekunde?“
+- 🥁 Neues Format „Schicht für Schicht“ (Escape-Optik): Erst spielen die Aufpralle nur eine Snare – man hört
+  nur den Rhythmus des Lieds („DRUMS ONLY“). Dann kommen Bassdrum und Bass dazu (die Tonhöhen ganz tief, „+ BASS“),
+  dann Akkorde („+ CHORDS“), und erst zum Schluss die Melodie („MELODY!“). Titel z. B. „Name the song with only
+  the drums!“. Läuft in der Format-Rotation neben Escape, Battle und Lied erraten – so sieht man, was besser ankommt.
+- 🎧 Remix nach dem letzten Ring (alle Escape-/Battle-Formate): nach Boom und Becken ein kurzer Remix des Lieds –
+  Stotter-Intro („O-O-O-Ode…“), dann das Hauptmotiv mit vollem Beat, Mochi singt mit, Konfetti im Takt,
+  das Bild pulsiert.
+- ⏱ Stoppuhr oben und am Ende eine Rangliste „When did you guess it?“ (z. B. 0–5 s LEGEND (drums only),
+  5–11 s GENIUS, 11–16 s PRO, 16 s+ FAN) mit „Comment your second!“ – bringt Kommentare. Auch der
+  Beschreibungstext fragt „At which second did you guess the song?“.
+
 ## 2.34.0 – Escape mit Sucht-Faktor
 - 🔤 Lied-Rätsel: Oben steht der Liedtitel als Lücken (`_ _ E   T _   J _ _`), mit jedem zerbrochenen Ring erscheint
   ein Buchstabe. Der Rest kommt erst beim Ausbruch (grün) – ein Grund, bis zum Ende zu schauen.

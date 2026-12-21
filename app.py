@@ -1962,7 +1962,9 @@ Komplett per Code: keine KI, keine Kosten, ca. 1–3 Min. Rechenzeit pro Short. 
 <p style="margin:0 0 4px"><b>Formate</b> – die App wechselt ab (immer das, das am längsten nicht dran war), damit du siehst, was am besten ankommt:</p>
 <div class="row">{% for k, lab in bm.formats %}<label><input type="checkbox" name="formats" value="{{k}}" {{'checked' if k in bm.s.formats}}> {{lab}}</label>{% endfor %}</div>
 <p class="mut" style="margin:4px 0 10px">🔓 Escape: Kugel muss durch 8–18 drehende Ringe, oben wird mit jedem Ring ein Buchstabe des Liedtitels verraten,
-die Musik baut sich auf, am letzten Ring knappe Fehlversuche, dann Zeitlupe und Drop.
+die Musik baut sich auf, am letzten Ring knappe Fehlversuche, dann Zeitlupe, Drop und Remix.
+🥁 Schicht für Schicht: erst nur Trommeln (Rhythmus des Lieds), dann Bass, dann Akkorde – die Melodie kommt zuletzt.
+Am Ende „When did you guess it?“ mit Rangliste nach Sekunden.
 🔵🔴 Battle: Blau und Rot in zwei Ringsystemen – wer zuerst draußen ist, gewinnt („Comment your team!“).
 Bei allen Formaten ist jeder Aufprall genau der nächste Ton im Rhythmus des Lieds; am Ende wird das Lied verraten.</p>
 <div class="row"><label>Shorts pro Lauf<br><input type="number" name="per_run" min="1" max="5" value="{{bm.s.per_run}}"></label>
