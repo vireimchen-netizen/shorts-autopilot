@@ -1,5 +1,9 @@
 """🔓 Escape the Rings / 🔵🔴 Team-Battle – Ring-Simulation im Takt einer Melodie.
 
+Sucht-Elemente: Liedtitel als Buchstaben-Rätsel (mit jedem Ring ein Buchstabe), Musik baut sich mit jedem Ring auf
+(Bassdrum → Bass → Klatschen/Hi-Hats → Akkorde), letzter Ring mit kleiner Lücke und Beinahe-Treffern („SO CLOSE!“),
+Zeitlupe + Riser vor dem Ausbruch, dann Drop mit Explosion. Funken, Wellen, Takt-Puls, Wackeln, Farbwechsel.
+
 Escape: Eine Kugel springt in 5–10 sich drehenden Ringen um Mochi. Jeder Aufprall ist GENAU ein Ton der Melodie
 (im Rhythmus des Lieds, wie bei der Kugel-Musik) – so ist das Lied klar zu erkennen. Zwischen zwei Tönen fliegt die
 Kugel ab und zu durch die Lücke des Rings: der Ring zerspringt. Am Ende: „ESCAPED!“ und welches Lied es war.
@@ -25,12 +29,11 @@ from .catface import Cat
 
 TEAMS = [("BLUE", (255, 200, 110)), ("RED", (95, 95, 255))]  # BGR
 TITLES = {
-    "escape": ["Can it escape all {k} rings?", "Every bounce is a note – can it escape?",
+    "escape": ["Free {n}! Break all {k} rings", "Can it escape all {k} rings?", "Every bounce is a note – can it escape?",
                "{n} bets it can't escape all {k} rings", "Escape all {k} rings – and guess the song!"],
     "battle": ["Blue vs Red – who escapes first?", "Pick a team before it starts!",
                "Blue or Red – which team wins?"],
 }
-SUBS = {"escape": "Guess the song!", "battle": "Comment your team & the song!"}
 HASHTAGS = {"escape": "#shorts #satisfying #simulation #guessthesong #music #cat",
             "battle": "#shorts #satisfying #simulation #bluevsred #guessthesong #music"}
 DEBUG = False
@@ -46,17 +49,24 @@ class PlanError(Exception):
 
 
 # ------------------------------------------------------------------ Flugbahn-Planung
-def plan_system(times, c, radii, HR, r, gs, rnd, start, esc_after, final_escape, omegas):
+def plan_system(times, c, radii, HR, r, gs, rnd, start, esc_after, final_escape, omegas, drama=False):
     """Bahn einer Kugel in einem Ringsystem. times: Aufprall-Zeitpunkte (= Töne); esc_after: nach diesen Tönen
     fliegt die Kugel durch die Lücke in den nächsten Ring. final_escape: nach dem letzten Ton raus.
     gs: Schwerkraft je Ring (innen schwächer, damit auch lange Töne als Bogen in den kleinen Ring passen).
-    Rückgabe: arcs [(t0, p0, v0, g)], a0 je Ring (Lückenstellung), Ausbrüche [(t, ring)], Aufpralle [(t, pos)]."""
+    drama: Der letzte Ring hat eine kleinere Lücke, und seine Drehung wird so gewählt, dass die Kugel mehrmals
+    knapp neben der Lücke aufprallt („SO CLOSE!“), bevor sie entkommt.
+    Rückgabe: arcs [(t0, p0, v0, g)], a0 je Ring (Lückenstellung), Ausbrüche [(t, ring)], Aufpralle [(t, pos)],
+    close: Zeiten der Beinahe-Treffer im letzten Ring."""
     c = np.asarray(c, float)
     angles = np.radians(np.arange(0, 360, 2))
     dirs = np.stack([np.cos(angles), np.sin(angles)], 1)
     S = 64
     ss = np.linspace(0.015, 0.985, S)[:, None, None]
     halfs = [2.4 * r / R for R in radii]  # halbe Lücke (Winkel) – Lücke ≈ 4,8 Kugelradien breit
+    last = len(radii) - 1
+    if drama:
+        halfs[last] = 2.05 * r / radii[last]
+    close = []
     a0 = [None] * len(radii)
     on_ring = [[] for _ in radii]  # Aufpralle je Ring: (t, Winkel)
     arcs, breaks, hits = [], [], []
@@ -89,9 +99,14 @@ def plan_system(times, c, radii, HR, r, gs, rnd, start, esc_after, final_escape,
         if outer_limit is not None:
             ok &= (D <= outer_limit + 1).all(0)
         cost = base_cost(V, T)
-        best = None
+        best, best_score, tried = None, -1e9, 0
         A = np.arctan2(P[:, :, 1] - c[1], P[:, :, 0] - c[0])
         tt = t0 + ss[:, 0, 0] * T
+        dramatic = drama and ring == last
+        sign = 1.0 if omegas[ring] >= 0 else -1.0
+        wl = [sign * w for w in np.linspace(0.3, 1.6, 27)] if dramatic else [omegas[ring]]
+        edge = halfs[ring] + r / R
+        prev = np.array(on_ring[ring]) if on_ring[ring] else np.zeros((0, 2))
         for j in np.argsort(cost):
             if not ok[j]:
                 continue
@@ -102,17 +117,32 @@ def plan_system(times, c, radii, HR, r, gs, rnd, start, esc_after, final_escape,
             pc = P[m - 1, j] + fr * (P[m, j] - P[m - 1, j])
             tc = t0 + sc * T
             ac = math.atan2(pc[1] - c[1], pc[0] - c[0])
-            a = ac - omegas[ring] * tc
             near = np.abs(D[:, j] - R) < r + 2  # solange die Kugel den Ring berührt, muss sie ganz in der Lücke sein
-            rel = np.abs(_wrap(A[near, j] - (a + omegas[ring] * tt[near])))
-            if len(rel) and rel.max() + 0.9 * r / R > halfs[ring]:
-                continue
-            clear = all(abs(_wrap(ab - (a + omegas[ring] * tb))) > halfs[ring] + r / R + 0.1
-                        for tb, ab in on_ring[ring])
-            if clear:
-                best = (j, V[j], a, tc)
-                break
-        return best
+            found = False
+            for w in wl:
+                a = ac - w * tc
+                rel = np.abs(_wrap(A[near, j] - (a + w * tt[near])))
+                if len(rel) and rel.max() + 0.9 * r / R > halfs[ring]:
+                    continue
+                rb = np.abs(_wrap(prev[:, 1] - (a + w * prev[:, 0]))) if len(prev) else np.zeros(0)
+                if len(rb) and rb.min() <= edge + 0.06:
+                    continue
+                found = True
+                nm = int(((rb > edge + 0.06) & (rb < edge + 0.3)).sum())
+                score = (min(nm, 4) * 2.0 - cost[j]) if dramatic else -cost[j]
+                if score > best_score:
+                    best_score, best = score, (j, V[j], a, tc, w, rb)
+            if found:
+                tried += 1
+                if not dramatic or tried >= 30:
+                    break
+        if best is None:
+            return None
+        j, v, a, tc, w, rb = best
+        omegas[ring] = w
+        if dramatic:
+            close.extend(float(prev[i, 0]) for i in range(len(rb)) if rb[i] < edge + 0.3)
+        return j, v, a, tc
 
     for i, t1 in enumerate(times):
         T = max(1e-3, t1 - t0)
@@ -160,7 +190,7 @@ def plan_system(times, c, radii, HR, r, gs, rnd, start, esc_after, final_escape,
         if a0[i] is None:
             a0[i] = rnd.uniform(0, 2 * math.pi)
     return {"arcs": arcs, "a0": a0, "breaks": breaks, "hits": hits, "halfs": halfs, "c": c, "radii": radii,
-            "omegas": omegas, "r": r, "HR": HR}
+            "omegas": omegas, "r": r, "HR": HR, "close": sorted(close)}
 
 
 def pos_at(arcs, t):
@@ -172,13 +202,19 @@ def pos_at(arcs, t):
     return p0 + v0 * dt + 0.5 * g * dt * dt
 
 
-def _schedule(times, n_esc, rnd):
-    """Nach welchen Tönen ausgebrochen wird: gleichmäßig verteilt, bevorzugt vor längeren Pausen."""
+def _schedule(times, n_esc, rnd, last_len=0):
+    """Nach welchen Tönen ausgebrochen wird: gleichmäßig verteilt, bevorzugt vor längeren Pausen.
+    last_len: so viele Töne bleiben für den letzten Ring (Finale mit Beinahe-Treffern)."""
     N = len(times)
     out = []
+    if last_len and n_esc >= 1:
+        jl = N - 1 - last_len
+        out.append(jl)
+        N, n_esc = jl, n_esc - 1
     for m in range(1, n_esc + 1):
         ideal = round(m * N / (n_esc + 1)) - 1
-        cands = [j for j in range(max(1, ideal - 2), min(N - 2, ideal + 2) + 1) if j not in out]
+        cands = [j for j in range(max(1, ideal - 1), min(N - 1 if last_len else N - 2, ideal + 1) + 1)
+                 if j not in out]
         if not cands:
             continue
         j = max(cands, key=lambda j: (times[j + 1] - times[j]) - 0.05 * abs(j - ideal) + rnd.uniform(0, 0.02))
@@ -209,12 +245,14 @@ def plan(rnd, mode, melody, beat, HR):
         try:
             if mode == "escape":
                 c = (W / 2, cy)
-                n = int(np.clip(len(times) // 6, 5, 9))
-                radii = list(np.linspace(HR + 90, 500, n))
-                om = [r_.uniform(0.45, 0.95) * (1 if i % 2 else -1) * r_.choice([-1, 1]) for i in range(n)]
+                last_len = int(np.clip(len(times) // 7, 5, 9))
+                n = int(np.clip((len(times) - last_len) / 2.0 + 1, 8, 18))
+                radii = list(np.linspace(HR + 100, 505, n))
+                om = [r_.uniform(0.5, 1.1) * (1 if i % 2 else -1) for i in range(n)]
                 start = np.array([c[0] + r_.uniform(-50, 50), c[1] - (HR + radii[0]) / 2 - 10])
                 gs = _gravities(times, radii, HR, scale)
-                s = plan_system(times, c, radii, HR, 14.0, gs, r_, start, set(_schedule(times, n - 1, r_)), True, om)
+                s = plan_system(times, c, radii, HR, 12.0, gs, r_, start,
+                                set(_schedule(times, n - 1, r_, last_len)), True, om, drama=True)
                 return {"mode": mode, "systems": [s], "times": [times], "notes": melody[:len(times)],
                         "end": s["breaks"][-1][0], "winner": 0, "n": n, "all_times": times}
             # Battle: Töne abwechselnd Blau/Rot, zwei Ringsysteme nebeneinander
@@ -229,8 +267,9 @@ def plan(rnd, mode, melody, beat, HR):
                 start = np.array([c[0] + r_.uniform(-20, 20), c[1] - 50])
                 gs = _gravities(tb, radii, radii[0] * 0.25, scale)
                 n_esc = n - 1 if b == winner else max(1, n - 1 - r_.choice([1, 1, 2]))
-                s = plan_system(tb, c, radii, 0.0, 12.0, gs, r_, start, set(_schedule(tb, n_esc, r_)),
-                                b == winner, om)
+                ll = 4 if b == winner else 0
+                s = plan_system(tb, c, radii, 0.0, 12.0, gs, r_, start, set(_schedule(tb, n_esc, r_, ll)),
+                                b == winner, om, drama=b == winner)
                 systems.append(s)
                 tl.append(tb)
             return {"mode": mode, "systems": systems, "times": tl, "notes": melody[:len(times)],
@@ -256,6 +295,156 @@ def glass(seed):
     return (out / np.abs(out).max()).astype(np.float32)
 
 
+def _env(n, attack, decay):
+    t = np.arange(n) / SR
+    return np.minimum(1, t / max(attack, 1e-4)) * np.exp(-t * decay)
+
+
+def _noise(dur, decay, hp, seed):
+    rng = np.random.default_rng(seed)
+    x = rng.normal(0, 1, int(dur * SR))
+    for _ in range(hp):  # Hochpass durch Ableiten
+        x = np.diff(x, prepend=0.0)
+    return (x / np.abs(x).max() * _env(len(x), 0.001, decay)).astype(np.float32)
+
+
+def _kick():
+    n = int(0.32 * SR)
+    t = np.arange(n) / SR
+    ph = 2 * np.pi * np.cumsum(46 + 110 * np.exp(-t * 32)) / SR
+    return (np.sin(ph) * np.exp(-t * 8.5)).astype(np.float32)
+
+
+def _bass(midi, dur):
+    n = int(dur * SR)
+    t = np.arange(n) / SR
+    f = 440 * 2 ** ((midi - 69) / 12)
+    x = sum(np.sin(2 * np.pi * f * h * t) / h * math.exp(-0.35 * h) for h in range(1, 6))
+    env = _env(n, 0.006, 2.5) * np.minimum(1, (n - np.arange(n)) / (0.03 * SR))
+    return (x * env).astype(np.float32)
+
+
+def _pad(midis, dur):
+    n = int(dur * SR)
+    t = np.arange(n) / SR
+    x = np.zeros(n)
+    for m in midis:
+        f = 440 * 2 ** ((m - 69) / 12)
+        for d in (-0.003, 0.0, 0.003):  # leicht verstimmt → breit
+            x += np.sin(2 * np.pi * f * (1 + d) * t) + 0.3 * np.sin(4 * np.pi * f * (1 + d) * t)
+    env = np.minimum(1, t / 0.25) * np.minimum(1, (dur - t) / 0.4)
+    return (x / (3 * len(midis)) * env).astype(np.float32)
+
+
+def _add(buf, sig, t, gain):
+    a = int(t * SR)
+    if 0 <= a < len(buf):
+        e = min(len(buf), a + len(sig))
+        buf[a:e] += sig[: e - a] * gain
+
+
+def build_music(notes, times, beat, n_rings, breaks, s0, v_break, total, timbre, use_meow, durs, seed):
+    """Melodie (genau auf den Aufprallen) + Begleitung, die mit jedem zerbrochenen Ring dazukommt:
+    Ring 1: Bassdrum · 25 %: Bass · 50 %: Klatschen + Hi-Hats · 75 %: Flächen-Akkorde.
+    Zeitlupe vor dem letzten Ausbruch: nur ein Riser (Spannung). Beim Ausbruch: Drop mit allem."""
+    n = int(total * SR)
+    if use_meow:
+        mel = meow.sing([(times[i], notes[i], durs[i]) for i in range(len(times))], total, seed=seed)
+    else:
+        mel = synth([(times[i], notes[i]) for i in range(len(times))], total, timbre)
+    mel = np.asarray(mel[:n], np.float32)
+    beat_bus = np.zeros(n, np.float32)
+    kick, clap, hat = _kick(), _noise(0.2, 20, 1, 3), _noise(0.06, 70, 2, 4)
+
+    def note_at(t):
+        i = max(0, np.searchsorted(times, t + 1e-6) - 1)
+        m = notes[i] - 24
+        while m > 50:
+            m -= 12
+        while m < 36:
+            m += 12
+        return m
+
+    def level(t):
+        b = sum(1 for tb in breaks if tb <= t)
+        if b == 0:
+            return 0
+        return 1 + min(3, int(4 * b / max(1, n_rings - 1)))
+
+    def groove(t, lv, bar_k):
+        if lv >= 1:
+            _add(beat_bus, kick, t, 0.85)
+        if lv >= 2:
+            _add(beat_bus, _bass(note_at(t), beat * 0.9), t, 0.38)
+        if lv >= 3:
+            if bar_k % 2 == 1:
+                _add(beat_bus, clap, t, 0.34)
+            _add(beat_bus, hat, t + beat / 2, 0.13)
+            _add(beat_bus, hat, t, 0.08)
+        if lv >= 4 and bar_k % 4 == 0:
+            m = note_at(t)
+            _add(beat_bus, _pad([m + 12, m + 19, m + 24], beat * 4), t, 0.16)
+
+    k, t = 0, times[0]
+    while t < s0 - 0.05:
+        groove(t, level(t), k)
+        k += 1
+        t = times[0] + k * beat
+    # Riser in der Zeitlupe
+    rl = max(0.3, v_break - s0)
+    m = int(rl * SR)
+    tt = np.arange(m) / SR
+    rng = np.random.default_rng(seed)
+    riser = (rng.normal(0, 1, m) * 0.5 + np.sin(2 * np.pi * np.cumsum(220 + 900 * (tt / rl) ** 2) / SR)) \
+        * (tt / rl) ** 2
+    _add(beat_bus, riser.astype(np.float32), s0, 0.2)
+    # Drop: Boom + Becken + volle Begleitung + Schlussakkord
+    boom_n = int(1.6 * SR)
+    bt = np.arange(boom_n) / SR
+    boom = np.sin(2 * np.pi * np.cumsum(38 + 60 * np.exp(-bt * 10)) / SR) * np.exp(-bt * 2.2)
+    _add(beat_bus, boom.astype(np.float32), v_break, 1.0)
+    _add(beat_bus, _noise(2.5, 1.6, 1, 9), v_break, 0.3)
+    last = notes[len(times) - 1]
+    _add(beat_bus, _pad([last - 12, last - 5, last, last + 7], total - v_break), v_break, 0.3)
+    # Sieger-Arpeggio im Takt (Grundton, Quinte, Oktave – passt zu Dur und Moll)
+    arp, k, t = [], 0, v_break
+    while t < total - 0.3:
+        arp.append((t, last + (0, 7, 12, 19, 12, 7)[k % 6]))
+        k += 1
+        t = v_break + k * beat / 2
+    mel = mel + np.asarray(synth(arp, total, timbre if not use_meow else "bell")[:n], np.float32) * 0.8
+    k, t = 0, v_break
+    while t < total:
+        groove(t, 4, k)
+        k += 1
+        t = v_break + k * beat
+    duck = np.ones(n, np.float32)  # Melodie während des Drops kurz leiser, damit der Boom wirkt
+    a = int(v_break * SR)
+    duck[a:a + int(0.4 * SR)] = np.linspace(0.6, 1, len(duck[a:a + int(0.4 * SR)]))
+    return mel * duck * 0.8 + beat_bus
+
+
+# ------------------------------------------------------------------ Rätsel
+def riddle_lines(title, shown, color, y=250):
+    """Liedtitel als Lücken-Rätsel: _ _ E   T O   J _ _ (bei langen Titeln zweizeilig)."""
+    T = title.upper()
+    chars = [ch if (not ch.isalnum() or i in shown) else "_" for i, ch in enumerate(T)]
+    words, cur = [], []
+    for ch in chars:
+        if ch == " ":
+            words.append(" ".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+    words.append(" ".join(cur))
+    lines = ["    ".join(words)]
+    if len(T) > 15 and len(words) > 1:
+        best = min(range(1, len(words)), key=lambda i: abs(len("".join(words[:i])) - len("".join(words[i:]))))
+        lines = ["    ".join(words[:best]), "    ".join(words[best:])]
+    size = 62 if len(lines) == 1 else 52
+    return [(ln, y + i * (size + 14), size, color) for i, ln in enumerate(lines)]
+
+
 # ------------------------------------------------------------------ Video
 def render(out: Path, mode, melody, song_title="", song_by="", beat=0.42, name="Mochi", character="cat", sound="auto",
            seed=None, log=print):
@@ -263,40 +452,103 @@ def render(out: Path, mode, melody, song_title="", song_by="", beat=0.42, name="
     top, bottom, hue0 = rnd.choice(PALETTES)
     if mode == "battle":  # dunkler Hintergrund, damit Blau und Rot leuchten
         top, bottom = (18, 6, 12), (34, 10, 22)
-    HR = 105.0 if mode == "escape" else 0.0
+    HR = 90.0 if mode == "escape" else 0.0
     melody = repeat_melody([m if isinstance(m, tuple) else (m, 1.0) for m in melody], beat)
-    P = plan(rnd, mode, melody, beat, HR)
-    systems, end_t, winner = P["systems"], P["end"], P["winner"]
+    P = None
+    for tries in range(4):
+        try:
+            P = plan(random.Random(rnd.random()), mode, melody, beat, HR)
+            break
+        except RuntimeError:
+            if tries == 3:
+                raise
+    systems, end_sim, winner = P["systems"], P["end"], P["winner"]
+    W_ = systems[winner]
     all_times = P["all_times"][:sum(len(x) for x in P["times"])]
     notes = [m for m, _ in P["notes"]]
     durs = [min((all_times[i + 1] - all_times[i]) if i + 1 < len(all_times) else 9, melody[i][1] * beat)
             for i in range(len(all_times))]
     use_meow = sound == "meow"
     timbre = rnd.choice(TIMBRES)
+    n = P["n"]
+
+    # Zeitlupe: vom letzten Ton bis kurz nach dem letzten Ausbruch läuft die Simulation mit 30 % Tempo
+    SLOW = 0.3
+    s0 = all_times[-1] + 0.04
+    s1 = end_sim + 0.25
+    v1 = s0 + (s1 - s0) / SLOW
+    v_break = s0 + (end_sim - s0) / SLOW
+    hold, loop_fade = 3.0, 0.35
+    total_v = v1 + hold
+
+    def sim_t(v):
+        if v < s0:
+            return v
+        if v < v1:
+            return s0 + (v - s0) * SLOW
+        return s1 + (v - v1)
+
+    total = int(total_v * FPS)
     cat_s = HR if mode == "escape" else 92.0
     cat = Cat(cat_s, seed=7) if character == "cat" else None
-    cat_xy = (W / 2, H * 0.52) if mode == "escape" else (W / 2, H * 0.52 + 330)
+    cy = H * 0.52
+    cat_xy = (W / 2, cy) if mode == "escape" else (W / 2, cy + 330)
     tpl = rnd.choice(TITLES[mode] if character == "cat" else [x for x in TITLES[mode] if "{n}" not in x])
-    title = tpl.format(n=name, k=P["n"])
-    head = text_layer([(title, 190, 58, (255, 255, 255)), (SUBS[mode], 275, 42, (255, 229, 0))])
+    title = tpl.format(n=name, k=n)
+    head = text_layer([(title, 130, 54, (255, 255, 255))])
+    # Rätsel: mit jedem Ring erscheint ein Buchstabe – der Rest erst beim Ausbruch
+    letters = [i for i, ch in enumerate(song_title.upper()) if ch.isalnum()]
+    order = letters[:]
+    rnd.shuffle(order)
+    n_br = n - 1
+    riddle_cache = {}
+
+    def riddle(b, final=False):
+        key = "final" if final else min(b, n_br)
+        if key not in riddle_cache:
+            if final:
+                shown, col = set(letters), (90, 255, 140)
+            else:
+                k = round(len(letters) * 0.65 * min(b, n_br) / max(1, n_br))
+                shown, col = set(order[:k]), (255, 229, 0)
+            riddle_cache[key] = text_layer(riddle_lines(song_title, shown, col, 225))
+        return riddle_cache[key]
+
     if mode == "escape":
-        big = [("ESCAPED!", 150, 92, (255, 229, 0))]
+        big = [("ESCAPED!", 110, 96, (255, 229, 0))]
     else:
         tn, tc = TEAMS[winner]
-        big = [(f"{tn} WINS!", 150, 92, tuple(int(x) for x in tc[::-1]))]
-    end_layer = text_layer(big + [(f"Song: {song_title}"[:44], 265, 50, (255, 255, 255))]
-                           + ([(song_by[:34], 330, 40, (220, 220, 235))] if song_by else []))
-    hold, loop_fade = 2.6, 0.35
-    total = int((end_t + hold) * FPS)
-    bg = np.zeros((H, W, 3), np.uint8)
-    for y in range(H):
-        k = y / H
-        bg[y] = tuple(int(a + (b - a) * k) for a, b in zip(top, bottom))
+        big = [(f"{tn} WINS!", 110, 96, tuple(int(x) for x in tc[::-1]))]
+    end_layer = text_layer(big + ([(song_by[:34], 390, 40, (220, 220, 235))] if song_by else []))
+    pop_y = int(cy + (530 if mode == "escape" else 420))
+    pops = {"last": text_layer([("LAST RING!", pop_y, 74, (255, 90, 60))]),
+            "close": text_layer([("SO CLOSE!", pop_y, 74, (255, 200, 40))])}
+    # Hintergrund: Farbton wechselt mit jedem zerbrochenen Ring
+    grad = np.linspace(0, 1, H)[:, None]
+
+    def bg_for(b):
+        if mode == "battle":
+            tt_, bb_ = np.array(top, float), np.array(bottom, float)
+        else:
+            hsv = cv2.cvtColor(np.uint8([[top, bottom]]), cv2.COLOR_BGR2HSV).astype(int)
+            hsv[..., 0] = (hsv[..., 0] + b * 11) % 180
+            hsv[..., 1] = np.minimum(255, hsv[..., 1] + 30)
+            tt_, bb_ = cv2.cvtColor(hsv.astype(np.uint8), cv2.COLOR_HSV2BGR)[0].astype(float)
+        col = (tt_[None] * (1 - grad) + bb_[None] * grad).astype(np.uint8)
+        return np.ascontiguousarray(np.broadcast_to(col[:, None, :], (H, W, 3)))
+
+    bgs = {}
     all_breaks = sorted((tb, si, ring) for si, s in enumerate(systems) for tb, ring in s["breaks"])
-    shards, trails = [], [[] for _ in systems]
+    hit_ev = sorted((ht, si, hp) for si, s in enumerate(systems) for ht, hp in s["hits"])
+    last_entry = [next((tb for tb, ring in s["breaks"] if ring == len(s["radii"]) - 2), None) for s in systems]
+    close_t = W_["close"]
+    beat_t0 = all_times[0]
+    shards, sparks, ripples, trails = [], [], [], [[] for _ in systems]
     blinks = [rnd.uniform(1, 4) + 4.3 * i for i in range(16)]
-    bi = 0
-    flash = [0.0] * len(systems)
+    bi = hi = 0
+    flash = 0.0
+    shake = 0.0
+    last_hit = [-9.0] * len(systems)
     first = None
     tmp = out.with_suffix(".video.mp4")
     enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}",
@@ -304,26 +556,52 @@ def render(out: Path, mode, melody, song_title="", song_by="", beat=0.42, name="
                             "-pix_fmt", "yuv420p", str(tmp)], stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         for f in range(total):
-            t = f / FPS
+            v = f / FPS
+            t = sim_t(v)
+            # ---- Ereignisse
             while bi < len(all_breaks) and all_breaks[bi][0] <= t:
                 tb, si, ring = all_breaks[bi]
                 s = systems[si]
                 R, c = s["radii"][ring], s["c"]
-                flash[si] = 1.0
-                for _ in range(40 if mode == "escape" else 26):  # Splitter
+                final = si == winner and ring == len(s["radii"]) - 1
+                flash = max(flash, 1.0 if final else 0.35)
+                shake = max(shake, 22.0 if final else 7.0)
+                for _ in range(160 if final else (36 if mode == "escape" else 26)):  # Splitter
                     a = rnd.uniform(0, 2 * math.pi)
+                    sp = rnd.uniform(150, 650 if final else 420)
                     shards.append([c + np.array([math.cos(a), math.sin(a)]) * R,
-                                   np.array([math.cos(a), math.sin(a)]) * rnd.uniform(120, 420)
-                                   + [0, -rnd.uniform(0, 220)], a, rnd.uniform(0.05, 0.14) * R, tb, ring,
-                                   rnd.uniform(-6, 6)])
+                                   np.array([math.cos(a), math.sin(a)]) * sp + [0, -rnd.uniform(0, 220)], a,
+                                   rnd.uniform(0.04, 0.1) * R if not final else rnd.uniform(10, 30), tb,
+                                   rnd.random() if final else ring * 0.07, rnd.uniform(-6, 6), 1.6 if final else 1.0])
+                if final:
+                    ripples.append([c.copy(), tb, (255, 255, 255), 1400.0, 0.9])
                 bi += 1
+            while hi < len(hit_ev) and hit_ev[hi][0] <= t:
+                ht, si, hp = hit_ev[hi]
+                s = systems[si]
+                c = s["c"]
+                last_hit[si] = ht
+                nrm = (hp - c) / max(np.linalg.norm(hp - c), 1e-6)
+                col = TEAMS[si][1] if mode == "battle" else _hsv((hue0 + ht * 0.05 + 0.5) % 1, 0.6, 1.0)
+                for _ in range(10):
+                    a = math.atan2(-nrm[1], -nrm[0]) + rnd.uniform(-1.1, 1.1)
+                    sparks.append([hp + nrm * s["r"], np.array([math.cos(a), math.sin(a)]) * rnd.uniform(200, 520),
+                                   ht, col])
+                ripples.append([hp + nrm * s["r"], ht, col, 60.0, 0.35])
+                hi += 1
             hue = (hue0 + t * 0.05) % 1
-            img = bg.copy()
+            broken_w = sum(1 for tb, _ in W_["breaks"] if tb <= t)
+            bkey = broken_w if mode == "escape" else 0
+            if bkey not in bgs:
+                bgs[bkey] = bg_for(bkey)
+            img = bgs[bkey].copy()
             balls = []
             for si, s in enumerate(systems):
                 c = s["c"]
                 broken = sum(1 for tb, _ in s["breaks"] if tb <= t)
-                for ring, R in enumerate(s["radii"]):
+                hit_glow = math.exp(-(t - last_hit[si]) / 0.09)
+                for ring in range(len(s["radii"]) - 1, -1, -1):
+                    R = s["radii"][ring]
                     if ring < broken:
                         continue
                     gc = math.degrees(s["a0"][ring] + s["omegas"][ring] * t)
@@ -333,97 +611,171 @@ def render(out: Path, mode, melody, song_title="", song_by="", beat=0.42, name="
                         h = (0.55, 0.96)[si] + 0.04 * math.sin(t * 0.8 + ring)
                         col = _hsv(h % 1, 0.75, 1.0 if cur else 0.5)
                     else:
-                        col = _hsv(hue + ring * 0.07, 0.8, 1.0 if cur else 0.5)
+                        col = _hsv(hue + ring * 0.055, 0.85, 1.0 if cur else 0.62)
+                    th = 4
+                    if cur:
+                        th = 9
+                        col = tuple(int(x + (255 - x) * hit_glow * 0.8) for x in col)
+                        if si == winner and ring == len(s["radii"]) - 1:  # letzter Ring pulsiert rot
+                            pulse = 0.5 + 0.5 * math.sin(v * 9)
+                            col = tuple(int(a * (1 - pulse * 0.5) + b * pulse * 0.5)
+                                        for a, b in zip(col, (60, 60, 255)))
+                            th = 11
                     cv2.ellipse(img, (int(c[0]), int(c[1])), (int(R), int(R)), 0, gc + half, gc + 360 - half, col,
-                                8 if cur else 5, cv2.LINE_AA)
+                                th, cv2.LINE_AA)
                 p = pos_at(s["arcs"], t)
-                rr = s["r"]
-                if mode == "battle" and si != winner and t > end_t:  # Verlierer verschwindet
-                    rr *= max(0.0, 1 - (t - end_t) / 0.35)
+                rr = s["r"] * (1 + 0.45 * math.exp(-(t - last_hit[si]) / 0.07))
+                if mode == "battle" and si != winner and t > end_sim:  # Verlierer verschwindet
+                    rr *= max(0.0, 1 - (t - end_sim) / 0.35)
                 balls.append((p, rr, si))
+            # ---- Partikel
+            for rp in ripples:
+                age = t - rp[1]
+                if 0 <= age < rp[4]:
+                    k = age / rp[4]
+                    cv2.circle(img, (int(rp[0][0]), int(rp[0][1])), int(8 + rp[3] * (1 - (1 - k) ** 2)),
+                               tuple(int(x * (1 - k)) for x in rp[2]), max(1, int(6 * (1 - k))), cv2.LINE_AA)
+            ripples = [rp for rp in ripples if t - rp[1] < rp[4]]
+            for sp in sparks:
+                age = t - sp[2]
+                if 0 <= age < 0.45:
+                    p = sp[0] + sp[1] * age + np.array([0, 900]) * age * age / 2
+                    q = p - sp[1] * 0.025
+                    k = 1 - age / 0.45
+                    cv2.line(img, (int(p[0]), int(p[1])), (int(q[0]), int(q[1])), tuple(int(x * k) for x in sp[3]),
+                             3, cv2.LINE_AA)
+            sparks = [sp for sp in sparks if t - sp[2] < 0.45]
             for sh in shards:
                 age = t - sh[4]
-                if age > 1.1:
+                life = 1.1 * sh[7]
+                if age > life:
                     continue
                 p = sh[0] + sh[1] * age + np.array([0, 700]) * age * age / 2
                 ang = sh[2] + sh[6] * age
                 q = p + np.array([math.cos(ang + 1.57), math.sin(ang + 1.57)]) * sh[3]
                 cv2.line(img, (int(p[0]), int(p[1])), (int(q[0]), int(q[1])),
-                         _hsv(hue + sh[5] * 0.07, 0.7, max(0.0, 1 - age / 1.1)), 4, cv2.LINE_AA)
+                         _hsv(hue + sh[5], 0.75, max(0.0, 1 - age / life)), 5, cv2.LINE_AA)
+            shards = [sh for sh in shards if t - sh[4] <= 1.1 * sh[7]]
             for p, rr, si in balls:
                 trails[si].append((p.copy(), rr))
-                trails[si] = trails[si][-18:]
-                base = TEAMS[si][1] if mode == "battle" else _hsv(hue + 0.5, 0.75, 1.0)
+                trails[si] = trails[si][-22:]
+                base = TEAMS[si][1] if mode == "battle" else _hsv(hue + 0.5, 0.65, 1.0)
                 for j, (tp, tr) in enumerate(trails[si][:-1]):
                     if tr < 1:
                         continue
                     a = (j + 1) / len(trails[si])
-                    cv2.circle(img, (int(tp[0]), int(tp[1])), max(2, int(tr * (0.4 + 0.5 * a))),
-                               tuple(int(x * (0.3 + 0.5 * a)) for x in base), -1, cv2.LINE_AA)
+                    cv2.circle(img, (int(tp[0]), int(tp[1])), max(2, int(tr * (0.35 + 0.55 * a))),
+                               tuple(int(x * (0.25 + 0.6 * a)) for x in base), -1, cv2.LINE_AA)
                 if rr >= 1:
                     cv2.circle(img, (int(p[0]), int(p[1])), int(rr), base, -1, cv2.LINE_AA)
-                    cv2.circle(img, (int(p[0] - rr * .3), int(p[1] - rr * .3)), max(2, int(rr * .15)),
-                               (240, 240, 240), -1, cv2.LINE_AA)
-            fl = max(flash)
-            if fl > 0.05:
-                img = cv2.addWeighted(img, 1.0, np.full_like(img, 255), 0.06 * fl, 0)
+                    cv2.circle(img, (int(p[0] - rr * .3), int(p[1] - rr * .3)), max(2, int(rr * .18)),
+                               (245, 245, 245), -1, cv2.LINE_AA)
             img = _glow(img)
             if cat:
                 mouth = 0.0
-                for j, ht in enumerate(all_times):  # Mochi singt mit (Maul im Takt der Töne)
-                    x = (t - ht) / max(0.16, min(0.6, durs[j] * 0.9))
-                    if 0 <= x <= 1:
-                        mouth = max(mouth, float(meow.mouth_curve(x)) * (1.0 if use_meow else 0.6))
-                if t > end_t and (t - end_t) < 0.9:
-                    mouth = max(mouth, float(meow.mouth_curve((t - end_t) / 0.9)))
+                if t < s0:
+                    for j, ht in enumerate(all_times):  # Mochi singt mit (Maul im Takt der Töne)
+                        x = (t - ht) / max(0.16, min(0.6, durs[j] * 0.9))
+                        if 0 <= x <= 1:
+                            mouth = max(mouth, float(meow.mouth_curve(x)) * (1.0 if use_meow else 0.55))
+                if v >= v_break:
+                    x = (v - v_break) / 1.2
+                    mouth = 1.0 if x < 0.7 else max(0.25, 1 - (x - 0.7) * 2)
                 bl = 1.0
-                for b_ in blinks:
-                    if abs(t - b_) < 0.09:
-                        bl = 0.1 + abs(t - b_) / 0.09 * 0.9
-                lead = max(balls, key=lambda b: np.linalg.norm(b[0] - systems[b[2]]["c"])
-                           / systems[b[2]]["radii"][-1])[0]
+                if s0 > t or v > v_break + 1:
+                    for b_ in blinks:
+                        if abs(t - b_) < 0.09:
+                            bl = 0.1 + abs(t - b_) / 0.09 * 0.9
+                lead = balls[winner][0] if t >= s0 else max(
+                    balls, key=lambda b: np.linalg.norm(b[0] - systems[b[2]]["c"]) / systems[b[2]]["radii"][-1])[0]
                 cat.draw(img, cat_xy[0], cat_xy[1], lead, mouth, 0.0, bl, rim=_hsv(hue, 0.85, 1.0))
-            img = _over(img, end_layer if t >= end_t + 0.1 else head)
-            if mode == "escape":
-                left = P["n"] - sum(1 for tb, _ in systems[0]["breaks"] if tb <= t)
-                cols = [((255, 255, 255), f"Rings left: {left}" if left else "FREE!")]
-                ty = int(H * 0.52 + 500 + 130)
+            # ---- Kamera: Takt-Puls, Wackeln, Zoom in der Zeitlupe
+            z, ox, oy = 1.0, 0.0, 0.0
+            zx, zy = W / 2, cy
+            if broken_w >= 1 and t < s0:
+                ph = ((t - beat_t0) % beat) / beat
+                z += 0.014 * math.exp(-ph * 6)
+            if s0 <= v < v1 + 0.6:
+                k = min(1.0, (v - s0) / 0.5) * (1 - max(0.0, (v - v_break) / 0.6) if v > v_break else 1.0)
+                k = max(0.0, k)
+                z += 0.22 * k
+                bp = balls[winner][0]
+                zx, zy = W / 2 + (bp[0] - W / 2) * 0.7 * k, cy + (bp[1] - cy) * 0.7 * k
+            if shake > 0.5:
+                ox, oy = rnd.uniform(-shake, shake), rnd.uniform(-shake, shake)
+            if z != 1.0 or shake > 0.5:
+                z = max(z, 1.0 + 2.2 * shake / W)  # beim Wackeln leicht zoomen, damit kein Rand sichtbar wird
+                tx = float(np.clip(W / 2 - zx * z + ox, W - W * z, 0))
+                ty_ = float(np.clip(cy - zy * z + oy, H - H * z, 0))
+                M = np.float32([[z, 0, tx], [0, z, ty_]])
+                img = cv2.warpAffine(img, M, (W, H), borderMode=cv2.BORDER_REPLICATE)
+            shake *= 0.84 if v < v1 else 0.9
+            if s0 <= v < v_break:  # Vignette in der Zeitlupe
+                k = min(1.0, (v - s0) / 0.4)
+                img = (img.astype(np.float32) * (1 - 0.25 * k)).astype(np.uint8)
+            # ---- Texte
+            if v >= v_break + 0.05:
+                img = _over(img, end_layer)
+                img = _over(img, riddle(0, final=True))
             else:
-                left = [P["n"] - sum(1 for tb, _ in s["breaks"] if tb <= t) for s in systems]
+                img = _over(img, head)
+                img = _over(img, riddle(broken_w))
+                le = last_entry[winner]
+                if le is not None and le <= t < le + 1.3:
+                    rgb, a_ = pops["last"]
+                    img = _over(img, (rgb, a_ * min(1.0, (t - le) / 0.12)))
+                else:
+                    for ct in close_t:
+                        if ct <= t < ct + 0.7:
+                            rgb, a_ = pops["close"]
+                            img = _over(img, (rgb, a_ * min(1.0, (0.7 - (t - ct)) / 0.2)))
+                            break
+            if mode == "escape":
+                lbl = f"RING {min(broken_w + 1, n)} / {n}" if v < v_break else "FREE!"
+                ty = int(cy + 680)
+                cols = [((255, 255, 255), lbl)]
+            else:
+                left = [n - sum(1 for tb, _ in s["breaks"] if tb <= t) for s in systems]
                 cols = [(TEAMS[0][1], f"BLUE {left[0]}"), ((255, 255, 255), "  rings left  "),
                         (TEAMS[1][1], f"{left[1]} RED")]
-                ty = int(H * 0.52 + 560)
-            full = "".join(s for _, s in cols)
+                ty = int(cy + 560)
+            full = "".join(s_ for _, s_ in cols)
             (tw, _), _ = cv2.getTextSize(full, cv2.FONT_HERSHEY_DUPLEX, 1.6, 4)
             x = (W - tw) // 2
-            for col, s in cols:
+            for col, s_ in cols:
                 for cc, th in (((20, 10, 30), 11), (col, 4)):
-                    cv2.putText(img, s, (x, ty), cv2.FONT_HERSHEY_DUPLEX, 1.6, cc, th, cv2.LINE_AA)
-                x += cv2.getTextSize(s, cv2.FONT_HERSHEY_DUPLEX, 1.6, 4)[0][0]
+                    cv2.putText(img, s_, (x, ty), cv2.FONT_HERSHEY_DUPLEX, 1.6, cc, th, cv2.LINE_AA)
+                x += cv2.getTextSize(s_, cv2.FONT_HERSHEY_DUPLEX, 1.6, 4)[0][0]
+            if mode == "escape":  # Fortschrittsbalken
+                bw = 520
+                x0, y0 = (W - bw) // 2, ty + 28
+                prog = min(1.0, broken_w / max(1, n)) if v < v_break else 1.0
+                cv2.rectangle(img, (x0, y0), (x0 + bw, y0 + 16), (40, 25, 50), -1, cv2.LINE_AA)
+                cv2.rectangle(img, (x0, y0), (x0 + int(bw * prog), y0 + 16), _hsv(hue + 0.15, 0.8, 1.0), -1,
+                              cv2.LINE_AA)
+            if flash > 0.03:
+                img = cv2.addWeighted(img, 1.0, np.full_like(img, 255), 0.5 * flash, 0)
+            flash *= 0.86
             if first is None:
                 first = img.copy()
             elif f >= total - int(loop_fade * FPS):
                 k = (f - (total - int(loop_fade * FPS))) / (loop_fade * FPS)
                 img = cv2.addWeighted(img, 1 - k, first, k, 0)
             enc.stdin.write(img.tobytes())
-            flash = [x * 0.85 for x in flash]
         enc.stdin.close()
     except BrokenPipeError:
         pass
     if enc.wait() != 0:
         raise RuntimeError("Video fehlgeschlagen: " + enc.stderr.read().decode(errors="ignore")[-300:])
     secs = total / FPS
-    hits = [(all_times[i], notes[i], durs[i]) for i in range(len(all_times))]
-    if use_meow:
-        audio = meow.sing(hits, secs, seed=rnd.randrange(1 << 30))
-    else:
-        audio = synth([(h[0], h[1]) for h in hits], secs, timbre)
-    n = len(audio)
-    for i, (tb, _, _) in enumerate(all_breaks):
-        s = glass(i + 11)
-        a = int(tb * SR)
-        audio[a:a + len(s)] += s[: max(0, n - a)] * 0.16  # leise – die Melodie steht im Vordergrund
-    audio = np.tanh(audio * 1.05) * 0.92
+    w_breaks = [tb for tb, _ in W_["breaks"]]
+    audio = build_music(notes, all_times, beat, len(W_["radii"]), w_breaks, s0, v_break, secs, timbre, use_meow,
+                        durs, rnd.randrange(1 << 30))
+    for i, (tb, si, ring) in enumerate(all_breaks):
+        if tb < s0:
+            _add(audio, glass(i + 11), tb, 0.13)
+    _add(audio, glass(99), v_break, 0.3)
+    audio = np.tanh(audio * 1.1) * 0.9
     wav = out.with_suffix(".wav")
     _write_wav(wav, audio)
     p = subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(tmp), "-i", str(wav), "-c:v", "copy", "-c:a", "aac",
@@ -433,6 +785,6 @@ def render(out: Path, mode, melody, song_title="", song_by="", beat=0.42, name="
     wav.unlink(missing_ok=True)
     if p.returncode != 0:
         raise RuntimeError("Ton fehlgeschlagen: " + p.stderr[-300:])
-    rings_left = [P["n"] - len(s["breaks"]) for s in systems]
-    return {"seconds": secs, "bounces": len(all_times), "rings": P["n"], "score": rings_left, "winner": winner,
+    rings_left = [n - len(s["breaks"]) for s in systems]
+    return {"seconds": secs, "bounces": len(all_times), "rings": n, "score": rings_left, "winner": winner,
             "title": title, "hashtags": HASHTAGS[mode], "timbre": "meow" if use_meow else timbre}

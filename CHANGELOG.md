@@ -1,5 +1,19 @@
 # Neuerungen
 
+## 2.34.0 – Escape mit Sucht-Faktor
+- 🔤 Lied-Rätsel: Oben steht der Liedtitel als Lücken (`_ _ E   T _   J _ _`), mit jedem zerbrochenen Ring erscheint
+  ein Buchstabe. Der Rest kommt erst beim Ausbruch (grün) – ein Grund, bis zum Ende zu schauen.
+- 🥁 Die Musik baut sich auf: zuerst nur die Melodie, dann Bassdrum, Bass, Klatschen und Hi-Hats, zuletzt Akkorde.
+  Vor dem Ausbruch Zeitlupe mit Riser (Spannung), beim Ausbruch der Drop: Boom, Becken, volle Begleitung und ein
+  Sieger-Arpeggio. Begleitung selbst erzeugt, passt zu Dur und Moll.
+- 😱 Finale: Der letzte Ring pulsiert rot und hat eine kleinere Lücke; seine Drehung wird so berechnet, dass die
+  Kugel 2–4× knapp daneben aufprallt („LAST RING!“, „SO CLOSE!“). Dann Zeitlupe mit Zoom auf die Kugel,
+  Ausbruch mit Schockwelle, Wackeln, Lichtblitz und Konfetti; Mochi jubelt.
+- ✨ Mehr Action: 8–18 Ringe statt 5–9 (alle 1–2 s zerbricht einer), Funken und Wellen bei jedem Aufprall,
+  der getroffene Ring leuchtet auf, die Kugel federt, das Bild pulsiert im Takt, der Hintergrund wechselt mit jedem
+  Ring die Farbe, Fortschrittsbalken „RING 7 / 18“. Neuer Titel „Free Mochi! Break all 18 rings“.
+- Battle bekommt Rätsel, Musik-Aufbau, Zeitlupe und Drop ebenfalls.
+
 ## 2.33.0 – Escape & Battle spielen die Melodie
 - 🎵 Escape the Rings und Team-Battle laufen jetzt im Takt des Lieds: Die Flugbahnen werden vorab berechnet, jeder
   Aufprall ist genau der nächste Ton (mit Rhythmus, lange und kurze Töne). Die Ausbrüche durch die Lücken fallen
