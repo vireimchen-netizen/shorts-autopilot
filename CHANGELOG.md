@@ -1,5 +1,19 @@
 # Neuerungen
 
+## 2.37.0 – Neues Format: Duell-Liga
+- ⚔️ Neues Kugel-Format „Duell-Liga“ (nach Recherche, was bei Simulations-Shorts gerade viral geht): Zwei
+  Kämpfer-Kugeln mit Waffe und Lebensbalken – Mochi (Katana), Drill Bot, Hammer Hamster, Shuriken Panda, Vacuum Bot,
+  Venom Frog. Jede Fähigkeit wächst mit jedem Treffer (Klinge länger, Bohrer schneller, Hammer härter, mehr Klingen,
+  schneller, Gift).
+- 🎯 Ziel im ersten Bild („WHO WINS?“), alle paar Sekunden eine Wendung: Arena schrumpft, SPEED UP, SUDDEN DEATH,
+  Zeitlupe vor dem K.o.
+- 🎲 Echte Physik, offener Ausgang: Die App rechnet viele Kämpfe durch und nimmt einen knappen mit
+  Führungswechseln – der Sieger wird nicht festgelegt.
+- 🏆 Liga: Der Sieger bleibt, Herausforderer ist, wer am längsten nicht dran war. Am Ende Tabelle, Siegesserie und
+  „NEXT: … vs …“ – ein Grund, das nächste Video zu sehen. Abgelehnte Shorts zählen nicht.
+- 🎵 Jeder Treffer spielt den nächsten Ton eines Lieds; der Titel wird am Ende verraten.
+- Einschalten: Quellen → Kugel-Musik → Formate → „Duell-Liga“.
+
 ## 2.36.1 – Ein Thema = ein Kanal
 - 🗂 Reiter „Themen“ zeigt jetzt pro Thema direkt, mit welchem Kanal es verknüpft ist (Kanalname, verbunden/
   pausiert) und mit welchem Moderator (Bild, eigener oder geteilter Standard-Moderator; bei Kugel-Musik die Figur).

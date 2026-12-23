@@ -107,7 +107,7 @@ def settings(t):
 
 
 FORMATS = {"music": "🎵 Lied erraten", "escape": "🔓 Escape the Rings (Schicht für Schicht + Party)",
-           "battle": "🔵🔴 Team-Battle"}
+           "battle": "🔵🔴 Team-Battle", "duel": "⚔️ Duell-Liga (Kämpfer-Kugeln, Sieger bleibt)"}
 
 
 def pick_format(db, t):
@@ -502,6 +502,9 @@ def run_topic(cfg, db, t, phase="all", log=print):
         if fmt in ("escape", "battle"):
             made += _run_sim(cfg, db, t, s, fmt, log)
             continue
+        if fmt == "duel":
+            made += _run_duel(cfg, db, t, s, log)
+            continue
         key, title, by, notes_txt, beat, custom = pick_song(db, t)
         notes = parse_melody(notes_txt)
         if len(notes) < 8:
@@ -564,4 +567,34 @@ def _run_sim(cfg, db, t, s, fmt, log):
         + (f", Sieger {('Blau', 'Rot')[info['winner']]}" if fmt == "battle" else "")
         + f", Finale {info['finale']}/{info['style']}"
         + f", {time.time() - t0:.0f} s Rechenzeit)")
+    return 1
+
+
+def _run_duel(cfg, db, t, s, log):
+    from . import duel
+    lg = duel.league(db, t["name"])
+    ka, kb = lg["next"]
+    key, title, by, notes_txt, beat, custom = pick_song(db, t)
+    notes = parse_melody(notes_txt) or [(60, 1)]
+    sid = f"duel:{key}:{int(time.time())}"
+    out = C.work_dir(cfg) / "clips" / re.sub(r"[^\w-]+", "_", t["name"]) / f"{sid.replace(':', '_')}.mp4"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    log(f"  ⚔️ Duell-Liga, Folge {lg['episode']}: {ka} gegen {kb} – suche einen knappen Kampf …")
+    t0 = time.time()
+    info = duel.render(out, ka, kb, notes, title, beat, s["name"], seed=sid, lg=lg, log=log)
+    lic = ("Eigener Inhalt (Physik-Simulation, eigene Figuren, selbst erzeugte Töne) | Töne: " + title
+           + (" (eigene Noten)" if custom else " (gemeinfrei)"))
+    db.add_source({"id": sid, "title": FORMATS["duel"], "channel": "Simulation", "webpage_url": "", "view_count": 0},
+                  lic, None)
+    nm = {k: (s["name"] if k == "mochi" else v[0].title()) for k, v in duel.FIGHTERS.items()}
+    text = (f"Episode {info['episode']}: {nm[ka]} vs {nm[kb]}. Every hit makes them stronger – and plays the next "
+            f"note of a song 🎵 Who did you pick? Who should fight next? 👇")
+    db.add_clip(sid, out, {"start": 0, "end": info["seconds"], "title": info["title"], "text": text, "score": 6.0,
+                           "features": {"format": "duel", "a": ka, "b": kb, "winner": info["winner"],
+                                        "next": info["next"], "episode": info["episode"], "fight_s": info["fight_s"],
+                                        "song": title},
+                           "hook": "Who wins?"}, t["name"], "en")
+    db.exec("UPDATE clips SET hashtags=? WHERE path=?", (info["hashtags"], str(out)))
+    log(f"  ✅ Short fertig ({info['seconds']:.0f} s, Sieger {nm[info['winner']]}, nächstes Duell "
+        f"{nm[info['next'][0]]} gegen {nm[info['next'][1]]}, {time.time() - t0:.0f} s Rechenzeit)")
     return 1

@@ -2009,7 +2009,11 @@ Komplett per Code: keine KI, keine Kosten, ca. 1–3 Min. Rechenzeit pro Short. 
 <form method="post" action="/ballmusic/save">
 <p style="margin:0 0 4px"><b>Formate</b> – die App wechselt ab (immer das, das am längsten nicht dran war), damit du siehst, was am besten ankommt:</p>
 <div class="row">{% for k, lab in bm.formats %}<label><input type="checkbox" name="formats" value="{{k}}" {{'checked' if k in bm.s.formats}}> {{lab}}</label>{% endfor %}</div>
-<p class="mut" style="margin:4px 0 10px">🔓 Escape (Schicht für Schicht + Party): Kugel bricht durch 8–18 drehende Ringe. Erst spielen die Aufpralle nur eine
+<p class="mut" style="margin:4px 0 6px">⚔️ <b>Duell-Liga</b> (neu, nach Recherche, was gerade viral geht): Zwei Kämpfer-Kugeln mit Waffe
+und Lebensbalken – {{bm.s.name}} mit Katana, Drill Bot, Hammer Hamster, Shuriken Panda, Vacuum Bot und Venom Frog. Jede Fähigkeit wächst
+mit jedem Treffer, die Arena schrumpft, wird schneller, dann Sudden Death. Echte Physik: Die App rechnet viele Kämpfe durch und nimmt einen
+knappen mit Führungswechseln. Der Sieger bleibt, am Ende stehen Tabelle und nächstes Duell. Jeder Treffer spielt den nächsten Ton des Lieds.</p>
+<p class="mut" style="margin:0 0 10px">🔓 Escape (Schicht für Schicht + Party):Kugel bricht durch 8–18 drehende Ringe. Erst spielen die Aufpralle nur eine
 Snare, dann kommen Hi-Hat, Bassdrum, Bass und Akkorde dazu, die Melodie zuletzt; oben wird der Liedtitel Buchstabe für
 Buchstabe verraten. Am letzten Ring knappe Fehlversuche, Zeitlupe, Drop, dann ein Remix (House, Trap oder Chiptune) mit
 wechselndem Party-Finale (Disco, Klone, Mega-Mochi, Spin, Feuerwerk, Ring-Rave) und „What second did you get it?“.
