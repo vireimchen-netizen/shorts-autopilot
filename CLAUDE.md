@@ -32,6 +32,13 @@
 - **Immer vorher fragen:** Veröffentlichen/Posten/Freigeben, Nachrichten an Dritte, Geld/Käufe/Abos, Löschen,
   Repo öffentlich machen, sudo/Firewall/Dienste, Zugangsdaten, alles außerhalb des Projektordners.
 - **Kennzeichnung:** Jede solche Frage beginnt mit „⚠️ VORSICHT:“ – was genau, wen/wohin, Folgen, rückgängig machbar?
+- **Qualität selbst sichern – nicht auf Hinweise warten:** Jedes nennenswerte Ergebnis (Texte, Design, Code, Pläne,
+  Analysen) vor dem Zeigen von einer zweiten Instanz prüfen lassen: einem Subagenten als strengem Prüfer
+  (`sonnet`, bei Einfachem `haiku`) mit klaren Kriterien – Ziel erfüllt? Fehler? Würde der Nutzer es als
+  „Schrott“ oder „geht besser“ empfinden? Was wäre das Optimum? Mängel selbst beheben, höchstens 2 Prüfrunden,
+  erst dann abgeben – mit einem Satz, was geprüft und verbessert wurde. Wer selbst einen Mangel bemerkt,
+  bessert sofort nach, statt ihn zu verschweigen oder auf den Nutzer zu warten. Kleinigkeiten (kurze Antworten,
+  einfache Änderungen) brauchen keine Prüfinstanz.
 - **Credits sparen:** Für leichte Aufgaben (Suchen, Dateien durchsehen, Zusammenfassen, einfache Änderungen)
   Subagenten mit günstigem Modell nutzen (`haiku`, bei mittlerem Anspruch `sonnet`); das teuerste Modell nur für
   schwierige Planung, Code-Architektur und heikle Entscheidungen. Keine unnötigen Subagenten, keine Endlosschleifen.

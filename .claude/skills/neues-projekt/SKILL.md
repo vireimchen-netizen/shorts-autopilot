@@ -8,6 +8,12 @@ description: Ideen-Agent - richtet für eine neue Idee ein eigenes Projekt ein w
 Läuft auf dem Server (Oracle, Nutzer `ubuntu`). Der Shorts-Autopilot-Ordner bleibt dabei unberührt:
 kein `git`-Befehl, keine Datei darin ändern, das tmux-Fenster von Short Pilot nicht anfassen.
 
+## 0. Erst der Ideen-Check
+
+Bei einer Geschäftsidee (etwas, wofür Kunden zahlen sollen) zuerst den Skill `ideen-check` ausführen.
+Ergebnis und Ampel zeigen. Nur wenn der Nutzer danach ausdrücklich weitermachen will, geht es mit Schritt 1 weiter.
+Reine Privat- oder Lernprojekte brauchen den Check nicht.
+
 ## 1. Idee klären (kurz)
 
 Nur fragen, was fehlt:
