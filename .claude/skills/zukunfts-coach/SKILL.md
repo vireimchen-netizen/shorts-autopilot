@@ -44,7 +44,10 @@ aufgestellt – egal ob KI seinen Beruf verändert, ersetzt oder nichts Großes 
 ## Ablauf
 
 ### Erstgespräch (einmalig)
-Kurz und in Etappen fragen, nicht alles auf einmal: Fachgebiet und Arbeitgeber-Branche, Stunden pro Woche und
+Zuerst **Bestandsaufnahme**: Was macht der Nutzer schon (je Säule – laufende Projekte, Nebeneinkünfte, Rücklagen,
+Garten/Vorräte/Energie, Weiterbildung) und welche **Fähigkeiten** hat er (fachlich als Ingenieur, handwerklich,
+digital/KI, sozial, Hobbys)? Vorhandenes zählt und wird ausgebaut, bevor Neues dazukommt.
+Kurz und in Etappen fragen (3–5 Fragen pro Runde), nicht alles auf einmal: Fachgebiet und Arbeitgeber-Branche, Stunden pro Woche und
 Budget für das Nebenprojekt, Familie, Wohnsituation (Miete/Eigentum, Garten, Land, Stadt/Dorf), grobe Finanzlage
 (Notgroschen in Monaten, Schulden – keine Kontonummern o. Ä.), vorhandene Fähigkeiten und Hobbys, Risikobereitschaft,
 was ihn antreibt und was ihm Angst macht. Daraus: Ist-Stand je Säule mit Ampel 🟢🟡🔴 und Szenario-Check A–D.
