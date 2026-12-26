@@ -1,5 +1,12 @@
 # Neuerungen
 
+## 2.38.0 – Story-Shorts: echte Clips pro Szene
+- 🎬 Skripte (z. B. von Claude) können pro Szene einen fertigen Video-Clip angeben (`clip`: Datei im Datenordner
+  oder https-Adresse, etwa eine 3D-Szene von Higgsfield oder frei lizenziertes NASA-/Commons-Material). Die App
+  nutzt den Clip statt eines KI-Standbilds; ist er nicht ladbar, kommt wie bisher das KI-Bild.
+- 📖 Neuer Claude-Skill „story-short“: wahre, aktuelle KI-/Robotik-Geschichten mit Spannungsbogen – Faktenprüfung,
+  Hook-Varianten, Mischung aus echtem Material und 3D-Szenen, Kostenfreigabe vor jeder Higgsfield-Szene.
+
 ## 2.37.0 – Neues Format: Duell-Liga
 - ⚔️ Neues Kugel-Format „Duell-Liga“ (nach Recherche, was bei Simulations-Shorts gerade viral geht): Zwei
   Kämpfer-Kugeln mit Waffe und Lebensbalken – Mochi (Katana), Drill Bot, Hammer Hamster, Shuriken Panda, Vacuum Bot,

@@ -927,6 +927,38 @@ def render(cfg, script, words, audio: Path, broll, out: Path, hook=None, music=N
 
 
 # ---------------------------------------------------------------- Gesamtablauf
+def scene_clip(cfg, clip):
+    """Fertigen Szenen-Clip bereitstellen: https-Adresse → einmal herunterladen (Cache), sonst Datei im Datenordner."""
+    if not clip:
+        return None
+    if re.match(r"https?://", clip):
+        dst = C.work_dir(cfg) / "broll" / f"ext_{hashlib.md5(clip.encode()).hexdigest()[:16]}.mp4"
+        if not dst.exists():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            r = requests.get(clip, timeout=120, stream=True)
+            r.raise_for_status()
+            tmp = dst.with_suffix(".part")
+            with open(tmp, "wb") as f:
+                for chunk in r.iter_content(1 << 20):
+                    f.write(chunk)
+            tmp.replace(dst)
+        return str(dst)
+    p = Path(clip).expanduser()
+    if not p.is_absolute():
+        p = C.work_dir(cfg) / p
+    if not p.is_file():
+        raise RuntimeError(f"Szenen-Clip nicht gefunden: {clip}")
+    return str(p)
+
+
+def _clip_or_none(cfg, s):
+    try:
+        return scene_clip(cfg, s.get("clip"))
+    except Exception as ex:  # noqa: BLE001
+        print(f"    ✗ Szenen-Clip nicht nutzbar ({str(ex)[:80]}) – nehme KI-Bild")
+        return None
+
+
 def ai_scenes(cfg, sc, words, dur, work, credits, seed0=None):
     """Pro Szene ein passendes KI-Bild erzeugen. Fallen zu viele aus, wird auf Stock-Videos umgeschaltet."""
     from . import imagegen
@@ -937,9 +969,9 @@ def ai_scenes(cfg, sc, words, dur, work, credits, seed0=None):
     guard = 0
     while len(scenes) < want and guard < 20:
         guard += 1
-        k = max(range(len(scenes)), key=lambda i: scenes[i]["dur"])
+        k = max(range(len(scenes)), key=lambda i: scenes[i]["dur"] * (0 if scenes[i].get("clip") else 1))
         s0 = scenes[k]
-        if s0["dur"] < 3.0:
+        if s0["dur"] < 3.0 or s0.get("clip"):
             break
         half = s0["dur"] / 2
         a = {**s0, "dur": half}
@@ -950,15 +982,23 @@ def ai_scenes(cfg, sc, words, dur, work, credits, seed0=None):
     # lange Szenen bekommen ein ZWEITES, eigenes Motiv (statt dasselbe Bild zweimal)
     shots_plan = []
     for k, s in enumerate(scenes):
+        cp = _clip_or_none(cfg, s)
+        if cp:
+            shots_plan.append({"clip": cp, "dur": s["dur"]})
+            continue
         parts = 2 if s["dur"] > cut * 1.8 else 1
         for p in range(parts):
             prompt = s["image"] if p == 0 else f"{s['image']}, {SHOT_VARIANTS[(k + p) % len(SHOT_VARIANTS)]}"
             shots_plan.append({"prompt": prompt, "dur": s["dur"] / parts})
-    print(f"  🖼 Erzeuge {len(shots_plan)} KI-Bilder …")
+    n_fix = sum(1 for sp in shots_plan if sp.get("clip"))
+    print(f"  🖼 Erzeuge {len(shots_plan) - n_fix} KI-Bilder" + (f" + {n_fix} fertige Szenen-Clips" if n_fix else "") + " …")
     shots, fails, seen = [], 0, set()
     seed0 = seed0 if seed0 is not None else random.randint(1, 10 ** 6)
     imagegen.BLOCKED["pollinations"] = False
     for k, sp in enumerate(shots_plan):
+        if sp.get("clip"):
+            shots.append({"kind": "video", "path": sp["clip"], "dur": sp["dur"]})
+            continue
         try:
             img = unique_image(cfg, sp["prompt"], _pseed(seed0, sp["prompt"]), seen)
         except RuntimeError as ex:
@@ -974,11 +1014,12 @@ def ai_scenes(cfg, sc, words, dur, work, credits, seed0=None):
                 shots[-1]["dur"] += sp["dur"]
             continue
         shots.append({"kind": "image", "path": img, "dur": sp["dur"]})
-    if not shots or fails > len(shots_plan) / 2:
+    if not shots or fails > (len(shots_plan) - n_fix) / 2:
         print("  (zu viele Bilder fehlgeschlagen – nutze Stock-Videos)")
         return []
-    credits.add("KI")
-    print(f"  🎞 Bilder: {len(shots)} verschiedene KI-Bilder")
+    if len(shots) > n_fix:
+        credits.add("KI")
+    print(f"  🎞 {len(shots) - n_fix} KI-Bilder, {n_fix} Szenen-Clips")
     return shots
 
 
@@ -1018,6 +1059,10 @@ def presenter_segments(cfg, sc, words, dur, credits, used, scenes=None, speaker=
         roles = studio.plan_roles(len(scenes))
     segs = []
     for s, r in zip(scenes, roles):
+        cp = _clip_or_none(cfg, s) if s.get("clip") else None
+        if cp:  # fertiger Clip: ganze Szene als Zwischen-Video
+            segs.append({**s, "role": "B", "kind": "video", "path": cp, "fixed": True})
+            continue
         if r == "A" and s["dur"] > 5.5 and s is not scenes[-1]:  # langer Moderator-Teil → danach ein Zwischenbild
             segs += [{**s, "role": "A", "dur": 3.2}, {**s, "role": "B", "start": s["start"] + 3.2, "dur": s["dur"] - 3.2}]
         elif r == "B" and s["dur"] > 4.5:                          # langes Zwischenbild → zwei Motive
@@ -1035,7 +1080,7 @@ def presenter_segments(cfg, sc, words, dur, credits, used, scenes=None, speaker=
     ok_img, seen = 0, set()
     seed0 = seed0 if seed0 is not None else random.randint(1, 10 ** 6)
     for k, sg in enumerate(segs):
-        if sg["role"] != "B":
+        if sg["role"] != "B" or sg.get("fixed"):
             continue
         path, kind = None, "image"
         if mix and k % 3 == 2:  # jedes dritte Zwischenbild als kurzer Videoausschnitt
@@ -1074,6 +1119,8 @@ def normalize_script(j, fallback_title="", duo=False):
             sp = sc_.get("speaker")
             scenes.append({"line": re.sub(r"\s+", " ", str(sc_["line"])).strip(), "image": str(sc_["image"]).strip()[:600],
                            "speaker": 2 if duo and str(sp).strip() in ("2", "B", "b") else 1})
+            if str(sc_.get("clip") or "").strip():  # fertiger Video-Clip (z. B. Higgsfield) statt KI-Bild
+                scenes[-1]["clip"] = str(sc_["clip"]).strip()[:500]
     if not script and scenes:
         script = " ".join(x["line"] for x in scenes)
     if len(script.split()) < 25:
