@@ -46,8 +46,23 @@ def youtube_channel_title(yt):
     return items[0]["snippet"]["title"] if items else "?"
 
 
+def _features(clip):
+    import json
+    try:
+        return json.loads(clip.get("features") or "{}") or {}
+    except (TypeError, ValueError):
+        return {}
+
+
 def describe(clip, hashtags):
     tags = list(hashtags or [])
+    own = _features(clip).get("description")
+    if own:  # fertig hochgeladenes Video: eigene Beschreibung (Quellen stehen dort selbst), Hashtags ergänzen
+        for h in (clip.get("hashtags") or "").split():
+            if h.lower() not in {t.lower() for t in tags}:
+                tags.append(h)
+        missing = [t for t in tags[:15] if t.lower() not in own.lower()]
+        return own.strip() + (("\n\n" + " ".join(missing)) if missing else "")
     for h in (clip.get("hashtags") or "").split():  # Hashtags der KI ergänzen (ohne Doppelte)
         if h.lower() not in {t.lower() for t in tags}:
             tags.append(h)
@@ -76,6 +91,8 @@ def upload_youtube(yt, clip, privacy, hashtags):
     body = {"snippet": {"title": title[:100], "description": describe(clip, hashtags),
                         "categoryId": "22"},
             "status": {"privacyStatus": privacy, "selfDeclaredMadeForKids": False}}
+    if _features(clip).get("synthetic"):  # „Veränderte oder synthetische Inhalte“ (realistische KI-Bilder)
+        body["status"]["containsSyntheticMedia"] = True
     req = yt.videos().insert(part="snippet,status", body=body,
                              media_body=MediaFileUpload(clip["path"], chunksize=-1, resumable=True))
     resp = None

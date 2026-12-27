@@ -14,6 +14,7 @@ from pathlib import Path
 
 import secrets
 import socket
+import subprocess
 import sys
 
 from flask import (Flask, abort, redirect, render_template_string, request, send_file, session,
@@ -1654,6 +1655,12 @@ def clip_review(cid):
     r = row[0]
     if f.get("title", "").strip():
         d.set_title(cid, f["title"].strip()[:95])
+    if "description" in f:  # fertig hochgeladenes Video: Beschreibung änderbar
+        fr = d.q("SELECT features FROM clips WHERE id=?", (cid,))
+        ft = json.loads((fr[0]["features"] if fr else None) or "{}")
+        if ft.get("format") == "upload":
+            ft["description"] = f["description"].strip()[:4500]
+            d.exec("UPDATE clips SET text=?, features=? WHERE id=?", (ft["description"], json.dumps(ft), cid))
     # Clip-Editor: wurden Start/Ende/Hook geändert? → vor dem Freigeben neu schneiden
     try:
         start = float(f.get("start", r["start"]))
@@ -1683,6 +1690,67 @@ def clip_review(cid):
         return redirect(url_for("index", tab="start" if ok else "clips",
                                 msg=None if ok else "Es läuft gerade ein anderer Job – Clip ist freigegeben."))
     return redirect(url_for("index", tab="clips") + f"#c{cid}")
+
+
+@app.post("/clips/upload_video")
+def clips_upload_video():
+    """Fertig geschnittenes Video (z. B. Story-Short von Claude/Higgsfield) als Vorschlag übernehmen."""
+    c, f = cfg(), request.form
+    file = request.files.get("file")
+    tn = f.get("topic") or ""
+    back = lambda m: redirect(url_for("index", tab="clips", t=tn or None, msg=m))  # noqa: E731
+    if not file or not file.filename:
+        return back("Bitte eine Videodatei auswählen.")
+    if not any(t["name"] == tn for t in c["topics"]):
+        return back("Bitte ein Thema wählen.")
+    title = f.get("title", "").strip()[:95]
+    if not title:
+        return back("Bitte einen Titel eingeben.")
+    ext = (Path(file.filename).suffix or ".mp4").lower()
+    if ext not in (".mp4", ".mov", ".m4v", ".webm"):
+        return back("Bitte ein Video als MP4, MOV oder WEBM hochladen.")
+    vid = "upload_" + time.strftime("%Y%m%d-%H%M%S")
+    d_ = C.work_dir(c) / "clips" / re.sub(r"[^\w-]+", "_", tn) / "uploads"
+    d_.mkdir(parents=True, exist_ok=True)
+    raw = d_ / f"{vid}{ext}"
+    file.save(raw)
+    try:  # prüfen: lesbares Video, Hochformat, Länge
+        pr = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                             "stream=width,height:format=duration", "-of", "json", str(raw)],
+                            capture_output=True, text=True, timeout=60)
+        info = json.loads(pr.stdout or "{}")
+        w, h = info["streams"][0]["width"], info["streams"][0]["height"]
+        dur = float(info["format"]["duration"])
+    except Exception:  # noqa: BLE001
+        raw.unlink(missing_ok=True)
+        return back("Die Datei ist kein lesbares Video.")
+    if dur > 180:
+        raw.unlink(missing_ok=True)
+        return back(f"Das Video ist {dur:.0f} s lang – Shorts dürfen höchstens 3 Minuten dauern.")
+    path = raw
+    if ext != ".mp4":  # für YouTube/Instagram einheitlich als MP4
+        path = raw.with_suffix(".mp4")
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(raw), "-c:v", "libx264", "-crf", "19",
+                        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(path)],
+                       check=False, timeout=1800)
+        raw.unlink(missing_ok=True)
+        if not path.exists():
+            return back("Das Video konnte nicht umgewandelt werden.")
+    tags = " ".join((t if t.startswith("#") else "#" + t) for t in re.findall(r"#?[\w-]+", f.get("hashtags", "")))[:300]
+    desc = f.get("description", "").strip()[:4500]
+    lang = f.get("lang") if f.get("lang") in ("en", "de") else None
+    feats = {"format": "upload", "description": desc, "synthetic": bool(f.get("synthetic")),
+             "pinned_comment": f.get("pinned", "").strip()[:1000], "width": w, "height": h}
+    d = db(c)
+    d.add_source({"id": vid, "title": title, "channel": "Eigenes Video", "webpage_url": "", "view_count": 0},
+                 "Eigenes Video (fertig hochgeladen)", None)
+    cid = d.add_clip(vid, path, {"start": 0.0, "end": dur, "title": title, "text": desc, "score": 10.0,
+                                 "features": feats}, topic=tn, lang=lang)
+    if tags:
+        d.exec("UPDATE clips SET hashtags=? WHERE id=?", (tags, cid))
+    warn = " Achtung: Das Video ist nicht im Hochformat – YouTube behandelt es dann nicht als Short." if w >= h else ""
+    return redirect(url_for("index", tab="clips", t=tn, msg=f"✓ Video übernommen – jetzt prüfen und freigeben.{warn}")
+                    + f"#c{cid}")
 
 
 @app.post("/clips/approve_all")
@@ -2202,7 +2270,7 @@ Das spart Rechenzeit und Bild-Kontingent. Automatische Freigabe ab einer Note st
 <div><h2>📥 Vorschläge{% if tn and tn!='*' %} für „{{tn}}“{% endif %} – warten auf deine Freigabe ({{groups.suggested|length}})</h2>
 <p class="mut">{% if c.upload.require_approval %}Nur freigegebene Shorts werden gepostet – beim nächsten Lauf oder sofort mit „Jetzt posten“. Titel ist änderbar; passt der Inhalt nicht, einfach ablehnen.{% else %}Freigabe ist ausgeschaltet (Einstellungen → Posten): alle Shorts außer abgelehnten werden automatisch gepostet.{% endif %}</p></div>
 {% if groups.suggested %}<form method="post" action="/clips/approve_all" onsubmit="return confirm('Alle {{groups.suggested|length}} Vorschläge freigeben?')"><button class="sec">Alle freigeben</button></form>{% endif %}</div>
-{% for k in groups.suggested %}{% set anim = (k.src_license or '').startswith('Eigener Inhalt') %}<form class="sugg" id="c{{k.id}}" method="post" action="/clip/{{k.id}}/review">
+{% for k in groups.suggested %}{% set ft0 = k.features|fromjson %}{% set upl = ft0.format=='upload' %}{% set anim = (k.src_license or '').startswith('Eigener Inhalt') or upl %}<form class="sugg" id="c{{k.id}}" method="post" action="/clip/{{k.id}}/review">
 <video src="/clip/{{k.id}}?v={{k.path|mtime}}#t=1" controls preload="metadata"></video>
 <div><label class="mut">{% if k.lang=='de' %}🇩🇪 Deutsch · {% elif k.lang=='en' %}🇬🇧 Englisch · {% endif %}Titel (für YouTube/Instagram)</label><input type="text" name="title" value="{{k.title}}" maxlength="95" onkeydown="if(event.key==='Enter')event.preventDefault()">
 {% set ft = k.features|fromjson %}{% if ft.heat is defined %}<p style="margin:8px 0 0"><span class="pill {{'ok' if ft.heat>=60 else 'warn' if ft.heat>=30 else ''}}">🔥 Trend {{ft.heat}}/100</span>
@@ -2210,7 +2278,10 @@ Das spart Rechenzeit und Bild-Kontingent. Automatische Freigabe ab einer Note st
 {% if ft.review is defined %}<p style="margin:6px 0 0"><span class="pill {{'ok' if ft.review.total>=7 else 'warn' if ft.review.total<6 else ''}}">🧪 Prüfung {{ft.review.total}}/10</span>
 <span class="mut" style="font-size:12px">Hook {{ft.review.hook|int}} · Viral {{ft.review.virality|int}} · Sinn {{ft.review.sense|int}} · Ziele {{ft.review.goal_fit|int}}{% if ft.review.verdict %} – {{ft.review.verdict}}{% endif %}</span></p>{% endif %}
 <p class="mut" style="margin:8px 0 4px">{% if tn=='*' %}<span class="pill">{{k.topic or '–'}}</span> {% endif %}⭐ Score {{'%.1f'|format(k.score)}} · {{'%.0f'|format(k.end-k.start)}} s{% if anim %}{% if k.src_title %} · Story: „{{k.src_title}}“{% endif %}{% else %} · aus „{{k.src_title}}“ ({{'%d:%02d'|format(k.start//60, k.start%60)}}){% endif %}</p>
-<textarea readonly>{{k.text}}</textarea>
+{% if upl %}<label class="mut">Beschreibung (YouTube/Instagram)</label><textarea name="description" rows="6">{{ft0.description}}</textarea>
+<p class="mut" style="margin:4px 0 0">{% if k.hashtags %}Hashtags: {{k.hashtags}} · {% endif %}{% if ft0.synthetic %}🤖 wird als „KI-/synthetischer Inhalt“ gekennzeichnet{% else %}ohne KI-Kennzeichnung{% endif %}</p>
+{% if ft0.pinned_comment %}<p class="mut" style="margin:4px 0 0">📌 Nach dem Posten selbst als Kommentar anpinnen: <i>{{ft0.pinned_comment}}</i></p>{% endif %}
+{% else %}<textarea readonly>{{k.text}}</textarea>{% endif %}
 {% if not anim %}<details class="edit" {{'open' if loop.first}}><summary>✂ Bearbeiten: Anfang, Ende, Hook-Text</summary>
 {% if k.src_path|exists %}
 <label class="mut">Hook-Text (groß oben in den ersten Sekunden, leer = keiner · Emojis erscheinen im Video nicht)</label>
@@ -2230,6 +2301,20 @@ Das spart Rechenzeit und Bild-Kontingent. Automatische Freigabe ab einer Note st
 <button name="action" value="reject" class="sec">✗ Ablehnen</button>
 <a href="/clip/{{k.id}}?dl=1" class="dl">⬇ Herunterladen</a></div></div></form>
 {% else %}<p class="mut">Keine offenen Vorschläge. Neue entstehen bei jedem Lauf aus den freigegebenen <a href="/?tab=scripts">Skripten</a>.</p>{% endfor %}</div>
+
+<div class="card"><details {{'open' if not groups.suggested}}><summary><b style="font-size:16px;color:var(--fg)">⬆ Fertiges Video hochladen</b></summary>
+<p class="mut">Ein schon fertig geschnittenes Video (z. B. ein Story-Short mit 3D-Szenen) als Vorschlag übernehmen. Danach wie
+gewohnt prüfen, freigeben und posten – es wird nichts sofort veröffentlicht. Hochformat 9:16, höchstens 3 Minuten.</p>
+<form method="post" action="/clips/upload_video" enctype="multipart/form-data" class="grid" style="grid-template-columns:1fr 1fr">
+<label class="wide">Videodatei<input type="file" name="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.webm" required></label>
+<label>Thema / Kanal<select name="topic" required>{% for t in c.topics %}<option value="{{t.name}}" {{'selected' if tn==t.name}}>{{t.name}}</option>{% endfor %}</select></label>
+<label>Sprache<select name="lang"><option value="en">🇬🇧 Englisch</option><option value="de">🇩🇪 Deutsch</option></select></label>
+<label class="wide">Titel<input type="text" name="title" maxlength="95" required placeholder="z. B. They Cut This Robot Open to Prove It Wasn't Human 🤖"></label>
+<label class="wide">Beschreibung<textarea name="description" rows="6" placeholder="Worum geht es, Quellen, Hinweis „AI-animated“ …"></textarea></label>
+<label class="wide">Hashtags<input type="text" name="hashtags" placeholder="#robot #ai #humanoid #shorts"></label>
+<label class="wide">Kommentar zum Anpinnen (optional – postest du nach dem Hochladen selbst)<input type="text" name="pinned" placeholder="🎥 Real footage: https://…"></label>
+<label class="wide"><input type="checkbox" name="synthetic" checked> Enthält realistische KI-Bilder → bei YouTube als „veränderte/synthetische Inhalte“ kennzeichnen</label>
+<div class="wide"><button>⬆ Hochladen & als Vorschlag übernehmen</button></div></form></details></div>
 
 {% for key,label,undo in [('approved','✅ Freigegeben – wird beim nächsten Lauf gepostet',true),('posted','📤 Gepostet',false),('rejected','🗑 Abgelehnt',true)] %}
 {% if groups[key] %}<div class="card"><details {{'open' if key=='approved'}}><summary><b style="font-size:16px;color:var(--fg)">{{label}} ({{groups[key]|length}})</b></summary><div class="grid" style="margin-top:12px">

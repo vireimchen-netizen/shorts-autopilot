@@ -1,5 +1,14 @@
 # Neuerungen
 
+## 2.39.0 – Fertiges Video hochladen
+- ⬆ Neu im Reiter „Vorschläge“: **Fertiges Video hochladen** – ein schon geschnittenes Video (z. B. ein Story-Short mit
+  3D-Szenen) mit Titel, Beschreibung, Hashtags und Thema/Sprache als Vorschlag übernehmen. Danach wie gewohnt prüfen,
+  freigeben und posten; nichts wird sofort veröffentlicht.
+- 🤖 Häkchen „realistische KI-Bilder“: Das Video wird bei YouTube automatisch als „veränderte/synthetische Inhalte“
+  gekennzeichnet.
+- ✍️ Eigene Beschreibung (mit Quellen) wird beim Posten genau so übernommen; beim Vorschlag ist sie noch änderbar.
+  Optionaler Kommentar zum Anpinnen wird als Erinnerung angezeigt.
+
 ## 2.38.0 – Story-Shorts: echte Clips pro Szene
 - 🎬 Skripte (z. B. von Claude) können pro Szene einen fertigen Video-Clip angeben (`clip`: Datei im Datenordner
   oder https-Adresse, etwa eine 3D-Szene von Higgsfield oder frei lizenziertes NASA-/Commons-Material). Die App
