@@ -14,7 +14,6 @@ from pathlib import Path
 
 import secrets
 import socket
-import subprocess
 import sys
 
 from flask import (Flask, abort, redirect, render_template_string, request, send_file, session,
@@ -1706,50 +1705,18 @@ def clips_upload_video():
     title = f.get("title", "").strip()[:95]
     if not title:
         return back("Bitte einen Titel eingeben.")
+    from shorts import ingest
     ext = (Path(file.filename).suffix or ".mp4").lower()
-    if ext not in (".mp4", ".mov", ".m4v", ".webm"):
+    if ext not in ingest.EXTS:
         return back("Bitte ein Video als MP4, MOV oder WEBM hochladen.")
-    vid = "upload_" + time.strftime("%Y%m%d-%H%M%S")
-    d_ = C.work_dir(c) / "clips" / re.sub(r"[^\w-]+", "_", tn) / "uploads"
-    d_.mkdir(parents=True, exist_ok=True)
-    raw = d_ / f"{vid}{ext}"
+    vid, raw = ingest.target(c, tn, ext)
     file.save(raw)
-    try:  # prüfen: lesbares Video, Hochformat, Länge
-        pr = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                             "stream=width,height:format=duration", "-of", "json", str(raw)],
-                            capture_output=True, text=True, timeout=60)
-        info = json.loads(pr.stdout or "{}")
-        w, h = info["streams"][0]["width"], info["streams"][0]["height"]
-        dur = float(info["format"]["duration"])
-    except Exception:  # noqa: BLE001
-        raw.unlink(missing_ok=True)
-        return back("Die Datei ist kein lesbares Video.")
-    if dur > 180:
-        raw.unlink(missing_ok=True)
-        return back(f"Das Video ist {dur:.0f} s lang – Shorts dürfen höchstens 3 Minuten dauern.")
-    path = raw
-    if ext != ".mp4":  # für YouTube/Instagram einheitlich als MP4
-        path = raw.with_suffix(".mp4")
-        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(raw), "-c:v", "libx264", "-crf", "19",
-                        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(path)],
-                       check=False, timeout=1800)
-        raw.unlink(missing_ok=True)
-        if not path.exists():
-            return back("Das Video konnte nicht umgewandelt werden.")
-    tags = " ".join((t if t.startswith("#") else "#" + t) for t in re.findall(r"#?[\w-]+", f.get("hashtags", "")))[:300]
-    desc = f.get("description", "").strip()[:4500]
-    lang = f.get("lang") if f.get("lang") in ("en", "de") else None
-    feats = {"format": "upload", "description": desc, "synthetic": bool(f.get("synthetic")),
-             "pinned_comment": f.get("pinned", "").strip()[:1000], "width": w, "height": h}
-    d = db(c)
-    d.add_source({"id": vid, "title": title, "channel": "Eigenes Video", "webpage_url": "", "view_count": 0},
-                 "Eigenes Video (fertig hochgeladen)", None)
-    cid = d.add_clip(vid, path, {"start": 0.0, "end": dur, "title": title, "text": desc, "score": 10.0,
-                                 "features": feats}, topic=tn, lang=lang)
-    if tags:
-        d.exec("UPDATE clips SET hashtags=? WHERE id=?", (tags, cid))
-    warn = " Achtung: Das Video ist nicht im Hochformat – YouTube behandelt es dann nicht als Short." if w >= h else ""
-    return redirect(url_for("index", tab="clips", t=tn, msg=f"✓ Video übernommen – jetzt prüfen und freigeben.{warn}")
+    try:
+        cid, warn = ingest.add(c, db(c), vid, raw, tn, title, f.get("description", ""), f.get("hashtags", ""),
+                               f.get("lang"), bool(f.get("synthetic")), f.get("pinned", ""))
+    except ValueError as e:
+        return back(str(e))
+    return redirect(url_for("index", tab="clips", t=tn, msg=f"✓ Video übernommen – jetzt prüfen und freigeben. {warn}")
                     + f"#c{cid}")
 
 

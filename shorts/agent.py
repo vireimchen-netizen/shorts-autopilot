@@ -24,7 +24,11 @@
   python main.py agent ideas --topic T [--limit N]   # aktuelle Story-Ideen mit Trend-Wert (für Claude)
   python main.py agent produce --topic T --file SKRIPT.json [--check]
                                               # von Claude geschriebenes Skript (EN/DE) als Short produzieren
-  python main.py agent run [--topic T]        # App schreibt + produziert selbst (lokales Modell)
+  python main.py agent add-video --topic T --file VIDEO.json
+                                              # fertig geschnittenes Video als Vorschlag ablegen; JSON: video (Pfad
+                                              # relativ zu data/ oder https), title, description, hashtags, lang,
+                                              # synthetic (true), pinned_comment
+  python main.py agent run [--topic T]       # App schreibt + produziert selbst (lokales Modell)
   python main.py agent post ID --to KANAL     # SOFORT öffentlich hochladen – nur nach ausdrücklichem OK
 """
 import json
@@ -329,6 +333,24 @@ def run(cfg, db, a):
                          "already_done": next((r for r in recent if animated.same_story(i["title"], r)), None)}
                         for i in keep],
               "log": buf.getvalue()[-1500:]})
+    elif cmd == "add-video":
+        from . import ingest
+        t = _topic(cfg, a.topic)
+        if not a.file:
+            raise SystemExit("--file VIDEO.json angeben")
+        spec = json.loads(Path(a.file).read_text())
+        if not spec.get("video"):
+            raise SystemExit("Feld \"video\" fehlt (Pfad relativ zu data/ oder https-Link)")
+        try:
+            vid, raw = ingest.fetch(cfg, t["name"], spec["video"])
+            cid, warn = ingest.add(cfg, db, vid, raw, t["name"], spec.get("title", ""),
+                                   spec.get("description", ""), spec.get("hashtags", ""), spec.get("lang"),
+                                   spec.get("synthetic", True), spec.get("pinned_comment", ""))
+        except (ValueError, OSError) as e:
+            _out({"ok": False, "error": str(e)})
+            return
+        _out({"ok": True, "clip_id": cid, "status": "suggested", "warning": warn or None,
+              "next": "Nutzer prüft und gibt in der App frei (Reiter Vorschläge)."})
     elif cmd == "produce":
         import hashlib
         from . import animated

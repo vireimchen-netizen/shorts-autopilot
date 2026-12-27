@@ -1,5 +1,9 @@
 # Neuerungen
 
+## 2.39.1 – Claude legt fertige Videos direkt ab
+- 🤖 Neuer Befehl `agent add-video`: Claude kann einen fertig geschnittenen Short (z. B. Story-Short) samt Titel,
+  Beschreibung, Hashtags und KI-Kennzeichnung direkt als Vorschlag in die App legen – du gibst nur noch frei.
+
 ## 2.39.0 – Fertiges Video hochladen
 - ⬆ Neu im Reiter „Vorschläge“: **Fertiges Video hochladen** – ein schon geschnittenes Video (z. B. ein Story-Short mit
   3D-Szenen) mit Titel, Beschreibung, Hashtags und Thema/Sprache als Vorschlag übernehmen. Danach wie gewohnt prüfen,
