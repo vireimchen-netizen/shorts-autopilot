@@ -36,6 +36,7 @@
   python main.py agent story-credits ID --set N      # verbrauchte Higgsfield-Credits melden
   python main.py agent story-cut --file CUT.json     # Schnitt (siehe shorts/storycut.py)
   python main.py agent story-ready ID --file VIDEO.json   # fertiges Video als Vorschlag ablegen (wie add-video)
+  python main.py agent story-revise ID --set "Wunsch"   # Änderungswunsch aus dem Chat → dann story-next
   python main.py agent story-fail ID --set "Grund" [--min ZUSATZ-CREDITS]
   python main.py agent run [--topic T]       # App schreibt + produziert selbst (lokales Modell)
   python main.py agent post ID --to KANAL     # SOFORT öffentlich hochladen – nur nach ausdrücklichem OK
@@ -260,6 +261,14 @@ def _stories(cfg, db, a, cmd, args):
         db.set_story(r["id"], status="ready", clip_id=cid, feedback=None, data=d,
                      note=spec.get("note", "Video liegt unter Vorschläge"))
         _out({"ok": True, "clip_id": cid, "warning": warn or None})
+    elif cmd == "story-revise":  # Änderungswunsch aus dem Chat (wie das Textfeld in der App)
+        r = get(("ready",))
+        if not (a.set or "").strip():
+            raise SystemExit('--set "Änderungswunsch" angeben')
+        if r["clip_id"]:
+            db.exec("UPDATE clips SET status='suggested' WHERE id=? AND status='approved'", (r["clip_id"],))
+        db.set_story(r["id"], status="revise", feedback=a.set.strip()[:2000], note="Änderungswunsch aus dem Chat")
+        _out({"ok": True, "next": "agent story-next → todo revise"})
     elif cmd == "story-fail":
         r = get(("producing",))
         d = json.loads(r["data"] or "{}")

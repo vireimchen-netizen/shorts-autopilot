@@ -149,7 +149,8 @@ Höchstens 3 Story-Shorts pro 7 Tage (Erstfassungen), höchstens 90 Credits je V
    also `<data_rel>/final.mp4` aus `story-next`; Beschreibung mit Quellen und
    „⚠️ AI-animated reenactment – not real footage“, `synthetic: true`, `pinned_comment` mit Quellen-Link).
    Das Video erscheint unter „Vorschläge“; eine alte, noch nicht freigegebene Fassung wird ersetzt.
-6. **Änderungswünsche** (`todo: revise`, Text in `story.feedback`): vorhandene Dateien wiederverwenden, nur Nötiges
+6. **Änderungswünsche** (aus der App oder im Chat mit `agent story-revise ID --set "Wunsch"`, dann
+   `story-next` → `todo: revise`, Text in `story.feedback`): vorhandene Dateien wiederverwenden, nur Nötiges
    neu erzeugen (Schnitt/Einblendungen/Musik-Lautstärke = kostenlos über `cut.json`), dann wieder `story-ready`.
    Wiederkehrende Wünsche als Regel in die Checkliste (Abschnitt 5) übernehmen.
 7. Nie selbst freigeben oder posten.

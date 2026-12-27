@@ -1,5 +1,9 @@
 # Neuerungen
 
+## 2.40.2 – Änderungswünsche auch im Chat
+- 💬 Claude (Kanal wächter) kann Änderungswünsche aus dem Chat übernehmen (`agent story-revise`) – du musst dafür
+  nicht in die App wechseln.
+
 ## 2.40.1 – Erste Story-Vorschläge
 - 🎬 Zwei Story-Vorschläge von Claude liegen bereit (Figure „The Loop“: 400 Roboter lernen Geschirrspülen;
   X-Humanoid: Roboter bauen Roboter). Sie erscheinen nach dem Update im Reiter „Skripte“ → Story-Vorschläge.
