@@ -1,0 +1,72 @@
+{
+ "title": "These Robots Are Building Robots 🤖",
+ "hook": "This robot is being assembled by other robots.",
+ "lang": "en",
+ "why": "Urangst (brauchen sie uns bald nicht mehr?) mit ehrlicher Entzauberung und offener Frage am Ende.",
+ "script": [
+  "This robot is being assembled by other robots.",
+  "So are human workers already out?",
+  "On December 19th in Beijing, X-Humanoid showed its pilot line live.",
+  "Wheeled Tianyi robots were working on a walking humanoid: Tiangong 3.0.",
+  "Their jobs: inserting chips, fitting small batteries, driving screws.",
+  "But look closer: humans are still on that line.",
+  "Even the company's own tech chief says this isn't unrestricted autonomy.",
+  "Mass production? Still far off.",
+  "Only about a dozen Tiangong robots have shipped so far, to Chinese universities.",
+  "But next year's reported plan: around a thousand robots, worldwide.",
+  "So how long until the humans leave the line?"
+ ],
+ "scenes": [
+  {
+   "visual": "3D: Roboterarme montieren einen liegenden Humanoiden, Funken (MAGI-2)"
+  },
+  {
+   "visual": "3D: leerer Arbeitsplatz mit Helm (Standbild)"
+  },
+  {
+   "visual": "3D: Fabrikhalle Nacht, Livekamera-Rahmen REC (Standbild + Zoom)"
+  },
+  {
+   "visual": "3D: Rad-Roboter mit menschlichem Oberkörper an Montagelinie (MAGI-2)"
+  },
+  {
+   "visual": "3D: Nahaufnahme Chip einstecken, Schrauber (MAGI-2)"
+  },
+  {
+   "visual": "3D: Kamera schwenkt, Mensch im Overall an der Linie (Standbild, keine reale Person)"
+  },
+  {
+   "visual": "3D: Ingenieur-Silhouette vor Linie (Standbild)"
+  },
+  {
+   "visual": "3D: fast leeres Lager mit wenigen Robotern (Standbild)"
+  },
+  {
+   "visual": "3D: ein Dutzend Roboter in Kisten verladen (Standbild + Zoom)"
+  },
+  {
+   "visual": "3D: Weltkarte mit Lichtpunkten (Standbild)"
+  },
+  {
+   "visual": "3D: Mensch verlässt die Linie, Roboter arbeiten weiter (MAGI-2)"
+  }
+ ],
+ "sources": [
+  {
+   "title": "Yahoo Tech: robots assembling other humanoids",
+   "url": "https://tech.yahoo.com/science/articles/company-video-shows-humanoid-robots-081000523.html"
+  },
+  {
+   "title": "Humanoids Daily: Tianyi assemble Tiangong 3.0",
+   "url": "https://www.humanoidsdaily.com/news/x-humanoid-tianyi-robots-assemble-tiangong-3-0-tianyi-3-0-launch"
+  }
+ ],
+ "credits_est": 72,
+ "review": {
+  "hook": 8,
+  "virality": 7,
+  "sense": 8,
+  "goal_fit": 8,
+  "verdict": "1.000-Roboter-Plan nur aus einer Quelle → als 'reported' formuliert."
+ }
+}

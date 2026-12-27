@@ -1622,6 +1622,10 @@ def _scripts_view(d, tn):
 def _stories_view(c, d, tn):
     """Story-Vorschläge (Claude + Higgsfield) für den Reiter „Skripte“."""
     from shorts import agent
+    try:
+        agent.import_story_inbox(c, d)
+    except Exception as e:  # noqa: BLE001
+        print("Story-Eingang:", e)
     rows = d.stories(None if tn in (None, "*") else tn, None, 60)
     names = {"proposed": "⏳ wartet auf dich", "approved": "✅ freigegeben – Claude produziert",
              "producing": "🎬 wird gerade produziert", "ready": "📥 Video liegt unter Vorschläge",

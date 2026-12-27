@@ -120,7 +120,10 @@ Höchstens 3 Story-Shorts pro 7 Tage (Erstfassungen), höchstens 90 Credits je V
 1. Schritte 1–3 + 5 (Geschichte, Faktencheck, Bogen, Prüfer-Subagent mit Checkliste).
 2. Kosten realistisch schätzen (`estimate_video_cost` für die Szenen + Stimme ~3 + Musik ~7–9 + Effekte ~1 je Stück)
    und 20 % Reserve; über 90 → Plan kürzen.
-3. `agent story-add --topic NAME --file data/agent/story_new.json`:
+3. Auf dem Server: `agent story-add --topic NAME --file data/agent/story_new.json`. Aus einer Cloud-Sitzung
+   (ohne Server-Zugriff): JSON als `story_inbox/<datum>_<kurzname>.json` ins Repo committen und pushen – nach
+   „Update installieren“ übernimmt die App die Datei beim Öffnen des Reiters „Skripte“ einmalig als Vorschlag
+   (optional Feld `"topic"`; sonst das KI-/Robotik-Thema). Format:
 ```json
 {"title": "YouTube-Titel", "hook": "erster Satz", "lang": "en", "why": "warum das zieht (1 Satz)",
  "script": ["Satz 1", "Satz 2", "…"],

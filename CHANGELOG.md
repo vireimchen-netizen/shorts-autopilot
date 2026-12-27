@@ -1,5 +1,10 @@
 # Neuerungen
 
+## 2.40.1 – Erste Story-Vorschläge
+- 🎬 Zwei Story-Vorschläge von Claude liegen bereit (Figure „The Loop“: 400 Roboter lernen Geschirrspülen;
+  X-Humanoid: Roboter bauen Roboter). Sie erscheinen nach dem Update im Reiter „Skripte“ → Story-Vorschläge.
+- Claude kann neue Vorschläge auch aus der Cloud über das Repo (Ordner `story_inbox/`) in die App legen.
+
 ## 2.40.0 – Story-Autopilot mit Claude + Higgsfield
 - 🎬 Neu im Reiter „Skripte“: **Story-Vorschläge von Claude** – wahre KI-/Robotik-Geschichten mit Skript, Szenenplan,
   Quellen und Credit-Schätzung. **Deine Freigabe ist das OK für die Credits**; Claude produziert den Short (3D-Szenen,

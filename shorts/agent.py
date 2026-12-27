@@ -96,6 +96,57 @@ def story_budget(cfg, db):
             "credit_max": float(sc.get("credit_max", 90)), "revise_credit_max": float(sc.get("revise_credit_max", 30))}
 
 
+def validate_story(spec, b):
+    """Fehlertext oder None."""
+    miss = [k for k in ("title", "hook", "script", "scenes", "sources", "credits_est") if not spec.get(k)]
+    if miss:
+        return "Felder fehlen: " + ", ".join(miss)
+    if not (isinstance(spec["script"], list) and all(isinstance(x, str) and x.strip() for x in spec["script"])):
+        return "script muss eine Liste von Sätzen sein"
+    if not isinstance(spec["scenes"], list) or len(spec["scenes"]) != len(spec["script"]):
+        return "scenes muss genau eine Szene je Satz enthalten"
+    if not all(isinstance(q, dict) and str(q.get("url", "")).startswith("https://") for q in spec["sources"]):
+        return "sources: Liste von {title, url} mit https-Links"
+    try:
+        est = float(spec["credits_est"])
+    except (TypeError, ValueError):
+        return "credits_est muss eine Zahl sein"
+    if not 0 < est <= b["credit_max"]:
+        return f"credits_est muss zwischen 1 und {b['credit_max']:g} liegen – Plan kürzen."
+    return None
+
+
+INBOX = Path(__file__).parent.parent / "story_inbox"
+
+
+def import_story_inbox(cfg, db):
+    """Story-Vorschläge, die Claude im GitHub-Repo ablegt (Ordner story_inbox/), nach „Update installieren“
+    einmalig als Vorschlag übernehmen. Gibt die Zahl neuer Vorschläge zurück."""
+    if not INBOX.is_dir() or not cfg["topics"]:
+        return 0
+    done_f = C.work_dir(cfg) / "agent" / "story_inbox_done.txt"
+    done = set(done_f.read_text().split()) if done_f.exists() else set()
+    b, n = story_budget(cfg, db), 0
+    for f in sorted(INBOX.glob("*.json")):
+        if f.name in done:
+            continue
+        done.add(f.name)
+        try:
+            spec = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        if validate_story(spec, b):
+            continue
+        names = [t["name"] for t in cfg["topics"]]
+        topic = spec.get("topic") if spec.get("topic") in names else next(
+            (x for x in names if any(k in x.lower() for k in ("ki", "ai", "robot"))), names[0])
+        db.add_story(topic, str(spec["title"])[:120], spec, float(spec["credits_est"]))
+        n += 1
+    done_f.parent.mkdir(parents=True, exist_ok=True)
+    done_f.write_text("\n".join(sorted(done)))
+    return n
+
+
 def _story_row(r, full=False):
     d = json.loads(r["data"] or "{}")
     out = {"id": r["id"], "topic": r["topic"], "title": r["title"], "status": r["status"], "hook": d.get("hook"),
@@ -127,18 +178,10 @@ def _stories(cfg, db, a, cmd, args):
     elif cmd == "story-add":
         t = _topic(cfg, a.topic)
         spec = json.loads(Path(a.file or "").read_text())
-        miss = [k for k in ("title", "hook", "script", "scenes", "sources", "credits_est") if not spec.get(k)]
-        if miss:
-            raise SystemExit("Felder fehlen: " + ", ".join(miss))
-        if not (isinstance(spec["script"], list) and all(isinstance(x, str) and x.strip() for x in spec["script"])):
-            raise SystemExit("script muss eine Liste von Sätzen sein")
-        if not isinstance(spec["scenes"], list) or len(spec["scenes"]) != len(spec["script"]):
-            raise SystemExit("scenes muss genau eine Szene je Satz enthalten")
-        if not all(isinstance(q, dict) and str(q.get("url", "")).startswith("https://") for q in spec["sources"]):
-            raise SystemExit("sources: Liste von {title, url} mit https-Links")
+        err = validate_story(spec, b)
+        if err:
+            raise SystemExit(err)
         est = float(spec["credits_est"])
-        if not 0 < est <= b["credit_max"]:
-            raise SystemExit(f"credits_est muss zwischen 1 und {b['credit_max']:g} liegen – Plan kürzen.")
         sid = db.add_story(t["name"], str(spec["title"])[:120], spec, est)
         _out({"ok": True, "story_id": sid, "status": "proposed",
               "next": "Nutzer gibt im Reiter Skripte → Story-Vorschläge frei (das ist das Kosten-OK)."})

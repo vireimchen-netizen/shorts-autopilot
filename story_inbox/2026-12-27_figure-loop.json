@@ -1,0 +1,80 @@
+{
+ "title": "400 Robots Are Learning to Do Your Dishes 🤖",
+ "hook": "400 robots. One job: the dishes.",
+ "lang": "en",
+ "why": "Absurdes Bild (400 Roboter spülen), echtes Geheimnis (sie lernen voneinander), Wendung: Ziel ist deine Küche.",
+ "script": [
+  "400 robots. One job: the dishes. None of them do it well. Yet.",
+  "So how do they get better?",
+  "Figure AI just opened The Loop: a building full of humanoids washing up and loading dishwashers.",
+  "Every five minutes, all 400 upload what worked and what failed.",
+  "Figure trains its biggest models on that.",
+  "Then a new version goes back to the whole fleet. Over the air.",
+  "So one robot's mistake can teach all four hundred.",
+  "But here's the catch: Figure hasn't published a single success rate.",
+  "So why all this, just for dirty plates?",
+  "Because the real target isn't this building.",
+  "Figure thinks what works here could one day work in millions of homes.",
+  "Would you let one load your dishwasher?"
+ ],
+ "scenes": [
+  {
+   "visual": "3D: endlose Reihen weißer Humanoiden an Spülbecken, Kamerafahrt (MAGI-2)"
+  },
+  {
+   "visual": "3D: ein Roboter lässt einen Teller fallen, Zeitlupe (MAGI-2)"
+  },
+  {
+   "visual": "3D: Halle von oben, Schriftzug THE LOOP als Karte (Standbild)"
+  },
+  {
+   "visual": "3D: Datenströme von allen Robotern zu einem Kern, Countdown 5:00 (MAGI-2)"
+  },
+  {
+   "visual": "3D: großer Server-Kern pulsiert (Standbild + Zoom)"
+  },
+  {
+   "visual": "3D: Welle läuft durch die Roboterreihen, alle bewegen sich synchron (MAGI-2)"
+  },
+  {
+   "visual": "3D: alle 400 machen gleichzeitig den korrigierten Griff (Standbild aus Clip)"
+  },
+  {
+   "visual": "3D: leere Anzeigetafel mit „?%“ (Standbild)"
+  },
+  {
+   "visual": "3D: Nahaufnahme schmutziger Teller in Roboterhand (Standbild)"
+  },
+  {
+   "visual": "3D: Kamera fährt aus der Halle hinaus (Standbild + Zoom)"
+  },
+  {
+   "visual": "3D: gemütliche Küche, Roboter räumt Spülmaschine ein (MAGI-2)"
+  },
+  {
+   "visual": "3D: Roboter dreht sich zur Kamera, hält Teller hin (Standbild aus Clip)"
+  }
+ ],
+ "sources": [
+  {
+   "title": "Techpresso: Figure The Loop",
+   "url": "https://techpresso.co/blog/figure-the-loop-400-humanoid-robots-dishwashers-fleet-reinforcement-learning"
+  },
+  {
+   "title": "MLQ: retrains 400 robots every five minutes",
+   "url": "https://mlq.ai/news/figures-the-loop-retrains-400-humanoid-robots-every-five-minutes/"
+  },
+  {
+   "title": "TechRadar: none doing it well yet",
+   "url": "https://www.techradar.com/science/robotics/figure-ai-has-400-robots-loading-dishwashers-and-none-of-them-are-doing-it-well-yet"
+  }
+ ],
+ "credits_est": 72,
+ "review": {
+  "hook": 8,
+  "virality": 8,
+  "sense": 9,
+  "goal_fit": 8,
+  "verdict": "Starker Bildeinstieg, ehrliche Wendung; vom Prüfer überarbeitet."
+ }
+}
