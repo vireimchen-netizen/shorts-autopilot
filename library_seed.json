@@ -1,0 +1,151 @@
+[
+ {
+  "kind": "video",
+  "model": "magi_2",
+  "seconds": 5.2,
+  "url": "https://d8j0ntlcm91z4.cloudfront.net/user_3NKzljqJUdpLRrJ31kvyxc0RSoq/hf_20261226_222740_4a57d491-e4df-450c-a959-391f6807b682.mp4",
+  "desc": "Nahaufnahme: Hand im schwarzen Handschuh schneidet mit Messer in das glänzend weiße Bein eines Humanoiden, dunkler Hintergrund (Hook-Szene, Clip ab ca. 1 s starten)",
+  "tags": [
+   "robot",
+   "humanoid",
+   "leg",
+   "cut",
+   "knife",
+   "close-up",
+   "dark",
+   "hook",
+   "xpeng",
+   "iron",
+   "reveal"
+  ],
+  "note": "Roboter sieht aus wie XPeng IRON (weiß, glänzend) – für XPeng-Storys oder als allgemeiner Humanoid, nie als anderes konkretes Modell ausgeben."
+ },
+ {
+  "kind": "video",
+  "model": "magi_2",
+  "seconds": 5.2,
+  "url": "https://d8j0ntlcm91z4.cloudfront.net/user_3NKzljqJUdpLRrJ31kvyxc0RSoq/hf_20261226_223020_0ff774d6-f623-4b39-a07d-1e298146bd1a.mp4",
+  "desc": "Schlanker weißer Humanoid läuft wie auf einem Laufsteg über eine Bühne, Publikum als Silhouetten im Vordergrund",
+  "tags": [
+   "robot",
+   "humanoid",
+   "walk",
+   "catwalk",
+   "stage",
+   "audience",
+   "launch",
+   "event",
+   "xpeng",
+   "iron"
+  ],
+  "note": "Roboter sieht aus wie XPeng IRON (weiß, glänzend) – für XPeng-Storys oder als allgemeiner Humanoid, nie als anderes konkretes Modell ausgeben. Wirkt eher feminin; passt nicht exakt zum Bein-Clip."
+ },
+ {
+  "kind": "video",
+  "model": "magi_2",
+  "seconds": 5.2,
+  "url": "https://d8j0ntlcm91z4.cloudfront.net/user_3NKzljqJUdpLRrJ31kvyxc0RSoq/hf_20261226_222738_593a46cc-14e4-4930-beb9-041390e07b98.mp4",
+  "desc": "Humanoid geht von der Bühne ab, mehrfach versetzt wie Zeitraffer (dreifach sichtbar)",
+  "tags": [
+   "robot",
+   "humanoid",
+   "walk",
+   "exit",
+   "stage",
+   "timelapse",
+   "xpeng",
+   "iron"
+  ],
+  "note": "Roboter sieht aus wie XPeng IRON (weiß, glänzend) – für XPeng-Storys oder als allgemeiner Humanoid, nie als anderes konkretes Modell ausgeben."
+ },
+ {
+  "kind": "video",
+  "model": "magi_2",
+  "seconds": 5.2,
+  "url": "https://d8j0ntlcm91z4.cloudfront.net/user_3NKzljqJUdpLRrJ31kvyxc0RSoq/hf_20261226_222738_29786ca0-6622-4380-ab62-5918f6a4e42d.mp4",
+  "desc": "Helle Fabrikhalle: Reihen weißer Humanoiden an Fließbändern, Massenproduktion, Kamera fährt langsam",
+  "tags": [
+   "robot",
+   "humanoid",
+   "factory",
+   "assembly",
+   "production",
+   "mass production",
+   "conveyor",
+   "many robots",
+   "line"
+  ],
+  "note": "Roboter sieht aus wie XPeng IRON (weiß, glänzend) – für XPeng-Storys oder als allgemeiner Humanoid, nie als anderes konkretes Modell ausgeben."
+ },
+ {
+  "kind": "music",
+  "model": "elevenlabs_music_v2_5",
+  "seconds": 45,
+  "url": "https://d8j0ntlcm91z4.cloudfront.net/user_3NKzljqJUdpLRrJ31kvyxc0RSoq/hf_20261226_225207_b23765c6-6a24-4f5a-bd0d-d927afe1a1d7.mp3",
+  "desc": "Spannungsmusik 45 s, cineastisch-elektronisch, steigert sich, großer Schlag bei ca. 34,7 s, danach Ausklang bis 37 s",
+  "tags": [
+   "tension",
+   "cinematic",
+   "electronic",
+   "build-up",
+   "drop",
+   "story",
+   "suspense"
+  ]
+ },
+ {
+  "kind": "music",
+  "model": "elevenlabs_music_v2_5",
+  "seconds": 18,
+  "url": "https://d8j0ntlcm91z4.cloudfront.net/user_3NKzljqJUdpLRrJ31kvyxc0RSoq/hf_20261226_225654_065e1018-9e4c-4209-8c00-0ce15c0877fd.mp3",
+  "desc": "Treibender Beat 18 s, passt als Fortsetzung nach dem Höhepunkt (music2)",
+  "tags": [
+   "beat",
+   "driving",
+   "electronic",
+   "outro",
+   "after-drop"
+  ]
+ },
+ {
+  "kind": "sfx",
+  "model": "mirelo_text_to_sfx_2",
+  "url": "https://d8j0ntlcm91z4.cloudfront.net/user_3NKzljqJUdpLRrJ31kvyxc0RSoq/hf_20261226_225146_25a4e327-7414-41eb-b77f-506ecb8c0e9e_mirelo/0/0.wav",
+  "desc": "Klinge/Schnitt: scharfes metallisches Schneidegeräusch",
+  "tags": [
+   "slice",
+   "blade",
+   "cut",
+   "knife",
+   "metal",
+   "whoosh"
+  ]
+ },
+ {
+  "kind": "sfx",
+  "model": "mirelo_text_to_sfx_2",
+  "url": "https://d8j0ntlcm91z4.cloudfront.net/user_3NKzljqJUdpLRrJ31kvyxc0RSoq/hf_20261226_225147_6384f4fe-1440-40c6-bd79-0dd341d188b5_mirelo/0/0.wav",
+  "desc": "Tiefer Kino-Wumms (Boom/Impact) für Hook und Wendung",
+  "tags": [
+   "boom",
+   "impact",
+   "hit",
+   "bass",
+   "trailer",
+   "twist"
+  ]
+ },
+ {
+  "kind": "sfx",
+  "model": "mirelo_text_to_sfx_2",
+  "url": "https://d8j0ntlcm91z4.cloudfront.net/user_3NKzljqJUdpLRrJ31kvyxc0RSoq/hf_20261226_225147_309cf043-053f-4799-816a-7daa622e5461_mirelo/0/0.wav",
+  "desc": "Überraschtes Raunen/Aufatmen eines Publikums",
+  "tags": [
+   "gasp",
+   "crowd",
+   "audience",
+   "surprise",
+   "reaction"
+  ]
+ }
+]

@@ -1640,7 +1640,10 @@ def _stories_view(c, d, tn):
                     "clip_id": r["clip_id"], "feedback": r["feedback"], "note": r["note"],
                     "revisions": len(dd.get("revisions") or []), "need": float(dd.get("need") or 0),
                     "created": time.strftime("%d.%m. %H:%M", time.localtime(r["created_at"] or 0))})
-    return {"rows": out, "budget": agent.story_budget(c, d)}
+    from shorts import library
+    lib = library.load(c)
+    return {"rows": out, "budget": agent.story_budget(c, d),
+            "lib": {k: sum(1 for i in lib if i["kind"] == k) for k in ("video", "music", "sfx")}}
 
 
 @app.post("/story/<int:sid>/<action>")
@@ -2273,7 +2276,8 @@ Das spart Rechenzeit und Bild-Kontingent. Automatische Freigabe ab einer Note st
 <b>Deine Freigabe ist zugleich das OK für die angezeigten Higgsfield-Credits.</b> Claude produziert dann den Short und legt ihn
 unter <a href="/?tab=clips">Vorschläge</a> ab – dort gibst du ihn frei oder trägst Änderungswünsche ein.
 Diese Woche: <b>{{stories.budget.week_used}}/{{stories.budget.week_max}}</b> Story-Shorts · höchstens {{stories.budget.credit_max|int}} Credits je Video
-(+{{stories.budget.revise_credit_max|int}} für Änderungen).</p>
+(+{{stories.budget.revise_credit_max|int}} für Änderungen).<br>
+🎞 Clip-Bibliothek (wird wiederverwendet, spart Credits): {{stories.lib.video}} Szenen · {{stories.lib.music}} Musikstücke · {{stories.lib.sfx}} Effekte.</p>
 {% for s in stories.rows %}<div id="st{{s.id}}" style="border-top:1px solid var(--line);padding:12px 0;margin-top:10px">
 <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:start"><div style="flex:1 1 300px">
 <span class="pill {{'ok' if s.status in ('ready','approved','producing') else 'warn' if s.status in ('failed','revise') else ''}}">{{s.status_txt}}</span>

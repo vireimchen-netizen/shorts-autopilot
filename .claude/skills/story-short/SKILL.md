@@ -133,6 +133,14 @@ Höchstens 3 Story-Shorts pro 7 Tage (Erstfassungen), höchstens 90 Credits je V
 ```
    `scenes[i]` gehört zu `script[i]` (ein Satz = eine Szene).
 
+**Clip-Bibliothek – zuerst wiederverwenden, dann erzeugen:** Bereits bezahlte Szenen, Musik und Effekte liegen in
+`data/library/` (`agent library --set "robot factory"`, `--status video|music|sfx`; einmalig `agent library-sync`
+für ältere Erzeugungen). Für jede Szene erst suchen; passt ein Clip **inhaltlich und optisch** (gleiche Figur!),
+ihn nehmen statt neu zu erzeugen und die Credit-Schätzung entsprechend senken. Clips, die ein bestimmtes Modell
+zeigen (Hinweis im Feld `note`), nie als anderes konkretes Produkt ausgeben. Neue Szenen landen bei `story-ready`
+automatisch in der Bibliothek (aus `<work_dir>/cut.json`); einzeln: `agent library-add`. In `cut.json` werden
+Bibliotheksdateien relativ zum work_dir angegeben: `../../../library/video/0004.mp4`.
+
 **B) Produzieren / Überarbeiten:** `agent story-next` → `todo` ist `new`, `revise` oder `null` (dann nichts tun).
 1. Alles in `work_dir` (z. B. `data/agent/stories/<id>/`) ablegen. **Nur innerhalb `credits_left` erzeugen**; nach
    jeder Higgsfield-Erzeugung `agent story-credits ID --set <Kosten nur dieser Erzeugung>` (wird aufaddiert).

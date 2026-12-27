@@ -38,6 +38,9 @@
   python main.py agent story-ready ID --file VIDEO.json   # fertiges Video als Vorschlag ablegen (wie add-video)
   python main.py agent story-revise ID --set "Wunsch"   # Änderungswunsch aus dem Chat → dann story-next
   python main.py agent story-fail ID --set "Grund" [--min ZUSATZ-CREDITS]
+  python main.py agent library [--set "robot factory"] [--status video|music|sfx]   # Clip-Bibliothek durchsuchen
+  python main.py agent library-sync                  # ältere Higgsfield-Erzeugungen (library_seed.json) laden
+  python main.py agent library-add --file X.json     # {kind, file|url, desc, tags, prompt, model}
   python main.py agent run [--topic T]       # App schreibt + produziert selbst (lokales Modell)
   python main.py agent post ID --to KANAL     # SOFORT öffentlich hochladen – nur nach ausdrücklichem OK
 """
@@ -145,6 +148,44 @@ def import_story_inbox(cfg, db):
         n += 1
     done_f.parent.mkdir(parents=True, exist_ok=True)
     done_f.write_text("\n".join(sorted(done)))
+    return n
+
+
+def _story_to_library(cfg, r, d):
+    """Szenen, Musik und Effekte einer fertigen Story in die Clip-Bibliothek übernehmen (für spätere Shorts)."""
+    from . import library as L
+    wd = C.work_dir(cfg) / "agent" / "stories" / str(r["id"])
+    cut = wd / "cut.json"
+    if not cut.exists():
+        return 0
+    try:
+        spec = json.loads(cut.read_text())
+    except ValueError:
+        return 0
+    scenes, n = d.get("scenes") or [], 0
+    tags = [w.lower().strip(".,:!?\"'") for w in str(r["title"]).split() if len(w) > 3][:8]
+    lib = L.root(cfg).resolve()
+
+    def put(kind, rel, desc):
+        nonlocal n
+        p = (wd / rel).resolve()
+        if not p.exists() or lib in p.parents:  # schon aus der Bibliothek
+            return
+        try:
+            _, new = L.add(cfg, {"kind": kind, "desc": desc, "tags": tags, "story_id": r["id"],
+                                 "note": f"aus Story #{r['id']}: {r['title']}"}, p)
+            n += new
+        except (OSError, ValueError):
+            pass
+    for i, s_ in enumerate(spec.get("sentences", [])):
+        sc = scenes[i] if i < len(scenes) and isinstance(scenes[i], dict) else {}
+        if s_.get("clip"):
+            put("video", s_["clip"], sc.get("visual") or s_.get("text", ""))
+        for e in s_.get("sfx", []):
+            put("sfx", e.get("file", ""), f"Effekt aus Story #{r['id']}")
+    for k in ("music", "music2"):
+        if spec.get(k):
+            put("music", spec[k], f"Musik aus Story #{r['id']}")
     return n
 
 
@@ -258,9 +299,10 @@ def _stories(cfg, db, a, cmd, args):
         d = json.loads(r["data"] or "{}")
         if r["feedback"]:
             d.setdefault("revisions", []).append({"at": time.time(), "feedback": r["feedback"], "old_clip": old})
+        lib_new = _story_to_library(cfg, r, d)
         db.set_story(r["id"], status="ready", clip_id=cid, feedback=None, data=d,
                      note=spec.get("note", "Video liegt unter Vorschläge"))
-        _out({"ok": True, "clip_id": cid, "warning": warn or None})
+        _out({"ok": True, "clip_id": cid, "warning": warn or None, "library_new": lib_new})
     elif cmd == "story-revise":  # Änderungswunsch aus dem Chat (wie das Textfeld in der App)
         r = get(("ready",))
         if not (a.set or "").strip():
@@ -535,6 +577,28 @@ def run(cfg, db, a):
                          "already_done": next((r for r in recent if animated.same_story(i["title"], r)), None)}
                         for i in keep],
               "log": buf.getvalue()[-1500:]})
+    elif cmd.startswith("library"):
+        from . import library as L
+        if cmd == "library":
+            hits = L.search(cfg, a.set or "", a.status)
+            _out({"count": len(hits), "dir": str(L.root(cfg)), "items": hits[:a.limit],
+                  "hint": "Datei = Pfad relativ zu data/; in cut.json z. B. ../../../<file> (work_dir liegt in "
+                          "data/agent/stories/<id>/). Vor jeder Higgsfield-Erzeugung hier suchen."})
+        elif cmd == "library-sync":
+            _out(L.sync_seed(cfg))
+        elif cmd == "library-add":
+            spec = json.loads(Path(a.file or "").read_text())
+            src = spec.pop("file", None)
+            if src:
+                base = C.work_dir(cfg).resolve()
+                p_ = (base / src).resolve()
+                if base not in p_.parents or not p_.exists():
+                    raise SystemExit("file muss im Datenordner liegen und existieren")
+                src = p_
+            it, new = L.add(cfg, spec, src)
+            _out({"ok": True, "new": new, "item": it})
+        else:
+            raise SystemExit("library [--set SUCHE] [--status video|music|sfx] | library-sync | library-add --file X.json")
     elif cmd.startswith("stor"):
         _stories(cfg, db, a, cmd, args)
     elif cmd == "add-video":

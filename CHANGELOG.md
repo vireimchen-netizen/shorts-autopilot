@@ -1,5 +1,12 @@
 # Neuerungen
 
+## 2.41.0 – Clip-Bibliothek: Higgsfield-Szenen wiederverwenden
+- 🎞 Schon erzeugte (bezahlte) Higgsfield-Szenen, Musik und Effekte landen in einer Bibliothek (`data/library/`) und
+  werden für weitere Shorts wiederverwendet, bevor neue Credits ausgegeben werden.
+- Die vier 3D-Szenen, zwei Musikstücke und drei Effekte des XPeng-Shorts sind schon eingetragen
+  (Claude lädt sie einmalig mit `agent library-sync` aus deinem Higgsfield-Konto – kostenlos).
+- Neue Story-Szenen kommen automatisch dazu. Anzeige im Reiter „Skripte“ bei den Story-Vorschlägen.
+
 ## 2.40.2 – Änderungswünsche auch im Chat
 - 💬 Claude (Kanal wächter) kann Änderungswünsche aus dem Chat übernehmen (`agent story-revise`) – du musst dafür
   nicht in die App wechseln.
