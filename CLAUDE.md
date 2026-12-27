@@ -5,6 +5,9 @@
 - Kanal-Verwaltung über Skills in `.claude/skills/` (kanal-status, shorts-pruefen, kanal-analyse, kommentare;
   optional short-skripten – nur wenn der Nutzer will, dass Claude selbst ein Skript schreibt; story-short – wahre
   KI-/Robotik-Geschichte mit Spannungsbogen, Szenenplan für 3D/Higgsfield).
+  **Story-Shorts laufen im Chat** (Nutzer-Wunsch): Vorschläge zeigen → Nutzer wählt (= Credit-OK) → produzieren →
+  Video in den Chat schicken → Änderungen → „posten“ = Upload. Ablauf und Erfahrungswissen: Skill `story-short`
+  (Abschnitte 7–8), Clip-Bibliothek zuerst nutzen.
   Sie nutzen `.venv/bin/python main.py agent …` (JSON; ohne `.venv` → `python3`). Hilfe: `.venv/bin/python main.py agent help`.
 - Die Web-App läuft als systemd-Dienst (Port 8080). `config.yaml`, `data/`, Tokens und Schlüssel sind geheim:
   nie ausgeben, nie committen.

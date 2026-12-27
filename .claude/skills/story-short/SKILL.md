@@ -163,6 +163,52 @@ Bibliotheksdateien relativ zum work_dir angegeben: `../../../library/video/0004.
    Wiederkehrende Wünsche als Regel in die Checkliste (Abschnitt 5) übernehmen.
 7. Nie selbst freigeben oder posten.
 
+## 8. Erfahrungswissen (XPeng-Pilot, Dez. 2026) – vor jeder Produktion lesen
+**Was der Nutzer will (seine Rückmeldungen):**
+- Alles im Chat erledigen, nicht zwischen App und Chat springen. Fertiges Video in den Chat schicken; „posten“ im
+  Chat = OK zum Hochladen (`agent approve` + `agent post`). Vorerst **nur Englisch**.
+- Selbstgebauter Sound war „nicht gut“ → immer Profi-Ton von Higgsfield: ElevenLabs-Stimme, ElevenLabs-Musik,
+  Mirelo-Effekte. Ergebnis: „schon viel besser“.
+- Kein Wort „reenactment“ im Bild, sondern klein „AI-ANIMATED“ oben (y ≈ 215 von 1920), nur in nachgestellten Szenen.
+- Preise in US-Dollar (EN), gerundet mit „over/about“. Firmen-/Produktnamen beim Nennen einblenden (Namens-Karten).
+- Solche Punkte soll der Prüfer **vorher** finden (Checkliste Abschnitt 5) – nicht erst der Nutzer.
+- Bereits erzeugte Szenen wiederverwenden (Bibliothek), Credits sparen.
+
+**Higgsfield – Modelle, Kosten, Eigenheiten (Plus-Abo, Stand Dez. 2026):**
+| Zweck | Modell | Kosten |
+|---|---|---|
+| 3D-Szene 5 s, 1080×1920 | MAGI-2 (`magi_2`) – Nutzer-Wahl, gutes Preis-Leistungs-Verhältnis | 12,5 Credits |
+| 3D-Szene hochwertiger | Seedance 2.6 | 35 Credits / 5 s |
+| Standbild 9:16 | `auto` (Seedream) | 1 Credit |
+| Stimme | ElevenLabs v4, Sprecher „Marcus“ (`6f98d3dd-324f-4845-8c28-c1d1647a06cd`) | ~0,5 je Satz, ~3 für 45 s |
+| Musik | ElevenLabs Music v2.5 | ~6,5 für 45 s, ~2,6 für 18 s |
+| Effekt | Mirelo SFX 2.0 | 1 je Effekt |
+- Immer erst `estimate_*_cost`; Gesamtkosten eines Story-Shorts lagen bei ≈ 66 Credits (4 Szenen + Ton).
+- Höchstens 3 Jobs gleichzeitig abschicken: der 4. scheiterte mit irreführendem „Out of credits“ – nach Abschluss
+  der anderen erneut senden (kostet nichts extra).
+- Ergebnis-Links (cloudfront) sind direkt ladbar; sie gehören dem Nutzerkonto und bleiben abrufbar.
+- Clips sind 5,2 s: für Satzlängen > 5 s läuft der Clip in Schleife – lieber Standbilder aus dem Clip mit
+  langsamem Zoom ergänzen (ffmpeg `zoompan`) als teure zusätzliche Szenen.
+- Gleiche Figur in allen Szenen: Referenzbild erzeugen und mitgeben; beim Pilot wich die Laufsteg-Szene ab
+  (wirkte femininer) – Prüfer darauf ansetzen.
+
+**Ton und Timing:**
+- **Jeden Satz einzeln** sprechen lassen (eine Datei pro Satz) – dann stimmen Untertitel und Schnitte exakt.
+  Eine lange Datei (56 s) musste mühsam per Pausenanalyse zerlegt werden.
+- Sprechtempo mit `tempo` 1.05–1.1 straffen; Pausen 0,2 s, nach Spannungssätzen 0,35–0,5 s (`pause_after`).
+- Musik: Höhepunkt (großer Schlag) auf die Wendung legen (`twist`); endet die Musik vorher, zweiten Beat
+  (`music2`) bis zum Schluss laufen lassen. Stimme duckt die Musik automatisch.
+- Effekte: Wumms auf Hook (0 s) und kurz vor der Wendung, passende Geräusche auf Schlüsselwörter (Klinge, Raunen).
+
+**Bild:** Hook-Clip mitten in der Handlung starten (`clip_start` ≈ 1 s), leichter Punch-in auf Schlüsselszenen
+(`punch`), Untertitel 2–3 Wörter mittig (y = 1290), Schlüsselwörter gelb, Hook-Text groß oben (y = 560).
+
+**Inhalt:**
+- KI-/News-Nische ist schwach (Median ~147 K Views); Geschichte/Erklären läuft deutlich besser → echte Geschichte mit
+  Figur, Einsatz, Wendung statt Nachrichtenüberblick. Eigene Shorts mit „Imagine…“-Hook bekamen 2–5 Views.
+- Keine fremden Videos/Bilder ohne freie Lizenz (Content ID); Wikimedia war vom Server oft gesperrt (429) →
+  Namens-Karten statt Logos. Echte Aufnahme im angepinnten Kommentar verlinken.
+
 ## Hook-Muster (Platzhalter, nicht kopieren)
 - „[Figur] hat [Frist], um [Unmögliches] zu schaffen.“
 - „[Zahl] Jahre scheiterten [Experten] daran. [KI/Roboter] brauchte [kurze Zeit].“
