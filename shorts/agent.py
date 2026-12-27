@@ -28,10 +28,20 @@
                                               # fertig geschnittenes Video als Vorschlag ablegen; JSON: video (Pfad
                                               # relativ zu data/ oder https), title, description, hashtags, lang,
                                               # synthetic (true), pinned_comment
+  # Story-Shorts (Claude + Higgsfield) – Skill story-short, Abschnitt „Autopilot“:
+  python main.py agent stories [--status S]          # Liste + Wochenbudget
+  python main.py agent story ID
+  python main.py agent story-add --topic T --file STORY.json   # Vorschlag; Nutzer gibt in der App frei (= Kosten-OK)
+  python main.py agent story-next                    # nächste Aufgabe (Änderungswunsch oder neue Freigabe) + Credit-Rahmen
+  python main.py agent story-credits ID --set N      # verbrauchte Higgsfield-Credits melden
+  python main.py agent story-cut --file CUT.json     # Schnitt (siehe shorts/storycut.py)
+  python main.py agent story-ready ID --file VIDEO.json   # fertiges Video als Vorschlag ablegen (wie add-video)
+  python main.py agent story-fail ID --set "Grund" [--min ZUSATZ-CREDITS]
   python main.py agent run [--topic T]       # App schreibt + produziert selbst (lokales Modell)
   python main.py agent post ID --to KANAL     # SOFORT öffentlich hochladen – nur nach ausdrücklichem OK
 """
 import json
+import subprocess
 import time
 from pathlib import Path
 
@@ -75,6 +85,146 @@ def _topic(cfg, name):
         raise SystemExit(json.dumps({"error": f"Thema „{name}“ nicht gefunden",
                                      "topics": [x["name"] for x in cfg["topics"]]}, ensure_ascii=False))
     return t
+
+
+def story_budget(cfg, db):
+    """Wochenbudget der Story-Shorts (zählt Erstproduktionen der letzten 7 Tage)."""
+    sc = cfg.get("stories") or {}
+    used = db.stories_started_since(time.time() - 7 * 86400)
+    return {"week_max": int(sc.get("week_max", 3)), "week_used": used,
+            "week_left": max(0, int(sc.get("week_max", 3)) - used),
+            "credit_max": float(sc.get("credit_max", 90)), "revise_credit_max": float(sc.get("revise_credit_max", 30))}
+
+
+def _story_row(r, full=False):
+    d = json.loads(r["data"] or "{}")
+    out = {"id": r["id"], "topic": r["topic"], "title": r["title"], "status": r["status"], "hook": d.get("hook"),
+           "credits_est": r["credits_est"], "credits_used": r["credits_used"], "clip_id": r["clip_id"],
+           "feedback": r["feedback"], "note": r["note"]}
+    if full:
+        out["data"] = d
+    return out
+
+
+def _stories(cfg, db, a, cmd, args):
+    """Story-Shorts: Claude schlägt vor, der Nutzer gibt in der App frei (= Kosten-OK), Claude produziert."""
+    b = story_budget(cfg, db)
+
+    def get(expect=None):
+        if not args or not str(args[0]).isdigit():
+            raise SystemExit("Story-ID angeben")
+        r = db.story(int(args[0]))
+        if not r:
+            raise SystemExit(f"Story #{args[0]} nicht gefunden")
+        if expect and r["status"] not in expect:
+            raise SystemExit(f"Story #{r['id']} hat Status „{r['status']}“ – erwartet: {', '.join(expect)}")
+        return r
+
+    if cmd == "stories":
+        _out({"budget": b, "stories": [_story_row(r) for r in db.stories(a.topic, a.status, a.limit)]})
+    elif cmd == "story":
+        _out(_story_row(get(), True))
+    elif cmd == "story-add":
+        t = _topic(cfg, a.topic)
+        spec = json.loads(Path(a.file or "").read_text())
+        miss = [k for k in ("title", "hook", "script", "scenes", "sources", "credits_est") if not spec.get(k)]
+        if miss:
+            raise SystemExit("Felder fehlen: " + ", ".join(miss))
+        if not (isinstance(spec["script"], list) and all(isinstance(x, str) and x.strip() for x in spec["script"])):
+            raise SystemExit("script muss eine Liste von Sätzen sein")
+        if not isinstance(spec["scenes"], list) or len(spec["scenes"]) != len(spec["script"]):
+            raise SystemExit("scenes muss genau eine Szene je Satz enthalten")
+        if not all(isinstance(q, dict) and str(q.get("url", "")).startswith("https://") for q in spec["sources"]):
+            raise SystemExit("sources: Liste von {title, url} mit https-Links")
+        est = float(spec["credits_est"])
+        if not 0 < est <= b["credit_max"]:
+            raise SystemExit(f"credits_est muss zwischen 1 und {b['credit_max']:g} liegen – Plan kürzen.")
+        sid = db.add_story(t["name"], str(spec["title"])[:120], spec, est)
+        _out({"ok": True, "story_id": sid, "status": "proposed",
+              "next": "Nutzer gibt im Reiter Skripte → Story-Vorschläge frei (das ist das Kosten-OK)."})
+    elif cmd == "story-next":
+        # 1. hängengebliebene Arbeit fortsetzen, 2. Änderungswünsche, 3. neue Freigaben (nur im Wochenbudget)
+        stuck = db.q("SELECT * FROM stories WHERE status='producing' ORDER BY updated_at LIMIT 1")
+        rev = db.q("SELECT * FROM stories WHERE status='revise' ORDER BY updated_at LIMIT 1")
+        new = db.q("SELECT * FROM stories WHERE status='approved' ORDER BY approved_at LIMIT 1")
+        used = lambda r: float(r["credits_used"] or 0)  # noqa: E731
+        if stuck:
+            r = stuck[0]
+            d = json.loads(r["data"] or "{}")
+            kind, limit = "resume_" + d.get("job", "new"), float(d.get("limit") or r["credits_est"])
+        elif rev:
+            r = rev[0]
+            d = json.loads(r["data"] or "{}")
+            kind, limit = "revise", used(r) + b["revise_credit_max"] + float(d.pop("extra", 0) or 0)
+        elif new and b["week_left"] > 0:
+            r = new[0]
+            d = json.loads(r["data"] or "{}")
+            kind = "new"
+            limit = (float(d.get("limit") or 0) if r["started_at"] else float(r["credits_est"])) \
+                + float(d.pop("extra", 0) or 0)
+        else:
+            _out({"todo": None, "budget": b,
+                  "reason": "Freigegebene Story wartet, Wochenlimit erreicht." if new else "Nichts zu tun."})
+            return
+        wd = C.work_dir(cfg) / "agent" / "stories" / str(r["id"])
+        wd.mkdir(parents=True, exist_ok=True)
+        if not kind.startswith("resume"):
+            d["job"], d["limit"] = kind, round(limit, 2)
+            db.set_story(r["id"], status="producing", data=d,
+                         **({"started_at": time.time()} if kind == "new" and not r["started_at"] else {}))
+            r = db.story(r["id"])
+        _out({"todo": kind, "story": _story_row(r, True), "work_dir": str(wd),
+              "data_rel": str(wd.relative_to(C.work_dir(cfg))),
+              "credits_left": round(limit - used(r), 2), "budget": story_budget(cfg, db),
+              "rules": "Nur innerhalb credits_left erzeugen; jede Ausgabe mit story-credits melden. Mehr nötig → "
+                       "story-fail ID --set Grund --min <zusätzliche Credits>; der Nutzer entscheidet in der App."})
+    elif cmd == "story-credits":
+        r = get(("producing",))
+        add = float(a.set or 0)
+        if add < 0:
+            raise SystemExit("Nur verbrauchte Credits (≥ 0) melden")
+        d = json.loads(r["data"] or "{}")
+        tot = float(r["credits_used"] or 0) + add
+        db.set_story(r["id"], credits_used=tot)
+        _out({"ok": True, "credits_used": tot, "credits_left": round(float(d.get("limit") or 0) - tot, 2)})
+    elif cmd == "story-cut":
+        from . import storycut
+        try:
+            _out({"ok": True, **storycut.cut(a.file)})
+        except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as e:
+            _out({"ok": False, "error": str(e)[:500]})
+    elif cmd == "story-ready":
+        from . import ingest
+        r = get(("producing",))
+        spec = json.loads(Path(a.file or "").read_text())
+        try:
+            vid, raw = ingest.fetch(cfg, r["topic"], spec["video"])
+            cid, warn = ingest.add(cfg, db, vid, raw, r["topic"], spec.get("title") or r["title"],
+                                   spec.get("description", ""), spec.get("hashtags", ""), spec.get("lang"),
+                                   spec.get("synthetic", True), spec.get("pinned_comment", ""))
+        except (ValueError, OSError, KeyError) as e:
+            _out({"ok": False, "error": str(e)})
+            return
+        ft = json.loads(db.q("SELECT features FROM clips WHERE id=?", (cid,))[0]["features"] or "{}")
+        ft["story_id"] = r["id"]
+        db.exec("UPDATE clips SET features=? WHERE id=?", (json.dumps(ft), cid))
+        old = r["clip_id"]
+        if old:  # alte Fassung ersetzen, solange sie nicht gepostet ist
+            db.exec("UPDATE clips SET status='rejected' WHERE id=? AND id NOT IN (SELECT clip_id FROM uploads)", (old,))
+        d = json.loads(r["data"] or "{}")
+        if r["feedback"]:
+            d.setdefault("revisions", []).append({"at": time.time(), "feedback": r["feedback"], "old_clip": old})
+        db.set_story(r["id"], status="ready", clip_id=cid, feedback=None, data=d,
+                     note=spec.get("note", "Video liegt unter Vorschläge"))
+        _out({"ok": True, "clip_id": cid, "warning": warn or None})
+    elif cmd == "story-fail":
+        r = get(("producing",))
+        d = json.loads(r["data"] or "{}")
+        d["need"] = max(0.0, float(a.min or 0))
+        db.set_story(r["id"], status="failed", data=d, note=(a.set or "fehlgeschlagen")[:300])
+        _out({"ok": True, "need_extra_credits": d["need"]})
+    else:
+        raise SystemExit("Unbekannter Story-Befehl")
 
 
 def run(cfg, db, a):
@@ -333,6 +483,8 @@ def run(cfg, db, a):
                          "already_done": next((r for r in recent if animated.same_story(i["title"], r)), None)}
                         for i in keep],
               "log": buf.getvalue()[-1500:]})
+    elif cmd.startswith("stor"):
+        _stories(cfg, db, a, cmd, args)
     elif cmd == "add-video":
         from . import ingest
         t = _topic(cfg, a.topic)

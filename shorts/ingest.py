@@ -39,11 +39,19 @@ def fetch(cfg, topic, src):
         vid, raw = target(cfg, topic, ext if ext in EXTS else ".mp4")
         req = urllib.request.Request(src, headers={"User-Agent": "ShortsAutopilot (self-hosted video tool)"})
         with urllib.request.urlopen(req, timeout=300) as r, open(raw, "wb") as fh:
-            shutil.copyfileobj(r, fh)
+            got = 0
+            while chunk := r.read(1 << 20):
+                got += len(chunk)
+                if got > 500 << 20:  # höchstens 500 MB
+                    fh.close()
+                    raw.unlink(missing_ok=True)
+                    raise ValueError("Video ist zu groß (über 500 MB).")
+                fh.write(chunk)
         return vid, raw
-    p = Path(src)
-    if not p.is_absolute():
-        p = C.work_dir(cfg) / p
+    base = C.work_dir(cfg).resolve()
+    p = (base / src).resolve()
+    if base not in p.parents:  # nur Dateien im Datenordner
+        raise ValueError("Video muss im Datenordner liegen (Pfad relativ zu data/).")
     if not p.exists():
         raise ValueError(f"Datei nicht gefunden: {src}")
     if p.suffix.lower() not in EXTS:

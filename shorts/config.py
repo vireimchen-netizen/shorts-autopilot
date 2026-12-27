@@ -21,6 +21,9 @@ DEFAULTS = {
     "storage": {"keep_sources": True,      # Original behalten, solange noch Vorschläge offen sind
                 "posted_days": 14,         # gepostete Clip-Dateien nach X Tagen löschen
                 "rejected_days": 3},       # abgelehnte Clip-Dateien nach X Tagen löschen
+    "stories": {"week_max": 3,            # Story-Shorts (Claude + Higgsfield): höchstens so viele pro 7 Tage
+                "credit_max": 90,         # Higgsfield-Credits je Video (Erstfassung)
+                "revise_credit_max": 30}, # zusätzliche Credits für Änderungswünsche je Video
     "notify": {"ntfy_topic": "", "app_url": ""},   # Push aufs Handy via ntfy.sh (kostenlos)
     "web": {"password": ""},
     "google": {"api_key": ""},          # Google-API-Schlüssel (Drive-Ordner von Clip-Programmen)

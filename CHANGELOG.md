@@ -1,5 +1,14 @@
 # Neuerungen
 
+## 2.40.0 – Story-Autopilot mit Claude + Higgsfield
+- 🎬 Neu im Reiter „Skripte“: **Story-Vorschläge von Claude** – wahre KI-/Robotik-Geschichten mit Skript, Szenenplan,
+  Quellen und Credit-Schätzung. **Deine Freigabe ist das OK für die Credits**; Claude produziert den Short (3D-Szenen,
+  Profi-Stimme, Musik, Effekte, Untertitel) und legt ihn unter „Vorschläge“ ab. Du gibst nur noch das Video frei.
+- ✏️ Beim Story-Video: **Änderungswünsche** eintragen → Claude baut eine neue Fassung und ersetzt die alte.
+- 🛡️ Grenzen: höchstens 3 Story-Shorts pro Woche, höchstens 90 Credits je Video (+30 für Änderungen).
+- ✂️ Der Schnitt des XPeng-Shorts ist jetzt ein fester Baustein (`agent story-cut`): Wort-Untertitel, Namens-Karten,
+  Hook-Text, kleiner „AI-ANIMATED“-Hinweis, Musik-Höhepunkt auf der Wendung.
+
 ## 2.39.1 – Claude legt fertige Videos direkt ab
 - 🤖 Neuer Befehl `agent add-video`: Claude kann einen fertig geschnittenen Short (z. B. Story-Short) samt Titel,
   Beschreibung, Hashtags und KI-Kennzeichnung direkt als Vorschlag in die App legen – du gibst nur noch frei.

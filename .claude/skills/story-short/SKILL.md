@@ -14,7 +14,8 @@ Befehle mit `.venv/bin/python main.py agent …` (ohne `.venv` → `python3`).
 - Taugt nur mit: **Figur** (Roboter, KI, Team, Firma, Land) · **Ziel + Hindernis** · **Einsatz** (wer verliert was,
   bis wann?) · **Wendung** (überraschende Zahl/Ausgang) · **Bedeutung für den Zuschauer**.
 - **Gibt es echtes Bild-/Videomaterial mit freier Lizenz?** (s. 4) – ohne gutes Material eher andere Geschichte.
-- Dem Nutzer 2–3 Kandidaten zeigen (je Hook + Bogen in 3 Zeilen + verfügbares Material), er wählt.
+- Dem Nutzer 2–3 Kandidaten zeigen (je Hook + Bogen in 3 Zeilen + verfügbares Material), er wählt –
+  im Autopilot (Abschnitt 7) stattdessen als Story-Vorschläge in die App legen.
 
 ## 2. Fakten prüfen – Pflicht
 - Jede Zahl, jedes Datum, jeden Namen in einer **Originalquelle** (Firma, Behörde, Fachartikel) oder zwei
@@ -109,6 +110,46 @@ behoben (gelernt aus dem XPeng-Pilot):
 5. Ergebnis ist ein Vorschlag; Freigeben/Posten nur nach ausdrücklichem OK (Skill `shorts-pruefen`).
 6. **Lernen:** Nach 5 Story-Shorts mit `kanal-analyse` vergleichen (angesehen vs. weggewischt, Wiedergabedauer):
    Welche Hooks, welche Mischung echt/3D, welche Länge funktionieren?
+
+## 7. Autopilot (Standard): Vorschlag → Freigabe in der App → Claude produziert → Nutzer gibt Video frei
+Vom Nutzer festgelegt: **Die Freigabe eines Story-Vorschlags in der App ist das OK für die angezeigten Credits.**
+Höchstens 3 Story-Shorts pro 7 Tage (Erstfassungen), höchstens 90 Credits je Video, +30 für Änderungswünsche
+(Werte in `config.yaml` → `stories`). Ohne Freigabe nie etwas erzeugen. Vorerst nur Englisch.
+
+**A) Vorschlagen** (wenn weniger als 2 Vorschläge mit Status `proposed` warten – `agent stories`):
+1. Schritte 1–3 + 5 (Geschichte, Faktencheck, Bogen, Prüfer-Subagent mit Checkliste).
+2. Kosten realistisch schätzen (`estimate_video_cost` für die Szenen + Stimme ~3 + Musik ~7–9 + Effekte ~1 je Stück)
+   und 20 % Reserve; über 90 → Plan kürzen.
+3. `agent story-add --topic NAME --file data/agent/story_new.json`:
+```json
+{"title": "YouTube-Titel", "hook": "erster Satz", "lang": "en", "why": "warum das zieht (1 Satz)",
+ "script": ["Satz 1", "Satz 2", "…"],
+ "scenes": [{"visual": "was man sieht (MAGI-2 3D / echtes Material + Quelle)", "video_prompt": "…"}],
+ "sources": [{"title": "Live Science", "url": "https://…"}], "credits_est": 72,
+ "review": {"hook": 8, "virality": 8, "sense": 9, "goal_fit": 8, "verdict": "…"}}
+```
+   `scenes[i]` gehört zu `script[i]` (ein Satz = eine Szene).
+
+**B) Produzieren / Überarbeiten:** `agent story-next` → `todo` ist `new`, `revise` oder `null` (dann nichts tun).
+1. Alles in `work_dir` (z. B. `data/agent/stories/<id>/`) ablegen. **Nur innerhalb `credits_left` erzeugen**; nach
+   jeder Higgsfield-Erzeugung `agent story-credits ID --set <Kosten nur dieser Erzeugung>` (wird aufaddiert).
+   Reicht es nicht → `agent story-fail ID --set "brauche mehr Credits für …" --min <zusätzliche Credits>` und
+   aufhören – der Nutzer kann in der App „Erneut versuchen (+X Credits OK)“ drücken. `todo: resume_new`/`resume_revise`
+   = abgebrochene Arbeit fortsetzen (vorhandene Dateien im work_dir nutzen, nichts doppelt erzeugen).
+2. Szenen (MAGI-2, Referenzbild der Figur für alle Szenen), Stimme **pro Satz eine Datei** (ElevenLabs, z. B.
+   Marcus), eigene Musik (Höhepunkt ≈ 70 % der Länge) + ggf. zweiter Beat, Effekte (Mirelo).
+3. `cut.json` schreiben (Format siehe Kopf von `shorts/storycut.py`: Sätze mit voice/clip/keys/cards/sfx,
+   hook_text, ai_label_until, twist, music) → `agent story-cut --file <work_dir>/cut.json`.
+4. Fertiges Video prüfen lassen: Prüfer-Subagent (sonnet) bekommt Standbilder (z. B. alle 3 s per ffmpeg) + Skript
+   + **Pflicht-Checkliste** (Abschnitt 5). Mängel beheben (max. 2 Runden).
+5. `agent story-ready ID --file <work_dir>/video.json` (Felder wie `add-video`; `video` relativ zu `data/`,
+   also `<data_rel>/final.mp4` aus `story-next`; Beschreibung mit Quellen und
+   „⚠️ AI-animated reenactment – not real footage“, `synthetic: true`, `pinned_comment` mit Quellen-Link).
+   Das Video erscheint unter „Vorschläge“; eine alte, noch nicht freigegebene Fassung wird ersetzt.
+6. **Änderungswünsche** (`todo: revise`, Text in `story.feedback`): vorhandene Dateien wiederverwenden, nur Nötiges
+   neu erzeugen (Schnitt/Einblendungen/Musik-Lautstärke = kostenlos über `cut.json`), dann wieder `story-ready`.
+   Wiederkehrende Wünsche als Regel in die Checkliste (Abschnitt 5) übernehmen.
+7. Nie selbst freigeben oder posten.
 
 ## Hook-Muster (Platzhalter, nicht kopieren)
 - „[Figur] hat [Frist], um [Unmögliches] zu schaffen.“

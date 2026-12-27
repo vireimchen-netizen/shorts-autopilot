@@ -1619,6 +1619,57 @@ def _scripts_view(d, tn):
     return out
 
 
+def _stories_view(c, d, tn):
+    """Story-Vorschläge (Claude + Higgsfield) für den Reiter „Skripte“."""
+    from shorts import agent
+    rows = d.stories(None if tn in (None, "*") else tn, None, 60)
+    names = {"proposed": "⏳ wartet auf dich", "approved": "✅ freigegeben – Claude produziert",
+             "producing": "🎬 wird gerade produziert", "ready": "📥 Video liegt unter Vorschläge",
+             "revise": "✏️ Änderungswünsche – Claude baut neu", "rejected": "✗ abgelehnt", "failed": "⚠️ Problem"}
+    out = []
+    for r in rows:
+        dd = json.loads(r["data"] or "{}")
+        out.append({"id": r["id"], "topic": r["topic"], "title": r["title"], "status": r["status"],
+                    "status_txt": names.get(r["status"], r["status"]), "hook": dd.get("hook", ""),
+                    "script": dd.get("script") or [], "scenes": dd.get("scenes") or [], "sources": dd.get("sources") or [],
+                    "why": dd.get("why", ""), "credits_est": r["credits_est"], "credits_used": r["credits_used"] or 0,
+                    "clip_id": r["clip_id"], "feedback": r["feedback"], "note": r["note"],
+                    "revisions": len(dd.get("revisions") or []), "need": float(dd.get("need") or 0),
+                    "created": time.strftime("%d.%m. %H:%M", time.localtime(r["created_at"] or 0))})
+    return {"rows": out, "budget": agent.story_budget(c, d)}
+
+
+@app.post("/story/<int:sid>/<action>")
+def story_action(sid, action):
+    c = cfg()
+    d = db(c)
+    r = d.story(sid) or abort(404)
+    dd = json.loads(r["data"] or "{}")
+    if action == "approve" and r["status"] in ("proposed", "rejected"):
+        d.set_story(sid, status="approved", approved_at=time.time(),
+                    note=f"von dir freigegeben – OK für bis zu {r['credits_est']:g} Credits")
+    elif action == "approve" and r["status"] == "failed":  # Nachbewilligung: zusätzliche Credits freigeben
+        need = float(dd.pop("need", 0) or 0)
+        dd["extra"] = float(dd.get("extra", 0) or 0) + need
+        d.set_story(sid, status="revise" if dd.get("job") == "revise" else "approved", data=dd,
+                    approved_at=r["approved_at"] or time.time(),
+                    note=f"von dir erneut freigegeben{f' (+{need:g} Credits)' if need else ''}")
+    elif action == "reject" and r["status"] in ("proposed", "approved", "failed"):
+        d.set_story(sid, status="rejected", note="von dir abgelehnt")
+    elif action == "revise":
+        fb = request.form.get("feedback", "").strip()[:2000]
+        if r["status"] != "ready" or not r["clip_id"]:
+            return redirect(url_for("index", tab="clips", msg="Für diese Story läuft gerade schon etwas."))
+        if not fb:
+            return redirect(url_for("index", tab="clips", msg="Bitte die Änderungswünsche eintragen."))
+        # alte Fassung nicht posten, solange die neue entsteht
+        d.exec("UPDATE clips SET status='suggested' WHERE id=? AND status='approved'", (r["clip_id"],))
+        d.set_story(sid, status="revise", feedback=fb, note="Änderungswünsche von dir")
+        return redirect(url_for("index", tab="clips", msg="✏️ Änderungswünsche gespeichert – Claude baut eine neue "
+                                "Fassung und legt sie hier wieder ab."))
+    return redirect(url_for("index", tab="scripts") + f"#st{sid}")
+
+
 @app.post("/script/<int:sid>/<action>")
 def script_action(sid, action):
     c = cfg()
@@ -1856,6 +1907,7 @@ def index():
         profiles=[t["name"] for t in c["topics"] if C.has_profile(t)], suggested_feeds=__import__("shorts.news", fromlist=["SUGGESTED"]).SUGGESTED,
         music=sorted(p.name for p in __import__("shorts.animated", fromlist=["music_dir"]).music_dir(c).glob("*") if p.is_file()) if tab == "settings" and __import__("shorts.animated", fromlist=["music_dir"]).music_dir(c).exists() else [], voices=__import__("shorts.animated", fromlist=["VOICES"]).VOICES, msg=request.args.get("msg"), tn=tn, topic=C.topic(c, tn),
         groups=groups, counts=counts, src_report=SRC_REPORT if tab == "inputs" else None, scripts=_scripts_view(d, tn) if tab == "scripts" else None,
+        stories=_stories_view(c, d, tn) if tab == "scripts" else None,
         bench=_bench_view(c, tn) if tab == "stats" else None, niche=_niche_view(c) if tab == "stats" else None, ball=_ball_view(c, tn) if tab == "inputs" else None, report=learn.report(d, None if tn in (None, "*") else tn),
         job=JOB["name"], port=PORT, now=time.strftime("%H:%M"),
         version=version_info() if tab == "settings" else None, app_version=read_version(),
@@ -2212,6 +2264,29 @@ oder ein direkter Datei-Link (nur „eigen/lizenziert“). Wird beim nächsten L
 <p class="mut">Die App sammelt die Storys aus deinen Quellen, schreibt dazu Skripte (Englisch + Deutsch) und lässt
 jedes bewerten: Hook, Viralität, Sinn, Kanalziele. <b>Produziert werden nur freigegebene Skripte</b>, die besten zuerst.
 Das spart Rechenzeit und Bild-Kontingent. Automatische Freigabe ab einer Note stellst du unter Quellen → 🎯 Kanalziele ein.</p></div>
+<div class="card" id="stories"><h2>🎬 Story-Vorschläge von Claude (3D-Szenen mit Higgsfield)</h2>
+<p class="mut">Claude recherchiert wahre Geschichten und schlägt sie hier mit Skript, Szenenplan, Quellen und Credit-Schätzung vor.
+<b>Deine Freigabe ist zugleich das OK für die angezeigten Higgsfield-Credits.</b> Claude produziert dann den Short und legt ihn
+unter <a href="/?tab=clips">Vorschläge</a> ab – dort gibst du ihn frei oder trägst Änderungswünsche ein.
+Diese Woche: <b>{{stories.budget.week_used}}/{{stories.budget.week_max}}</b> Story-Shorts · höchstens {{stories.budget.credit_max|int}} Credits je Video
+(+{{stories.budget.revise_credit_max|int}} für Änderungen).</p>
+{% for s in stories.rows %}<div id="st{{s.id}}" style="border-top:1px solid var(--line);padding:12px 0;margin-top:10px">
+<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:start"><div style="flex:1 1 300px">
+<span class="pill {{'ok' if s.status in ('ready','approved','producing') else 'warn' if s.status in ('failed','revise') else ''}}">{{s.status_txt}}</span>
+<span class="mut" style="font-size:12px">ca. {{s.credits_est|int}} Credits{% if s.credits_used %} · verbraucht {{'%.0f'|format(s.credits_used)}}{% endif %}{% if s.revisions %} · {{s.revisions}}× überarbeitet{% endif %}</span>
+<div style="margin-top:6px"><b>{{s.title}}</b>{% if s.hook %}<br><span class="mut">Hook: „{{s.hook}}“</span>{% endif %}</div>
+{% if s.why %}<div class="mut" style="font-size:13px;margin-top:4px">💬 {{s.why}}</div>{% endif %}
+<div class="mut" style="font-size:12px;margin-top:4px">#{{s.id}} · {{s.created}}{% if tn=='*' %} · {{s.topic}}{% endif %}{% if s.note %} · {{s.note}}{% endif %}{% if s.clip_id and s.status=='ready' %} · <a href="/?tab=clips#c{{s.clip_id}}">zum Video</a>{% endif %}</div>
+{% if s.feedback %}<div class="mut" style="font-size:13px;margin-top:4px">✏️ Deine Wünsche: <i>{{s.feedback}}</i></div>{% endif %}
+<details style="margin-top:6px" {{'open' if s.status=='proposed' and loop.first}}><summary>Skript ({{s.script|join(' ')|wordcount}} Wörter) & Szenen</summary>
+<ol style="font-size:14px;margin:6px 0 0 18px;padding:0">{% for ln in s.script %}<li>{{ln}}{% if s.scenes[loop.index0] %}<br><span class="mut" style="font-size:12px">🎞 {{s.scenes[loop.index0].visual or s.scenes[loop.index0]}}</span>{% endif %}</li>{% endfor %}</ol>
+{% if s.sources %}<p class="mut" style="font-size:12px;margin:6px 0 0">Quellen: {% for q in s.sources %}<a href="{{q.url}}" target="_blank" rel="noopener">{{q.title or q.url}}</a>{{' · ' if not loop.last}}{% endfor %}</p>{% endif %}
+</details></div><div class="btns" style="margin:0">
+{% if s.status in ('proposed','rejected') %}<form method="post" action="/story/{{s.id}}/approve" onsubmit="return confirm('Freigeben? Claude darf dafür bis zu {{s.credits_est|int}} Higgsfield-Credits verbrauchen.')"><button class="mini">✅ Freigeben (= {{s.credits_est|int}} Credits OK)</button></form>{% endif %}
+{% if s.status=='failed' %}<form method="post" action="/story/{{s.id}}/approve" onsubmit="return confirm('Erneut versuchen{% if s.need %} und zusätzlich {{s.need|int}} Credits freigeben{% endif %}?')"><button class="mini">🔁 Erneut versuchen{% if s.need %} (+{{s.need|int}} Credits OK){% endif %}</button></form>{% endif %}
+{% if s.status in ('proposed','approved','failed') %}<form method="post" action="/story/{{s.id}}/reject"><button class="mini sec">✗ Ablehnen</button></form>{% endif %}
+</div></div></div>{% else %}<p class="mut">Noch keine Story-Vorschläge. Claude legt sie hier ab (Skill <code>story-short</code>).</p>{% endfor %}</div>
+
 {% for key, label, open_ in [('approved','✅ Freigegeben – wird beim nächsten Lauf produziert',True),('pool','⏳ Wartet auf Freigabe',True),('rejected','✗ Abgelehnt',False),('done','📦 Erledigt / verfallen',False)] %}
 <div class="card"><details {{'open' if open_ and scripts[key]}}><summary><b style="font-size:16px;color:var(--fg)">{{label}} ({{scripts[key]|length}})</b></summary>
 {% for s in scripts[key] %}<div id="s{{s.id}}" style="border-top:1px solid var(--line);padding:12px 0;margin-top:10px">
@@ -2248,6 +2323,10 @@ Das spart Rechenzeit und Bild-Kontingent. Automatische Freigabe ab einer Note st
 {% if upl %}<label class="mut">Beschreibung (YouTube/Instagram)</label><textarea name="description" rows="6">{{ft0.description}}</textarea>
 <p class="mut" style="margin:4px 0 0">{% if k.hashtags %}Hashtags: {{k.hashtags}} · {% endif %}{% if ft0.synthetic %}🤖 wird als „KI-/synthetischer Inhalt“ gekennzeichnet{% else %}ohne KI-Kennzeichnung{% endif %}</p>
 {% if ft0.pinned_comment %}<p class="mut" style="margin:4px 0 0">📌 Nach dem Posten selbst als Kommentar anpinnen: <i>{{ft0.pinned_comment}}</i></p>{% endif %}
+{% if ft0.story_id %}<details style="margin-top:6px"><summary>✏️ Änderungswünsche an Claude (neue Fassung)</summary>
+<textarea name="feedback" rows="3" placeholder="z. B. Preis in Dollar, Hinweis weiter nach oben, Szene 3 passt nicht zum Roboter, Musik leiser …"></textarea>
+<button formaction="/story/{{ft0.story_id}}/revise" class="mini sec" style="margin-top:6px">✏️ Neu bauen lassen</button>
+<span class="mut" style="font-size:12px"> Schnitt-Änderungen kosten nichts, neue Szenen/Stimme etwas Credits (bis +{{c.stories.revise_credit_max|int}}).</span></details>{% endif %}
 {% else %}<textarea readonly>{{k.text}}</textarea>{% endif %}
 {% if not anim %}<details class="edit" {{'open' if loop.first}}><summary>✂ Bearbeiten: Anfang, Ende, Hook-Text</summary>
 {% if k.src_path|exists %}

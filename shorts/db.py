@@ -25,6 +25,11 @@ CREATE TABLE IF NOT EXISTS scripts (
   id INTEGER PRIMARY KEY AUTOINCREMENT, idea_id TEXT, topic TEXT, title TEXT, idea TEXT, data TEXT,
   review TEXT, score REAL, status TEXT, note TEXT, created_at REAL, updated_at REAL
 );
+CREATE TABLE IF NOT EXISTS stories (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, topic TEXT, title TEXT, data TEXT, status TEXT, feedback TEXT,
+  clip_id INTEGER, credits_est REAL, credits_used REAL DEFAULT 0, note TEXT,
+  created_at REAL, updated_at REAL, approved_at REAL, started_at REAL
+);
 CREATE TABLE IF NOT EXISTS stats (
   upload_id INTEGER, fetched_at REAL, views INTEGER, likes INTEGER,
   comments INTEGER, shares INTEGER, saves INTEGER
@@ -88,7 +93,9 @@ class DB:
 
     def pending_clips(self, platform, require_approval=True, topic=None, lang=None):
         """lang: nur Clips dieser Sprache (Clips ohne Sprachangabe gelten als Englisch)."""
-        cond = "c.status='approved'" if require_approval else "c.status!='rejected'"
+        # fertig hochgeladene Videos (Story-Shorts u. ä.) brauchen immer deine Freigabe
+        cond = ("c.status='approved'" if require_approval else
+                "(c.status='approved' OR (c.status!='rejected' AND COALESCE(c.features,'') NOT LIKE '%\"format\": \"upload\"%'))")
         args = ()
         if topic:
             cond += " AND c.topic=?"
@@ -140,6 +147,40 @@ class DB:
 
     def script_known(self, idea_id, topic):
         return bool(self.q("SELECT 1 FROM scripts WHERE idea_id=? AND topic=?", (idea_id, topic)))
+
+    # ---------------------------------------------------------- Story-Shorts (Claude + Higgsfield)
+    # status: proposed (wartet auf dich) | approved (= Kosten-OK) | producing | ready (Video als Vorschlag)
+    #         | revise (Änderungswünsche) | rejected | failed
+    def add_story(self, topic, title, data, credits_est):
+        now = time.time()
+        return self.exec("INSERT INTO stories (topic,title,data,status,credits_est,credits_used,created_at,updated_at)"
+                         " VALUES (?,?,?,?,?,0,?,?)", (topic, title, json.dumps(data), "proposed", credits_est, now, now))
+
+    def stories(self, topic=None, status=None, limit=100):
+        cond, args = [], []
+        if topic:
+            cond.append("topic=?")
+            args.append(topic)
+        if status:
+            st = [status] if isinstance(status, str) else list(status)
+            cond.append("status IN (" + ",".join("?" * len(st)) + ")")
+            args += st
+        where = (" WHERE " + " AND ".join(cond)) if cond else ""
+        return self.q(f"SELECT * FROM stories{where} ORDER BY id DESC LIMIT ?", (*args, limit))
+
+    def story(self, sid):
+        r = self.q("SELECT * FROM stories WHERE id=?", (sid,))
+        return r[0] if r else None
+
+    def set_story(self, sid, **kw):
+        kw["updated_at"] = time.time()
+        if "data" in kw and not isinstance(kw["data"], str):
+            kw["data"] = json.dumps(kw["data"])
+        sets = ",".join(f"{k}=?" for k in kw)
+        self.exec(f"UPDATE stories SET {sets} WHERE id=?", (*kw.values(), sid))
+
+    def stories_started_since(self, ts):
+        return self.q("SELECT COUNT(*) n FROM stories WHERE started_at>?", (ts,))[0]["n"]
 
     def add_failed(self, vid, reason):
         self.exec("INSERT OR REPLACE INTO failed VALUES (?,?,?)", (vid, time.time(), str(reason)[:300]))
