@@ -345,6 +345,7 @@ def run(cfg, db, a):
                            "connected": o["type"] != "youtube" or up.token_path(C.work_dir(cfg), o["name"]).exists(),
                            "channel": o.get("channel_title")} for o in cfg["outputs"]],
               "clips": counts,
+              "app_url": (cfg.get("notify") or {}).get("app_url", ""),
               "clips_last_24h": db.q("SELECT COUNT(*) n FROM clips WHERE created_at>?", (today,))[0]["n"],
               "uploads_last_24h": db.q("SELECT COUNT(*) n FROM uploads WHERE uploaded_at>?", (today,))[0]["n"],
               "schedule": cfg.get("schedule"), "require_approval": (cfg.get("upload") or {}).get("require_approval", True),

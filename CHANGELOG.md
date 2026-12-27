@@ -1,5 +1,9 @@
 # Neuerungen
 
+## 2.41.1 – Übergabe an Kanal wächter
+- 🗺 Story-Skill: Übersicht, wo welche Dateien liegen, und wie Claude dir fertige Videos per direktem App-Link zeigt.
+- `agent status` nennt die App-Adresse (für Links zu Vorschlägen).
+
 ## 2.41.0 – Clip-Bibliothek: Higgsfield-Szenen wiederverwenden
 - 🎞 Schon erzeugte (bezahlte) Higgsfield-Szenen, Musik und Effekte landen in einer Bibliothek (`data/library/`) und
   werden für weitere Shorts wiederverwendet, bevor neue Credits ausgegeben werden.

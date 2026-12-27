@@ -164,6 +164,20 @@ Bibliotheksdateien relativ zum work_dir angegeben: `../../../library/video/0004.
 7. Nie selbst freigeben oder posten.
 
 ## 8. Erfahrungswissen (XPeng-Pilot, Dez. 2026) – vor jeder Produktion lesen
+**Wo liegt was (auf dem Server, alles unter `data/`):**
+| Was | Ort |
+|---|---|
+| Arbeitsordner je Story (Szenen, Stimme, Musik, `cut.json`, `final.mp4`) | `data/agent/stories/<story_id>/` |
+| XPeng-Pilot komplett (Arbeitsdateien + `cut.json` + `final_gepostet.mp4`) | `data/agent/stories/xpeng/` (einmalig aus dem Archiv geladen) |
+| Clip-Bibliothek (wiederverwendbare Szenen/Musik/Effekte) + `index.json` | `data/library/` |
+| Videos, die als Vorschlag in der App liegen | `data/clips/<thema>/uploads/` (Pfad: `agent clip ID`) |
+| Story-Liste, Vorschläge, Uploads | Datenbank – nur über `agent stories`, `agent clips`, `agent clip ID` |
+- **Video zeigen:** Dateien kannst du nicht in den Chat schicken. Darum jedes fertige Video sofort mit
+  `story-ready`/`add-video` in die App legen und dem Nutzer den direkten Link nennen:
+  `<notify.app_url aus agent status>/?tab=clips#c<clip_id>` (sonst: App → Reiter „Vorschläge“). Dort spielt er es
+  ab, lädt es herunter oder gibt es frei.
+- **Immer auf dem Server produzieren** (in `data/agent/stories/<id>/`), damit alles für spätere Änderungen da ist.
+
 **Was der Nutzer will (seine Rückmeldungen):**
 - Alles im Chat erledigen, nicht zwischen App und Chat springen. Fertiges Video in den Chat schicken; „posten“ im
   Chat = OK zum Hochladen (`agent approve` + `agent post`). Vorerst **nur Englisch**.
