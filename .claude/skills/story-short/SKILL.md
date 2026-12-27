@@ -69,6 +69,21 @@ Pro Szene im JSON:
 produzieren.** Unter 7 im Schnitt → überarbeiten. Dem Nutzer Skript (EN), Szenenplan (welche Szene echt / 3D),
 Bewertung und Quellen zeigen und **OK holen**.
 
+### Pflicht-Checkliste für den Prüfer (Skript UND fertiges Video, vor dem Zeigen)
+Der Prüfer-Subagent bekommt diese Liste ausdrücklich mit und hakt jeden Punkt ab; Mängel werden vor dem Zeigen
+behoben (gelernt aus dem XPeng-Pilot):
+- **Zahlen fürs Publikum:** Preise in der Währung der Zuschauer – EN: US-Dollar, DE: Euro (Originalwährung höchstens
+  zusätzlich). Gerundet und mit „über/etwa“, wenn der Kurs schwankt. Gleiches für Maße (EN: feet/pounds optional).
+- **Bild = Ton:** Einblendungen (Zahlen, Namen) stimmen wörtlich mit dem Gesprochenen überein.
+- **Kennzeichnung:** KI-Hinweis kurz („AI-ANIMATED“), klein, oben (y ≈ 10–12 %), nur solange nachgestellt wird.
+- **Sichere Zone:** Nichts Wichtiges in den obersten ~8 % (YouTube-Symbole), unten nichts unter ~75 % (Titel/Buttons).
+- **Gleiche Figur:** Hauptfigur sieht in allen Szenen gleich aus (vorher Referenzbild erzeugen und mitgeben).
+- **Ton:** Profi-Sprecher (ElevenLabs über Higgsfield), eigene Musik + echte Effekte; kein selbst synthetisierter
+  Sound. Musik-Höhepunkt auf der Wendung; Musik läuft bis zum Ende (nicht vorher ausblenden).
+- **Untertitel:** satzgenau zum Sprecher (jeden Satz einzeln sprechen lassen), Schlüsselwörter hervorgehoben.
+- **Hook-Bild:** Das erste Bild zeigt schon Handlung (kein Vorlauf, Clip ggf. später starten).
+- **Logos/Namen:** Firmen- und Produktnamen beim Erwähnen einblenden (echtes Logo, wenn frei verfügbar).
+
 ## 6. Produzieren
 1. **Higgsfield kostet Credits:** Für die 3D-Szenen vorher mit `estimate_video_cost` den Gesamtpreis ermitteln und
    mit „⚠️ VORSICHT:“ nennen (Credits, wofür). Erst nach Ja erzeugen; Ergebnis-Adressen als `clip` eintragen.
