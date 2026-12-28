@@ -14,6 +14,10 @@
 - Selbstständig arbeiten: Was Claude selbst erledigen kann (Daten lesen und auswerten, Status prüfen, testen,
   entwickeln, andere eigene Sitzungen des Nutzers fragen), selbst erledigen statt den Nutzer zu bitten.
   Nur nachfragen bei: Öffentlichem (s. u.), Kosten (z. B. Higgsfield-Credits), Löschen und Zugangsdaten.
+- **Higgsfield-Budget (Nutzer-Wunsch):** Kosten einmal vorab nennen (z. B. „Das Video kostet etwa 60 Credits“).
+  Nach dem Ja gilt dieses Budget für den **ganzen Ablauf** – alle Bilder, Videos, Stimmen, Musik und Effekte bis zum
+  fertigen Ergebnis, ohne Zwischenfragen. Erneut fragen nur, wenn das Budget um mehr als 20 % überschritten würde,
+  Credits nachgekauft werden müssten oder etwas veröffentlicht werden soll.
 - Alles, was öffentlich wirkt (Freigeben, Posten, Kanal-Einstellungen ändern), nur nach ausdrücklichem OK.
 - Auf dem Server (App-Ordner, Remote Control) ist dies die laufende Installation: Branch `main` nicht verlassen,
   keine Commits, kein `git checkout`/`switch`/`stash`, keine Code-Änderungen – sonst funktioniert
