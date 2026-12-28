@@ -97,7 +97,9 @@ behoben (gelernt aus dem XPeng-Pilot):
 
 ## 6. Produzieren
 1. **Higgsfield kostet Credits:** Für die 3D-Szenen vorher mit `estimate_video_cost` den Gesamtpreis ermitteln und
-   mit „⚠️ VORSICHT:“ nennen (Credits, wofür). Erst nach Ja erzeugen; Ergebnis-Adressen als `clip` eintragen.
+   mit „⚠️ VORSICHT:“ nennen (Credits, wofür) – **einmal für den ganzen Short** (Szenen, Stimme, Musik, Effekte,
+   Puffer). Nach dem Ja ohne weitere Rückfragen bis zum fertigen Video durcharbeiten; erneut fragen nur, wenn das
+   Budget um mehr als 20 % überschritten würde oder Credits nachgekauft werden müssten. Ergebnis-Adressen als `clip` eintragen.
 2. Echte Clips nur aus den erlaubten Quellen (oben) eintragen.
 3. Datei `data/agent/story.json`:
 ```json
@@ -240,7 +242,7 @@ Bibliotheksdateien relativ zum work_dir angegeben: `../../../library/video/0004.
   Namens-Karten statt Logos. Echte Aufnahme im angepinnten Kommentar verlinken.
 
 ## 9. Schnell-Ablauf (Standard, gelernt aus XPeng EN + DE, Dez. 2026)
-Ziel: vom OK bis zum Link in wenigen Schritten, ohne Rückfragen außer bei Credits und „posten“.
+Ziel: vom OK bis zum Link in wenigen Schritten, ohne Rückfragen außer beim einmaligen Credit-Budget und „posten“.
 
 **Arbeitsweise:** Mehrschrittige Befehle als **ein Skript** in den Scratchpad schreiben und mit
 `bash <scratchpad>/NAME.sh` starten. Das ist übersichtlicher, lässt sich wiederholen und spart Zeit.

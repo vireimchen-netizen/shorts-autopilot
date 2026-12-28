@@ -1,0 +1,43 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__Higgsfield",
+      "Bash(.venv/bin/python main.py agent:*)",
+      "Bash(python3 main.py agent:*)",
+      "Bash(ffmpeg:*)",
+      "Bash(ffprobe:*)"
+    ],
+    "ask": [
+      "mcp__Higgsfield__tiktok_prepare_publish",
+      "mcp__Higgsfield__tiktok_connect",
+      "mcp__Higgsfield__tiktok_reconnect",
+      "mcp__Higgsfield__publish_project",
+      "mcp__Higgsfield__publish_website",
+      "mcp__Higgsfield__publish_playable_game",
+      "mcp__Higgsfield__deploy_website",
+      "mcp__Higgsfield__unpublish_project",
+      "mcp__Higgsfield__share_project",
+      "mcp__Higgsfield__update_project_sharing",
+      "mcp__Higgsfield__update_project_publication",
+      "mcp__Higgsfield__confirm_project_publication_review",
+      "mcp__Higgsfield__website_sharing",
+      "mcp__Higgsfield__website_secrets",
+      "mcp__Higgsfield__delete_project",
+      "mcp__Higgsfield__delete_folder",
+      "mcp__Higgsfield__remove_project_assets",
+      "mcp__Higgsfield__archive_project",
+      "mcp__Higgsfield__gpu_rent",
+      "mcp__Higgsfield__gpu_job_start",
+      "mcp__Higgsfield__gpu_rental_exec",
+      "mcp__Higgsfield__cancel_trial_auto_renewal",
+      "mcp__Higgsfield__renew_trial_auto_renewal",
+      "mcp__Higgsfield__season_pass",
+      "mcp__Higgsfield__participate_in_contest",
+      "mcp__Higgsfield__meta_ads_connect",
+      "mcp__Higgsfield__meta_ads_write",
+      "mcp__Higgsfield__request_group_limit_increase",
+      "mcp__Higgsfield__workspace_member_pause",
+      "mcp__Higgsfield__set_project_credit_limit"
+    ]
+  }
+}
