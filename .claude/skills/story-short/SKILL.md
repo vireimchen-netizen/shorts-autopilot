@@ -84,6 +84,16 @@ behoben (gelernt aus dem XPeng-Pilot):
 - **Untertitel:** satzgenau zum Sprecher (jeden Satz einzeln sprechen lassen), Schlüsselwörter hervorgehoben.
 - **Hook-Bild:** Das erste Bild zeigt schon Handlung (kein Vorlauf, Clip ggf. später starten).
 - **Logos/Namen:** Firmen- und Produktnamen beim Erwähnen einblenden (echtes Logo, wenn frei verfügbar).
+- **Keine Sprünge:** Jeder Clip ist mindestens so lang wie sein Satz (kein Loop, kein Neustart). Bildwechsel nur an
+  Satzgrenzen. Dazu dichte Bilder (8/s) an jeder Satzgrenze und in der letzten Sekunde ansehen: Loop-Schnitt,
+  Standbild (tpad), gleiches Motiv mit anderem Zoom. `scripts/nachbearbeitung.py` prüft das automatisch.
+- **Text bis zum Schluss:** Endet Text vor dem Video, wirkt das wie ein Schnitt. Die Pillen am Ende laufen bis `{{END}}`.
+- **Kartentext nicht unter Untertiteln:** Untertitel liegen bei y ≈ 1250–1340. Quellzeilen und Pillen darüber oder
+  darunter setzen (z. B. y 1390) und hell genug machen (grau C8C4C4, mindestens 30 px).
+- **Deutsche Aussprache (vor dem Vertonen!):** Zahlen und Jahreszahlen im Sprechtext ausschreiben
+  („zweitausendsiebenundzwanzig“); die Untertitel dürfen Ziffern zeigen. Kein Satz beginnt mit einem Monatsnamen, Firmen-/
+  Produktnamen oder Fremdwort („November …“, „XPeng …“, „Tesla …“), sonst startet die Stimme mit englischem Akzent. Also
+  „Im November …“, „Ab Januar …“, Firmennamen mitten in den Satz.
 
 ## 6. Produzieren
 1. **Higgsfield kostet Credits:** Für die 3D-Szenen vorher mit `estimate_video_cost` den Gesamtpreis ermitteln und
@@ -114,7 +124,8 @@ behoben (gelernt aus dem XPeng-Pilot):
 ## 7. Autopilot (Standard): Vorschlag → Freigabe in der App → Claude produziert → Nutzer gibt Video frei
 Vom Nutzer festgelegt: **Die Freigabe eines Story-Vorschlags in der App ist das OK für die angezeigten Credits.**
 Höchstens 3 Story-Shorts pro 7 Tage (Erstfassungen), höchstens 90 Credits je Video, +30 für Änderungswünsche
-(Werte in `config.yaml` → `stories`). Ohne Freigabe nie etwas erzeugen. Vorerst nur Englisch.
+(Werte in `config.yaml` → `stories`). Ohne Freigabe nie etwas erzeugen. Kanäle: Englisch „AI&Robotics“
+(`airobotics-yt`) und Deutsch „KI&Robotik“ (`ki-robotik`) – DE-Fassung siehe Abschnitt 9.
 
 **A) Vorschlagen** (wenn weniger als 2 Vorschläge mit Status `proposed` warten – `agent stories`):
 1. Schritte 1–3 + 5 (Geschichte, Faktencheck, Bogen, Prüfer-Subagent mit Checkliste).
@@ -147,11 +158,11 @@ Bibliotheksdateien relativ zum work_dir angegeben: `../../../library/video/0004.
    Reicht es nicht → `agent story-fail ID --set "brauche mehr Credits für …" --min <zusätzliche Credits>` und
    aufhören – der Nutzer kann in der App „Erneut versuchen (+X Credits OK)“ drücken. `todo: resume_new`/`resume_revise`
    = abgebrochene Arbeit fortsetzen (vorhandene Dateien im work_dir nutzen, nichts doppelt erzeugen).
-2. Szenen (MAGI-2, Referenzbild der Figur für alle Szenen), Stimme **pro Satz eine Datei** (ElevenLabs, z. B.
-   Marcus), eigene Musik (Höhepunkt ≈ 70 % der Länge) + ggf. zweiter Beat, Effekte (Mirelo).
+2. Szenen (MAGI-2, Referenzbild der Figur für alle Szenen), Stimme **pro Satz eine Datei** (ElevenLabs:
+   EN Marcus, DE Julian), eigene Musik (Höhepunkt ≈ 70 % der Länge) + ggf. zweiter Beat, Effekte (Mirelo).
 3. `cut.json` schreiben (Format siehe Kopf von `shorts/storycut.py`: Sätze mit voice/clip/keys/cards/sfx,
    hook_text, ai_label_until, twist, music) → `agent story-cut --file <work_dir>/cut.json`.
-4. Fertiges Video prüfen lassen: Prüfer-Subagent (sonnet) bekommt Standbilder (z. B. alle 3 s per ffmpeg) + Skript
+4. Fertiges Video prüfen lassen: Prüfer-Subagent (sonnet) bekommt die Prüfbilder aus `scripts/nachbearbeitung.py` + Skript
    + **Pflicht-Checkliste** (Abschnitt 5). Mängel beheben (max. 2 Runden).
 5. `agent story-ready ID --file <work_dir>/video.json` (Felder wie `add-video`; `video` relativ zu `data/`,
    also `<data_rel>/final.mp4` aus `story-next`; Beschreibung mit Quellen und
@@ -161,7 +172,7 @@ Bibliotheksdateien relativ zum work_dir angegeben: `../../../library/video/0004.
    `story-next` → `todo: revise`, Text in `story.feedback`): vorhandene Dateien wiederverwenden, nur Nötiges
    neu erzeugen (Schnitt/Einblendungen/Musik-Lautstärke = kostenlos über `cut.json`), dann wieder `story-ready`.
    Wiederkehrende Wünsche als Regel in die Checkliste (Abschnitt 5) übernehmen.
-7. Nie selbst freigeben oder posten.
+7. Nie ohne ausdrückliches „posten“ des Nutzers freigeben oder posten.
 
 ## 8. Erfahrungswissen (XPeng-Pilot, Dez. 2026) – vor jeder Produktion lesen
 **Wo liegt was (auf dem Server, alles unter `data/`):**
@@ -170,17 +181,21 @@ Bibliotheksdateien relativ zum work_dir angegeben: `../../../library/video/0004.
 | Arbeitsordner je Story (Szenen, Stimme, Musik, `cut.json`, `final.mp4`) | `data/agent/stories/<story_id>/` |
 | XPeng-Pilot komplett (Arbeitsdateien + `cut.json` + `final_gepostet.mp4`) | `data/agent/stories/xpeng/` (einmalig aus dem Archiv geladen) |
 | Clip-Bibliothek (wiederverwendbare Szenen/Musik/Effekte) + `index.json` | `data/library/` |
+| Freie Bilder (gemeinfrei/CC) nach Thema und Firma, mit Lizenz/Urheber in `bilder.json` | `data/agent/bilder/frei/<thema>/` |
+| XPeng-DE-Fassung (Julian-Stimmen, `cut_de.json`, ASS-Vorlage `cta_de_vorlage.ass`) | `data/agent/stories/xpeng/de/` |
 | Videos, die als Vorschlag in der App liegen | `data/clips/<thema>/uploads/` (Pfad: `agent clip ID`) |
 | Story-Liste, Vorschläge, Uploads | Datenbank – nur über `agent stories`, `agent clips`, `agent clip ID` |
-- **Video zeigen:** Dateien kannst du nicht in den Chat schicken. Darum jedes fertige Video sofort mit
-  `story-ready`/`add-video` in die App legen und dem Nutzer den direkten Link nennen:
-  `<notify.app_url aus agent status>/?tab=clips#c<clip_id>` (sonst: App → Reiter „Vorschläge“). Dort spielt er es
-  ab, lädt es herunter oder gibt es frei.
+- **Video zeigen:** Dateien lassen sich nicht in den Chat schicken. Deshalb das fertige MP4 kostenlos zu Higgsfield
+  hochladen (`media_upload` → `curl -s -o /dev/null -w "%{http_code}" -X PUT -H "Content-Type: video/mp4"
+  --data-binary @DATEI '<upload_url>'` → `media_confirm`). Dem Nutzer den cloudfront-Link (`url`) nennen, der
+  spielt am Handy direkt ab. Derselbe Link ist `video` in `add-video` (Vorschlag in der App).
 - **Immer auf dem Server produzieren** (in `data/agent/stories/<id>/`), damit alles für spätere Änderungen da ist.
 
 **Was der Nutzer will (seine Rückmeldungen):**
-- Alles im Chat erledigen, nicht zwischen App und Chat springen. Fertiges Video in den Chat schicken; „posten“ im
-  Chat = OK zum Hochladen (`agent approve` + `agent post`). Vorerst **nur Englisch**.
+- Alles im Chat erledigen, nicht zwischen App und Chat springen. Fertiges Video als Link zeigen; „posten“ im
+  Chat = OK zum Hochladen (`agent approve ID`, dann `agent post ID --to airobotics-yt|ki-robotik`).
+- Am Ende spricht die Stimme eine Aufforderung („Leave a comment – and subscribe for more!“ bzw. „Schreib's in die
+  Kommentare – und abonnier für mehr!“), dazu Pillen KOMMENTIEREN/ABONNIEREN bis zum letzten Bild.
 - Selbstgebauter Sound war „nicht gut“ → immer Profi-Ton von Higgsfield: ElevenLabs-Stimme, ElevenLabs-Musik,
   Mirelo-Effekte. Ergebnis: „schon viel besser“.
 - Kein Wort „reenactment“ im Bild, sondern klein „AI-ANIMATED“ oben (y ≈ 215 von 1920), nur in nachgestellten Szenen.
@@ -194,7 +209,8 @@ Bibliotheksdateien relativ zum work_dir angegeben: `../../../library/video/0004.
 | 3D-Szene 5 s, 1080×1920 | MAGI-2 (`magi_2`) – Nutzer-Wahl, gutes Preis-Leistungs-Verhältnis | 12,5 Credits |
 | 3D-Szene hochwertiger | Seedance 2.6 | 35 Credits / 5 s |
 | Standbild 9:16 | `auto` (Seedream) | 1 Credit |
-| Stimme | ElevenLabs v4, Sprecher „Marcus“ (`6f98d3dd-324f-4845-8c28-c1d1647a06cd`) | ~0,5 je Satz, ~3 für 45 s |
+| Stimme EN | `text2speech_v2`, variant `elevenlabs`, preset „Marcus“ (`6f98d3dd-324f-4845-8c28-c1d1647a06cd`) | 0,15 kurzer / 0,3 langer Satz, ~3 für 45 s |
+| Stimme DE | wie EN, aber preset „Julian“ (`95429266-c0ac-4137-a209-63b8812b0f23`) – Marcus klingt auf Deutsch amerikanisch | wie EN |
 | Musik | ElevenLabs Music v2.5 | ~6,5 für 45 s, ~2,6 für 18 s |
 | Effekt | Mirelo SFX 2.0 | 1 je Effekt |
 - Immer erst `estimate_*_cost`; Gesamtkosten eines Story-Shorts lagen bei ≈ 66 Credits (4 Szenen + Ton).
@@ -222,6 +238,61 @@ Bibliotheksdateien relativ zum work_dir angegeben: `../../../library/video/0004.
   Figur, Einsatz, Wendung statt Nachrichtenüberblick. Eigene Shorts mit „Imagine…“-Hook bekamen 2–5 Views.
 - Keine fremden Videos/Bilder ohne freie Lizenz (Content ID); Wikimedia war vom Server oft gesperrt (429) →
   Namens-Karten statt Logos. Echte Aufnahme im angepinnten Kommentar verlinken.
+
+## 9. Schnell-Ablauf (Standard, gelernt aus XPeng EN + DE, Dez. 2026)
+Ziel: vom OK bis zum Link in wenigen Schritten, ohne Rückfragen außer bei Credits und „posten“.
+
+**Arbeitsweise:** Mehrschrittige Befehle als **ein Skript** in den Scratchpad schreiben und mit
+`bash <scratchpad>/NAME.sh` starten. Das ist übersichtlicher, lässt sich wiederholen und spart Zeit.
+`ffmpeg` in Schleifen immer mit `-nostdin`, sonst frisst es die Eingabe der Schleife. Nachfragen bei Kosten
+(Higgsfield-Erzeugung), Freigeben/Posten, Löschen und allem Öffentlichen (Grundregeln in CLAUDE.md gelten).
+
+**Ablauf je Story:**
+1. Vorschläge (Abschnitt 1–3, 5) → Nutzer wählt = Credit-OK für die genannte Schätzung.
+2. Stimmen: je Satz ein Job (`generate_audio_batch`, höchstens 3 je Aufruf, dann `jobs_wait`), abholen mit
+   `python3 .claude/skills/story-short/scripts/stimmen_holen.py <ordner> 00=URL 01=URL …` (EN: `<work_dir>`,
+   DE: `<work_dir>/de`).
+   Bei Unsicherheit über Aussprache oder Stimme **erst eine Probe** (0,15–0,3 Credits) mit 2–3 Varianten zeigen.
+3. Clips je Satz **länger als der Satz** vorbereiten:
+   - Zeitlupe: `setpts=PTS/0.6`.
+   - Standbild-Polster: `tpad=stop_mode=clone:stop_duration=0.3`.
+   - Die letzten 2 Sätze laufen auf **einem** durchgehenden Clip (z. B. `endlong.mp4`, `clip_start` beim 2. Satz =
+     Länge des 1.), nie zwei Schnitte desselben Motivs.
+4. Info-Karten nach `scripts/karten_beispiel.py` (je Story kopieren, Clips 8,5 s).
+5. `cut.json` (Pfade relativ zum Ordner der cut-Datei!). Einblendungen als ASS-Vorlage mit Platzhaltern (`{{S8+0.3}}`,
+   `{{END}}`), damit Zeiten nach neuer Vertonung nicht von Hand angepasst werden müssen.
+6. **Ein Aufruf für alles Weitere (kostenlos):**
+   `python3 .claude/skills/story-short/scripts/nachbearbeitung.py --cut <work_dir>/cut.json --ass <cta.ass>
+   --cover <cover.png> --out <work_dir>/final_full.mp4`. Das Skript erledigt:
+   - story-cut
+   - Einblendungen einbrennen
+   - Startbild 0,4 s vor das Video setzen
+   - Lautstärke auf −14 LUFS
+   - Sprung-Prüfung
+   - Prüfbilder in `pruefbilder/`
+
+   Exit 2 heißt: Es gibt Sprung-Warnungen, erst beheben. Exit 1 heißt: ein Fehler.
+7. Prüfer-Subagent (sonnet) bekommt `pruefbilder/*.jpg`, cut.json, ASS und die Checkliste (Abschnitt 5). Mängel beheben,
+   höchstens 2 Runden. Satzänderungen kosten Stimm-Credits, also nur Wichtiges umsetzen und Kleines dem Nutzer nennen.
+8. Hochladen in den eigenen Higgsfield-Speicher (kostenlos, privater Link, Abschnitt 8). Im Chat-Ablauf dann
+   `agent add-video` (im App-Autopilot stattdessen `story-ready`): `agent add-video --topic KI --file data/agent/<name>_video.json`
+   (`lang`, `synthetic: true`, Beschreibung mit „⚠️ AI-animated reenactment – not real footage“ /
+   „⚠️ KI-animierte Nachstellung – keine echten Aufnahmen“ + Quellen, `pinned_comment`). Dem Nutzer Link, Clip-Nummer
+   und tatsächliche Credits nennen.
+9. „posten“ → `agent approve ID` **und dann** `agent post ID --to airobotics-yt` bzw. `--to ki-robotik`. Ohne
+   approve oder mit Präfix „youtube:“ kommt stumm „0 Uploads“. Beide Kanäle laden öffentlich hoch (`privacy: public`).
+10. Veraltete Vorschläge derselben Story nach OK ablehnen (`agent reject ID`).
+
+**Deutsche Fassung einer fertigen EN-Story (≈ 3–4 Credits, nur Stimme):**
+- Alles wiederverwenden (Szenen, Musik, Effekte, Cover-Vorlage): `cut_de.json` als Kopie von `cut.json` mit
+  deutschen `text`/`keys`, `voice` = `de/vNN.wav`, `hook_text`, `out` = `de/final_de.mp4`. Die Datei liegt im
+  selben Ordner wie `cut.json`, wegen der relativen Pfade.
+- Deutscher Text: natürlich, „du“-Form, Preise in Euro (Kurs prüfen, „über …“), Aussprache-Regeln aus Abschnitt 5.
+  Deutsch ist ~20 % länger als Englisch, Julian sprach beim XPeng-Short aber ~20 % schneller als Marcus (Erfahrungswert). Clip-Längen deshalb erst
+  nach der Vertonung prüfen (macht das Skript).
+- Karten mit deutschen Texten, fremdsprachige Dokumente bleiben im Original + Pille „eigene Übersetzung“.
+- Cover: `~/motion/cover/<name>.html` kopieren, Text übersetzen, `node shot.cjs NAME` (in `~/motion`, Node aus
+  `~/.local/node/bin`), AI-ANIMATED-Label drauf.
 
 ## Hook-Muster (Platzhalter, nicht kopieren)
 - „[Figur] hat [Frist], um [Unmögliches] zu schaffen.“
