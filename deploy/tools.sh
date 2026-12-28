@@ -6,6 +6,9 @@ cd "$(dirname "$0")/.."
 PY="${PY:-.venv/bin/python}"
 [ -x "$PY" ] || PY=python3
 
+# Eigene globale Skills nach ~/.claude/skills/ übernehmen (Liste: global-skills/auto-sync.txt)
+"$PY" deploy/sync_skills.py || true
+
 # Deno: JavaScript-Laufzeit, die yt-dlp für YouTube braucht
 if ! command -v deno >/dev/null 2>&1 && [ ! -x /usr/local/bin/deno ]; then
   echo "==> Installiere Deno (für YouTube-Downloads)"

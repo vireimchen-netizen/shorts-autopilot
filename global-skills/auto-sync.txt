@@ -1,0 +1,3 @@
+# Diese eigenen Skills übernimmt „Update installieren“ automatisch nach ~/.claude/skills/.
+# Nur Skills ohne fremde Pakete eintragen. Ein Name pro Zeile.
+musik-studio
