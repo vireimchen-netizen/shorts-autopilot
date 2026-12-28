@@ -10,3 +10,9 @@ Eingerichtet vom Zentrale-Auftrag „Pakete einrichten“. Fremde Pakete jeweils
 | superpowers | obra/superpowers | 522986dabe61efd8bee711a6ffe30df679cf6195 | Plugin, global aus, Telemetrie aus |
 | rechts-assistent | anthropics/claude-for-legal | 4a6c651889c97cc9140580363c73e0eb17379c2b | Skill + 5 Plugins (ohne .mcp.json) |
 | vermarktung | coreyhaines31/marketingskills | 52e78c716af775e50b80f72025413872aa0b09b5 | Skill + Plugin marketing-skills |
+
+## Eigene Skills (ohne fremde Pakete)
+
+| Skill | Inhalt |
+|---|---|
+| musik-studio | Songs, Remixe und neue Lieder auf Basis bestehender, kostenlos, mit Rechte-Ampel. `musik.py` (nur Python-Standardbibliothek): Song-JSON → MIDI und WAV-Vorschau. |
