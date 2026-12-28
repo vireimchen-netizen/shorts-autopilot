@@ -16,3 +16,7 @@ Eingerichtet vom Zentrale-Auftrag „Pakete einrichten“. Fremde Pakete jeweils
 | Skill | Inhalt |
 |---|---|
 | musik-studio | Songs, Remixe und neue Lieder auf Basis bestehender, kostenlos, mit Rechte-Ampel. `musik.py` (nur Python-Standardbibliothek): Song-JSON → MIDI und WAV-Vorschau. |
+
+**Automatisch übernommen:** Was in `auto-sync.txt` steht, kopiert `deploy/tools.sh` (läuft bei „Update installieren“ und nachts)
+über `deploy/sync_skills.py` nach `~/.claude/skills/`. Neue eigene Skills (ohne fremde Pakete) hier anlegen und dort
+eintragen. Fremde Pakete nie in `auto-sync.txt` – die richtet eine geprüfte Sitzung mit Ja des Nutzers ein.

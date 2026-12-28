@@ -1,5 +1,10 @@
 # Neuerungen
 
+## 2.42.0 – Eigene Skills kommen mit dem Update
+- 🧩 Die App übernimmt jetzt selbst die eigenen globalen Skills (zuerst `musik-studio`) nach `~/.claude/skills/`:
+  bei „Update installieren“ und nachts bei der Wartung – kein extra Schritt auf dem Server mehr. Welche, steht in `global-skills/auto-sync.txt`;
+  Skills mit fremden Paketen bleiben außen vor. Laufende Claude-Sitzungen sehen neue Skills nach einem Neustart.
+
 ## 2.41.1 – Übergabe an Kanal wächter
 - 🗺 Story-Skill: Übersicht, wo welche Dateien liegen, und wie Claude dir fertige Videos per direktem App-Link zeigt.
 - `agent status` nennt die App-Adresse (für Links zu Vorschlägen).
