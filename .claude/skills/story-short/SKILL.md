@@ -55,6 +55,16 @@ Erlaubte Quellen für echtes Material (Lizenz und Urheber in `sources` notieren)
 - KI-Szenen nie als echte Aufnahme eines realen Ereignisses ausgeben; realistische KI-Szenen beim Hochladen als
   „veränderte/synthetische Inhalte“ kennzeichnen (YouTube-Pflicht). Keine echten Personen per KI nachbauen.
 
+**Credits sparen – Reihenfolge je Szene (Pflicht):** Clip-Bibliothek → freie Videos
+(`data/agent/bilder/videos/<thema>/videos.json`, `NAME_hoch.mp4` ist schon 9:16) → freie Fotos mit Zoom
+(`data/agent/bilder/frei/`) → eigene Karten → erst dann Higgsfield mit fertiger Vorlage aus
+[`higgsfield-vorlagen.md`](higgsfield-vorlagen.md). Im Vorschlag pro Szene Herkunft und Kosten angeben.
+Bibliotheken auffüllen (kostenlos, im Hintergrund): `python3 -I .claude/skills/story-short/scripts/videos_holen.py
+data/agent/bilder/videos <rohordner>` (Wikimedia, oft überlastet),
+`.venv/bin/python .claude/skills/story-short/scripts/pixabay_holen.py data/agent/bilder/videos "thema=suchwort"`
+(schneller; Liste in `pixabay.json`) bzw. `bilder_holen.py data/agent/bilder/frei` (Themen/Suchwörter oben im
+Skript; vorhandene Suchwörter werden übersprungen).
+
 Pro Szene im JSON:
 - `line`, `image` (englische Bildbeschreibung; Ersatz, falls kein Clip da ist),
 - optional `clip`: fertiger Clip – Pfad relativ zum Datenordner (z. B. `storyclips/szene1.mp4`) oder https-Adresse
@@ -84,6 +94,11 @@ behoben (gelernt aus dem XPeng-Pilot):
 - **Untertitel:** satzgenau zum Sprecher (jeden Satz einzeln sprechen lassen), Schlüsselwörter hervorgehoben.
 - **Hook-Bild:** Das erste Bild zeigt schon Handlung (kein Vorlauf, Clip ggf. später starten).
 - **Logos/Namen:** Firmen- und Produktnamen beim Erwähnen einblenden (echtes Logo, wenn frei verfügbar).
+- **Nichts erfinden (wichtigste Regel des Nutzers):** Zu jedem Satz, jeder Karte und jeder Zahl steht in `plan.md` die
+  gelesene Quelle. Zeigt ein nachgestelltes Bild einen konkreten Vorgang, der nicht belegt ist (Werkzeug, Missgeschick,
+  Reaktion), das dem Nutzer VOR dem Erzeugen sagen oder neutral darstellen. Hoffnungen als Hoffnung formulieren.
+- **Firmennamen, die wie deutsche Wörter aussehen:** vollen Namen und Einordnung sprechen lassen („Die US-Firma
+  Figure AI“). Bei heiklen Namen erst 3–4 Hörproben (je ~0,2 Credits) zeigen, dann das ganze Video vertonen.
 - **Keine Sprünge:** Jeder Clip ist mindestens so lang wie sein Satz (kein Loop, kein Neustart). Bildwechsel nur an
   Satzgrenzen. Dazu dichte Bilder (8/s) an jeder Satzgrenze und in der letzten Sekunde ansehen: Loop-Schnitt,
   Standbild (tpad), gleiches Motiv mit anderem Zoom. `scripts/nachbearbeitung.py` prüft das automatisch.
@@ -277,7 +292,7 @@ Ziel: vom OK bis zum Link in wenigen Schritten, ohne Rückfragen außer bei Cred
 8. Hochladen in den eigenen Higgsfield-Speicher (kostenlos, privater Link, Abschnitt 8). Im Chat-Ablauf dann
    `agent add-video` (im App-Autopilot stattdessen `story-ready`): `agent add-video --topic KI --file data/agent/<name>_video.json`
    (`lang`, `synthetic: true`, Beschreibung mit „⚠️ AI-animated reenactment – not real footage“ /
-   „⚠️ KI-animierte Nachstellung – keine echten Aufnahmen“ + Quellen, `pinned_comment`). Dem Nutzer Link, Clip-Nummer
+   „⚠️ KI-animierte Nachstellung – keine echten Aufnahmen“ + Quellen, `pinned_comment` – wird nur gespeichert, NICHT gepostet; Text dem Nutzer zum Einfügen und Anheften geben). Dem Nutzer Link, Clip-Nummer
    und tatsächliche Credits nennen.
 9. „posten“ → `agent approve ID` **und dann** `agent post ID --to airobotics-yt` bzw. `--to ki-robotik`. Ohne
    approve oder mit Präfix „youtube:“ kommt stumm „0 Uploads“. Beide Kanäle laden öffentlich hoch (`privacy: public`).
