@@ -9,6 +9,9 @@ Ziel: Nach 1 Sekunde weiß der Zuschauer „hier steht etwas auf dem Spiel“ �
 Kanal „AI&Robotics“. **Eine** aktuelle, belegte Geschichte – keine Nachrichtenübersicht.
 Befehle mit `.venv/bin/python main.py agent …` (ohne `.venv` → `python3`).
 
+**Zuerst lesen: [`nutzer-regeln.md`](nutzer-regeln.md)** – alles, was der Nutzer bisher verbessert hat (Text, Stimme, Bild,
+Mehrwert). Gilt ab dem ersten Entwurf. Neue Rückmeldungen sofort dort ergänzen.
+
 ## 1. Geschichte finden
 - Web-Suche (letzte 2–4 Wochen) und `agent ideas --topic NAME --limit 15`; `already_done` ≠ null überspringen.
 - Taugt nur mit: **Figur** (Roboter, KI, Team, Firma, Land) · **Ziel + Hindernis** · **Einsatz** (wer verliert was,
