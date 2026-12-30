@@ -67,16 +67,16 @@ Titel und Vorschaubild verraten die Auflösung nicht, versprechen aber nichts Fa
 - Sinnbilder, eine warme Lichtquelle in kalter Umgebung, Puppenfiguren ohne Gesicht, keine Logos.
 - **Keine kleine Info-Schrift im Bild** (Quellen, Datums-Pillen, Zusätze): lenkt vom Gesprochenen ab, das groß zu lesen ist. Quellen nur in die Beschreibung; bleiben dürfen AI-ANIMATED und die Pflichtangabe OpenStreetMap (winzig).
 - Text und Knöpfe nie über das Gesicht; Karten nicht zu dunkel; nichts doppelt einblenden.
-- Vorschaubild: ansprechend und neugierig machend. Ein starkes Motiv, höchstens 5 Wörter als wahre Frage (weiß + gelb), Text
-  und Gesicht im mittleren Bereich (oben/unten schneidet die Startseite ab, unten liegt der Titel). Nie Schlusskarte.
+- Vorschaubild: ein starkes Einzelbild **aus dem Video selbst** (großes Motiv, Licht, Tiefe), keine großen Frage-Schriften und
+  nie die Schlusskarte. Der Nutzer fand die Szenenbilder besser als gestaltete Cover (30.12.2026).
 - Startbild vor der teuren Szene ansehen (Lenkrad vor dem richtigen Sitz, Linkslenker, Finger, Logos).
 - Keine Sprünge, auch nicht in der letzten Sekunde.
 
 ## 6. Titel, Hashtags, Tags, Vorschaubild (bei jedem Video mitliefern)
 - Hashtags: 10–13, die 3 wichtigsten zuerst, `#shorts` zuletzt. Nur, was im Video vorkommt.
 - Tags: Feld `tags` in der add-video-JSON, 10–15 Suchbegriffe aus mehreren Wörtern in der Sprache des Videos.
-- Vorschaubild: Feld `thumbnail`. Stil, der dem Nutzer gefiel: Motiv + weiße Zeile + gelbe Frage („SCHLAFEN IM TESLA /
-  ERLAUBT?“). Zusammen mit dem Video zeigen. Nachträglich: `agent thumbnail VIDEO_ID --to KANAL --file …`.
+- Vorschaubild: Feld `thumbnail` = gewähltes Szenenbild als JPG. Dem Nutzer vor dem Posten zeigen. Bilder schon geposteter
+  Videos nur nach eindeutigem „ja“ ändern (`agent thumbnail VIDEO_ID --to KANAL --file …`), vorher das alte Bild sichern.
 
 ## 7. Zusammenarbeit
 - Kosten einmal vorher nennen (Betrag, Obergrenze), nach „los“ ohne Rückfragen bis zum Link durcharbeiten.
