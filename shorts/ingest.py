@@ -61,8 +61,17 @@ def fetch(cfg, topic, src):
     return vid, raw
 
 
+def check_image(cfg, src):
+    """Vorschaubild im Datenordner prüfen (JPG/PNG) → Pfad."""
+    base = C.work_dir(cfg).resolve()
+    p = (base / str(src)).resolve()
+    if base not in p.parents or not p.is_file() or p.suffix.lower() not in (".jpg", ".jpeg", ".png"):
+        raise ValueError(f"Vorschaubild muss als JPG/PNG im Datenordner liegen (Pfad relativ zu data/): {src}")
+    return p
+
+
 def add(cfg, db, vid, raw, topic, title, description="", hashtags="", lang=None, synthetic=True, pinned="",
-        yt_tags=""):
+        yt_tags="", thumbnail=""):
     """Gespeicherte Videodatei prüfen, ggf. nach MP4 wandeln und als Vorschlag anlegen.
 
     Gibt (clip_id, warnung) zurück; bei unbrauchbarem Video ValueError (Datei wird entfernt)."""
@@ -70,6 +79,12 @@ def add(cfg, db, vid, raw, topic, title, description="", hashtags="", lang=None,
     if not any(t["name"] == topic for t in cfg["topics"]):
         raw.unlink(missing_ok=True)
         raise ValueError(f"Unbekanntes Thema: {topic}")
+    if thumbnail:
+        try:
+            check_image(cfg, thumbnail)
+        except ValueError:
+            raw.unlink(missing_ok=True)
+            raise
     title = (title or "").strip()[:95]
     if not title:
         raw.unlink(missing_ok=True)
@@ -97,7 +112,8 @@ def add(cfg, db, vid, raw, topic, title, description="", hashtags="", lang=None,
     lang = lang if lang in ("en", "de") else None
     feats = {"format": "upload", "description": desc, "synthetic": bool(synthetic),
              "pinned_comment": (pinned or "").strip()[:1000],
-             "tags": yt_tags if isinstance(yt_tags, str) else ",".join(yt_tags or []), "width": w, "height": h}
+             "tags": yt_tags if isinstance(yt_tags, str) else ",".join(yt_tags or []),
+             "thumbnail": thumbnail or "", "width": w, "height": h}
     db.add_source({"id": vid, "title": title, "channel": "Eigenes Video", "webpage_url": "", "view_count": 0},
                   "Eigenes Video (fertig hochgeladen)", None)
     cid = db.add_clip(vid, path, {"start": 0.0, "end": dur, "title": title, "text": desc, "score": 10.0,

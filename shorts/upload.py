@@ -117,6 +117,22 @@ def upload_youtube(yt, clip, privacy, hashtags):
     return resp["id"]
 
 
+def set_thumbnail(yt, video_id, image, wait=300):
+    """Eigenes Vorschaubild (JPG/PNG, 9:16) setzen. Bei Shorts erst nach der Verarbeitung – vorher verwirft YouTube es."""
+    from googleapiclient.http import MediaFileUpload
+    mime = "image/png" if str(image).lower().endswith(".png") else "image/jpeg"
+    end = time.time() + wait
+    while True:
+        items = yt.videos().list(part="processingDetails", id=video_id).execute().get("items") or []
+        state = items[0]["processingDetails"]["processingStatus"] if items else "processing"
+        if state == "succeeded":
+            break
+        if state != "processing" or time.time() > end:
+            raise RuntimeError(f"Video ist noch nicht verarbeitet ({state})")
+        time.sleep(10)
+    yt.thumbnails().set(videoId=video_id, media_body=MediaFileUpload(str(image), mimetype=mime)).execute()
+
+
 def youtube_stats(yt, ids):
     out = {}
     for i in range(0, len(ids), 50):

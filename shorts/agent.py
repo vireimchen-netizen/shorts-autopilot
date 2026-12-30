@@ -28,7 +28,8 @@
                                               # fertig geschnittenes Video als Vorschlag ablegen; JSON: video (Pfad
                                               # relativ zu data/ oder https), title, description, hashtags, lang,
                                               # synthetic (true), pinned_comment,
-                                              # tags ("wort, zwei wörter" – YouTube-Tags, Hashtags kommen dazu)
+                                              # tags ("wort, zwei wörter" – YouTube-Tags, Hashtags kommen dazu),
+                                              # thumbnail (Vorschaubild JPG/PNG 9:16, Pfad relativ zu data/)
   # Story-Shorts (Claude + Higgsfield) – Skill story-short, Abschnitt „Autopilot“:
   python main.py agent stories [--status S]          # Liste + Wochenbudget
   python main.py agent story ID
@@ -44,6 +45,8 @@
   python main.py agent library-add --file X.json     # {kind, file|url, desc, tags, prompt, model}
   python main.py agent run [--topic T]       # App schreibt + produziert selbst (lokales Modell)
   python main.py agent post ID --to KANAL     # SOFORT öffentlich hochladen – nur nach ausdrücklichem OK
+  python main.py agent thumbnail VIDEO_ID --to KANAL --file BILD.jpg   # Vorschaubild eines Videos ändern (Pfad relativ
+                                              # zu data/) – öffentlich sichtbar, nur nach OK
 """
 import json
 import subprocess
@@ -287,7 +290,8 @@ def _stories(cfg, db, a, cmd, args):
             vid, raw = ingest.fetch(cfg, r["topic"], spec["video"])
             cid, warn = ingest.add(cfg, db, vid, raw, r["topic"], spec.get("title") or r["title"],
                                    spec.get("description", ""), spec.get("hashtags", ""), spec.get("lang"),
-                                   spec.get("synthetic", True), spec.get("pinned_comment", ""), spec.get("tags", ""))
+                                   spec.get("synthetic", True), spec.get("pinned_comment", ""), spec.get("tags", ""),
+                                   spec.get("thumbnail", ""))
         except (ValueError, OSError, KeyError) as e:
             _out({"ok": False, "error": str(e)})
             return
@@ -615,7 +619,8 @@ def run(cfg, db, a):
             vid, raw = ingest.fetch(cfg, t["name"], spec["video"])
             cid, warn = ingest.add(cfg, db, vid, raw, t["name"], spec.get("title", ""),
                                    spec.get("description", ""), spec.get("hashtags", ""), spec.get("lang"),
-                                   spec.get("synthetic", True), spec.get("pinned_comment", ""), spec.get("tags", ""))
+                                   spec.get("synthetic", True), spec.get("pinned_comment", ""), spec.get("tags", ""),
+                                   spec.get("thumbnail", ""))
         except (ValueError, OSError) as e:
             _out({"ok": False, "error": str(e)})
             return
@@ -679,5 +684,15 @@ def run(cfg, db, a):
         if not args or not a.to:
             raise SystemExit("post ID --to KANAL")
         pipeline.upload(cfg, db, a.to, clip_ids=[int(args[0])])
+    elif cmd == "thumbnail":
+        from . import ingest, upload as up
+        if not args or not a.to or not a.file:
+            raise SystemExit("thumbnail VIDEO_ID --to KANAL --file BILD.jpg")
+        try:
+            up.set_thumbnail(up.youtube_client(C.work_dir(cfg), a.to, interactive=False), args[0],
+                             ingest.check_image(cfg, a.file))
+            _out({"ok": True, "video": args[0]})
+        except Exception as e:  # noqa: BLE001
+            _out({"ok": False, "error": str(e)[:500]})
     else:
         raise SystemExit(__doc__)

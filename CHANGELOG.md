@@ -1,5 +1,10 @@
 # Neuerungen
 
+## 2.43.0 – Eigenes Vorschaubild für Shorts
+- 🖼 Die App setzt nach dem Upload das eigene Startbild als Vorschaubild (Feld `thumbnail` bei `add-video`), statt dass
+  YouTube irgendein Bild aus dem Video nimmt.
+- `agent thumbnail VIDEO_ID --to KANAL --file BILD.jpg` ändert das Vorschaubild eines schon geposteten Videos.
+
 ## 2.42.1 – Kein doppelter Upload mehr
 - Posten-Knopf, `agent post` und das verteilte Posten laufen nacheinander (Dateisperre). Vorher konnte ein frisch
   freigegebener Clip zweimal auf dem Kanal landen, wenn beide gleichzeitig starteten.

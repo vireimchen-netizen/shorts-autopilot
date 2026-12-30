@@ -433,6 +433,14 @@ def _upload(cfg, db, only, clip_ids, limit, quiet):
                     print(f"  ⬆ {o['name']} (Instagram): {rid}")
                 db.add_upload(c["id"], key, rid)
                 total += 1
+                thumb = up._features(dict(c)).get("thumbnail")
+                if thumb and o["type"] == "youtube":
+                    try:  # Upload ist schon durch – ein Fehler hier darf ihn nicht als gescheitert melden
+                        up.set_thumbnail(yt, rid, wd / thumb)
+                        print("  🖼 Vorschaubild gesetzt")
+                    except Exception as ex:  # noqa: BLE001
+                        print(f"  ⚠ Vorschaubild nicht gesetzt: {str(ex)[:200]} – nachholen: "
+                              f"agent thumbnail {rid} --to {o['name']} --file {thumb}")
         except Exception as ex:  # noqa: BLE001
             msg = _err_text(o, ex)
             print(f"✗ {msg}")

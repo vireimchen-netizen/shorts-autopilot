@@ -47,6 +47,8 @@ Gedächtnis ergänzen** – der Nutzer soll nichts zweimal sagen müssen.
 - Sinnbilder, eine warme Lichtquelle in kalter Umgebung, Puppenfiguren ohne Gesicht, keine Logos.
 - **Keine kleine Info-Schrift im Bild** (Quellen, Datums-Pillen, Zusätze): lenkt vom Gesprochenen ab, das groß zu lesen ist. Quellen nur in die Beschreibung; bleiben dürfen AI-ANIMATED und die Pflichtangabe OpenStreetMap (winzig).
 - Text und Knöpfe nie über das Gesicht; Karten nicht zu dunkel; nichts doppelt einblenden.
+- Vorschaubild: ansprechend und neugierig machend. Ein starkes Motiv, höchstens 5 Wörter als wahre Frage (weiß + gelb), Text
+  und Gesicht im mittleren Bereich (oben/unten schneidet die Startseite ab, unten liegt der Titel). Nie Schlusskarte.
 - Startbild vor der teuren Szene ansehen (Lenkrad vor dem richtigen Sitz, Linkslenker, Finger, Logos).
 - Keine Sprünge, auch nicht in der letzten Sekunde.
 
