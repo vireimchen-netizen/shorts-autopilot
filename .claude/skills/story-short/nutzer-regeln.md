@@ -14,8 +14,8 @@ Gedächtnis ergänzen** – der Nutzer soll nichts zweimal sagen müssen.
 ## 2. Thema: eine Geschichte, die man weitererzählt
 Der Nutzer (30.12.2026): fesselnde Geschichten, Mehrwert für den Zuschauer, Funfact-Charakter – etwas, das man gern
 weitererzählt. **Eine Idee kommt nur in den Vorschlag, wenn sie alle vier Fragen besteht:**
-1. **Weitererzähl-Satz:** Passt der Kern in einen Satz, den man abends am Tisch sagt? („Wusstest du, dass die Polizei an
-   Weihnachten ein Haus umstellt hat – und drin war nur ein Saugroboter?“) Diesen Satz im Vorschlag zuerst nennen. Klingt
+1. **Weitererzähl-Satz:** Passt der Kern in einen Satz, den man abends am Tisch sagt? („Wusstest
+   du, dass in Florida laut Gesetz der Computer als Fahrer gilt?“) Diesen Satz im Vorschlag zuerst nennen. Klingt
    er lahm, Idee verwerfen.
 2. **Geschichte:** konkreter Fall mit Ort, Zeit, Figur, Spannung und Auflösung, die man nicht kommen sieht.
    Zulassungen, Zahlen und Produktmeldungen allein sind zu trocken („Erlaubt, aber keins fährt“).
@@ -24,14 +24,19 @@ weitererzählt. **Eine Idee kommt nur in den Vorschlag, wenn sie alle vier Frage
 4. **Mehrwert:** Danach weiß der Zuschauer etwas für sein eigenes Leben (Geld, Haftung, Sicherheit, Alltag): eine klare
    Antwort oder ein kleiner Tipp. Eigene Tipps nicht als Rat der Polizei oder einer Firma ausgeben.
 
+**Themenfeld (Nutzer, 30.12.2026):** brandneue **Technik-News** zu KI-Robotik, autonomem Fahren, KI-Chips, Tesla und Terafab.
+Aufhänger höchstens etwa 2 Wochen alt. Kuriose Polizei- oder Haushaltsgeschichten ohne Technik-Kern lehnt er ab. Die News
+trotzdem als Geschichte erzählen: Vorhaben → Hindernis → überraschende Zahl oder Wendung → was das für den Zuschauer heißt.
+Immer trennen: Firma sagt / Musk sagt / Medienbericht (unbestätigt). Vor jedem Vorschlag frisch suchen.
+
 **Aufbau:** Rätsel oder Gefahr im ersten Satz → Spannung steigern, Auflösung zurückhalten → Auflösung (etwa bei 60–75 %)
 → Funfact „und das war nicht das erste Mal“ → Mehrwert in einem Satz → Weiterschicken, passend zur Person.
 Titel und Vorschaubild verraten die Auflösung nicht, versprechen aber nichts Falsches.
 
 - Alter Fall + **aktueller Aufhänger** = stark („2022 eingeschlafen“ → „Dezember 2026 zugelassen“). Zeitsprung sprechen
   und einblenden.
-- Gute Fundorte: Polizeimeldungen (presseportal.de/blaulicht), Gerichtsbeschlüsse, Lokalzeitungen. Immer bis zur
-  Originalmeldung zurückgehen; Zweitartikel schmücken aus.
+- Gute Fundorte: Firmenmeldungen, Behörden, Gerichtsbeschlüsse, Fachpresse (Electrek, TechCrunch, The Robot Report,
+  Digitimes). Immer bis zur Originalmeldung zurückgehen; Zweitartikel schmücken aus.
 - Nicht über Verletzte oder Bloßgestellte lachen; keine Privatadressen oder Namen von Privatleuten nennen.
 
 ## 3. Sprechtext: fesselnd, nicht Nachrichten
