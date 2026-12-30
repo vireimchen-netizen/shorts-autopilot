@@ -25,7 +25,8 @@ weitererzählt. **Eine Idee kommt nur in den Vorschlag, wenn sie alle vier Frage
    Antwort oder ein kleiner Tipp. Eigene Tipps nicht als Rat der Polizei oder einer Firma ausgeben.
 
 **Themenfeld (Nutzer, 30.12.2026):** brandneue **Technik-News** zu KI-Robotik, autonomem Fahren, KI-Chips, Tesla und Terafab.
-Aufhänger höchstens etwa 2 Wochen alt. Kuriose Polizei- oder Haushaltsgeschichten ohne Technik-Kern lehnt er ab. Die News
+Entweder höchstens etwa 2 Wochen alt **oder** eine ältere Meldung der letzten Jahre mit viralem Potenzial (verblüffender
+Kern, bekanntes Ende); dann Jahr nennen, nie als neu verkaufen und prüfen, ob der Mythos stimmt (oft übertrieben). Kuriose Polizei- oder Haushaltsgeschichten ohne Technik-Kern lehnt er ab. Die News
 trotzdem als Geschichte erzählen: Vorhaben → Hindernis → überraschende Zahl oder Wendung → was das für den Zuschauer heißt.
 Immer trennen: Firma sagt / Musk sagt / Medienbericht (unbestätigt). Vor jedem Vorschlag frisch suchen.
 
