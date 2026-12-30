@@ -273,6 +273,7 @@ Ziel: vom OK bis zum Link in wenigen Schritten, ohne Rückfragen außer beim ein
    `python3 .claude/skills/story-short/scripts/stimmen_holen.py <ordner> 00=URL 01=URL …` (EN: `<work_dir>`,
    DE: `<work_dir>/de`).
    Bei Unsicherheit über Aussprache oder Stimme **erst eine Probe** (0,15–0,3 Credits) mit 2–3 Varianten zeigen.
+   Danach lange Pausen kürzen: `.venv/bin/python .claude/skills/story-short/scripts/pausen_kuerzen.py <ordner>`.
 3. Clips je Satz **länger als der Satz** vorbereiten:
    - Zeitlupe: `setpts=PTS/0.6`.
    - Standbild-Polster: `tpad=stop_mode=clone:stop_duration=0.3`.

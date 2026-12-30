@@ -21,10 +21,12 @@ Gedächtnis ergänzen** – der Nutzer soll nichts zweimal sagen müssen.
   statt „Sonnenbrille täuscht die Kamera“).
 
 ## 3. Sprechtext: fesselnd, nicht Nachrichten
-- Wie einem Kumpel erzählt: kurze Sätze, Du-Ansprache, Umgangssprache („Baut das Auto Mist …“, „Vergiss es!“).
+- Wie einem Kumpel erzählt: kurze Sätze, Du-Ansprache, Umgangssprache („Und wenn's kracht?“) – aber natürlich, nicht gewollt („Baut das Auto Mist“ klang komisch).
 - Erster Satz steigert sich: „Dieser Mann schläft. Bei Tempo hundert. Auf der Autobahn.“
-- Fragen stellen, die der nächste Satz beantwortet („Und was kostet so was?“, „Also Augen zu und los?“).
+- Fragen stellen, die der nächste Satz beantwortet („Also Augen zu und los?“).
 - Pointe ankündigen („Und jetzt das Beste:“). Keine Aufzählung „Fakt eins, Fakt zwei“, keine Amtssprache.
+- **Locker statt überspielt:** keine Ausrufe-Effekte („Vergiss es!“, „Nein!“), kein großes rotes „NEIN“ mit Knall. Antworten beiläufig: „Nein, du musst weiterhin wach und achtsam bleiben.“ Keine gestellten Fragen wie „Und was kostet so was?“, lieber erzählen: „Zum Glück ist nichts passiert. Aber …“. Beim Modell elevenlabs_v4 hilft `stability` 0.7–0.8.
+- Einfache Wörter statt Organisationsnamen: „beim Test“ statt „beim ADAC“ (Quelle nur im Bild).
 - Bei Strecken „acht Kilometer **weit**“, nicht „lang“.
 - Schluss zum Weiterschicken, passend zum Thema („Schick das dem Tesla-Fahrer, der schon vom Nickerchen träumt“) +
   „abonnier für mehr“. Knöpfe TEILEN/KOMMENTIEREN und ABONNIEREN bis zum letzten Bild.
@@ -32,7 +34,10 @@ Gedächtnis ergänzen** – der Nutzer soll nichts zweimal sagen müssen.
 ## 4. Stimme (Deutsch)
 - **Kein englischer Akzent** – häufigster Kritikpunkt. Englische Namen möglichst nur einblenden und im Text umschreiben
   („Teslas neuer Fahrassistent“ statt „Assisted Driving“). Zahlen ausschreiben, kein Firmen-/Monatsname am Satzanfang.
+- Deutsch mit Modell `elevenlabs_v4`, Stimme Julian (`dialogue: [{text, voice_type: preset, voice_id: 95429266-c0ac-4137-a209-63b8812b0f23}]`,
+  ~0,45–0,7 Credits je Satz) – Wahl des Nutzers, `text2speech_v2` klang auf Deutsch immer wieder englisch.
 - Standardstimme: siehe Gedächtnis `deutsche-stimme-julian` (dort steht die zuletzt gewählte Stimme).
+- Pausen in den Sprachdateien vor dem Schnitt kürzen (max. ~0,25 s, vor der Pointe ~0,4 s; `scripts/pausen_kuerzen.py`); Lücken mitten im Satz („Fast … fünf Minuten“) ganz raus.
 - Claude hört nicht: heikle Sätze zuerst als Probe schicken, dem Nutzer Sekunden zum Reinhören nennen.
 
 ## 5. Bild
@@ -40,6 +45,7 @@ Gedächtnis ergänzen** – der Nutzer soll nichts zweimal sagen müssen.
   Mitwirkende“ im Bild). Nie Google Maps abfilmen.
 - Quellen als **bewegte Artikel-Karte** im Webseiten-Stil (selbst gesetzt, Zitat, gelber Marker), kein Abfilmen.
 - Sinnbilder, eine warme Lichtquelle in kalter Umgebung, Puppenfiguren ohne Gesicht, keine Logos.
+- **Keine kleine Info-Schrift im Bild** (Quellen, Datums-Pillen, Zusätze): lenkt vom Gesprochenen ab, das groß zu lesen ist. Quellen nur in die Beschreibung; bleiben dürfen AI-ANIMATED und die Pflichtangabe OpenStreetMap (winzig).
 - Text und Knöpfe nie über das Gesicht; Karten nicht zu dunkel; nichts doppelt einblenden.
 - Startbild vor der teuren Szene ansehen (Lenkrad vor dem richtigen Sitz, Linkslenker, Finger, Logos).
 - Keine Sprünge, auch nicht in der letzten Sekunde.
