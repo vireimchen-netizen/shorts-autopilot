@@ -44,7 +44,7 @@ Titel und Vorschaubild verraten die Auflösung nicht, versprechen aber nichts Fa
 - Wie einem Kumpel erzählt: kurze Sätze, Du-Ansprache, Umgangssprache („Und wenn's kracht?“) – aber natürlich, nicht gewollt („Baut das Auto Mist“ klang komisch).
 - Erster Satz steigert sich: „Dieser Mann schläft. Bei Tempo hundert. Auf der Autobahn.“
 - Fragen stellen, die der nächste Satz beantwortet („Also Augen zu und los?“).
-- Pointe ankündigen („Und jetzt das Beste:“). Keine Aufzählung „Fakt eins, Fakt zwei“, keine Amtssprache.
+- Pointe **nicht** ankündigen („Und jetzt das Beste“ strich der Nutzer), einfach sagen. Keine Aufzählung „Fakt eins, Fakt zwei“, keine Amtssprache.
 - **Locker statt überspielt:** keine Ausrufe-Effekte („Vergiss es!“, „Nein!“), kein großes rotes „NEIN“ mit Knall. Antworten beiläufig: „Nein, du musst weiterhin wach und achtsam bleiben.“ Keine gestellten Fragen wie „Und was kostet so was?“, lieber erzählen: „Zum Glück ist nichts passiert. Aber …“.
 - Einfache Wörter statt Organisationsnamen: „beim Test“ statt „beim ADAC“ (Quelle nur im Bild).
 - Bei Strecken „acht Kilometer **weit**“, nicht „lang“.
@@ -58,6 +58,13 @@ Titel und Vorschaubild verraten die Auflösung nicht, versprechen aber nichts Fa
   Ausrufezeichen, Kommas statt Punkte für ruhigen Fluss. `elevenlabs_v4` klang dem Nutzer zu aufgeregt.
 - Standardstimme: siehe Gedächtnis `deutsche-stimme-julian` (dort steht die zuletzt gewählte Stimme).
 - Pausen in den Sprachdateien vor dem Schnitt kürzen (max. ~0,25 s, vor der Pointe ~0,4 s; `scripts/pausen_kuerzen.py`); Lücken mitten im Satz („Fast … fünf Minuten“) ganz raus.
+- **Akzent-Prüfung ist Pflicht, bevor der Nutzer etwas hört** (Nutzer, 30.12.2026: „ich will das nicht nochmal selber erst
+  auffallen“): `.venv/bin/python .claude/skills/story-short/scripts/akzent_pruefen.py ORDNER/de/v*.wav` (kostenlos, ~25 s je Satz).
+  Meldet es AKZENT (Ø unter 0.85 oder ein Fenster englischer als deutsch) → Satz umschreiben, 2 Aufnahmen, die besser gemessene
+  nehmen, erneut prüfen. Erst wenn alles „ok“ ist, schneiden und zeigen; Messwerte kurz nennen.
+- **Auslösewörter für englischen Klang und Ersatz:** Chips allein → „nämlich Computerchips“; Laser → „Laserstrahl“; „laut Tesla“ →
+  „soll … werden“ (Quelle in die Beschreibung); Elon Musk → „der Tesla-Chef“; Hightech/Spitzentechnik → „Hochtechnologie“;
+  im All → „im Weltall“. Lange deutsche Zusammensetzungen halten die Stimme im Deutschen.
 - Claude hört nicht: heikle Sätze zuerst als Probe schicken, dem Nutzer Sekunden zum Reinhören nennen.
 
 ## 5. Bild
