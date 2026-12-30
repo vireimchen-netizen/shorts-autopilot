@@ -2,6 +2,7 @@
 import json
 import re
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from . import config as C
@@ -380,8 +381,27 @@ def _err_text(o, ex):
     return f"Upload zu „{o['name']}“ fehlgeschlagen: {txt[:200]}"
 
 
+@contextmanager
+def _upload_lock(cfg):
+    """Immer nur ein Upload-Lauf gleichzeitig (Posten-Knopf, `agent post`, verteiltes Posten) – sonst sehen zwei Läufe
+    denselben freigegebenen Clip und er landet doppelt auf dem Kanal."""
+    try:
+        import fcntl
+    except ImportError:  # Windows: ohne Dateisperre
+        yield
+        return
+    with open(C.work_dir(cfg) / "upload.lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
 def upload(cfg, db, only=None, clip_ids=None, limit=None, quiet=False):
     """Freigegebene Clips hochladen. limit = max. Clips je Konto (Standard: max_uploads_per_run)."""
+    with _upload_lock(cfg):  # offene Clips erst NACH dem Warten lesen: was der andere Lauf gepostet hat, fällt weg
+        return _upload(cfg, db, only, clip_ids, limit, quiet)
+
+
+def _upload(cfg, db, only, clip_ids, limit, quiet):
     from . import upload as up
     from .notify import push, push_error
     u, wd = cfg["upload"], C.work_dir(cfg)
