@@ -1,4 +1,5 @@
 """Upload über die offiziellen, kostenlosen APIs (YouTube Data API v3, Instagram Graph API)."""
+import re
 import time
 from pathlib import Path
 
@@ -83,13 +84,28 @@ def describe(clip, hashtags):
     return f"{clip['title']}\n\n{' '.join(tags[:15])}{credit}"
 
 
+def yt_tags(clip):
+    """YouTube-Tags: eigene aus "tags" (Komma-Liste), dazu die Hashtags des Clips; zusammen höchstens 500 Zeichen."""
+    raw = (_features(clip).get("tags") or "").split(",") + (clip.get("hashtags") or "").split()
+    out, seen, size = [], set(), 0
+    for t in raw:
+        t = re.sub(r"[<>,\"#]", "", t).strip()
+        cost = len(t) + (2 if " " in t else 0) + 1  # Tags mit Leerzeichen zählen mit Anführungszeichen, dazu das Komma
+        if not t or t.lower() in seen or size + cost > 480:
+            continue
+        seen.add(t.lower())
+        out.append(t)
+        size += cost
+    return out
+
+
 def upload_youtube(yt, clip, privacy, hashtags):
     from googleapiclient.http import MediaFileUpload
     title = clip["title"][:90]
     if "#shorts" not in title.lower():
         title = f"{title} #shorts"
     body = {"snippet": {"title": title[:100], "description": describe(clip, hashtags),
-                        "categoryId": "22"},
+                        "categoryId": "22", "tags": yt_tags(clip)},
             "status": {"privacyStatus": privacy, "selfDeclaredMadeForKids": False}}
     if _features(clip).get("synthetic"):  # „Veränderte oder synthetische Inhalte“ (realistische KI-Bilder)
         body["status"]["containsSyntheticMedia"] = True

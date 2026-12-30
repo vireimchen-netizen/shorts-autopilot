@@ -135,7 +135,7 @@ behoben (gelernt aus dem XPeng-Pilot):
    **Alternative (selbst geschnitten, wie der XPeng-Short):** fertiges MP4 nach `data/agent/` legen, dann
    `agent add-video --topic NAME --file data/agent/video.json` mit
    `{"video": "agent/story.mp4", "title": "…", "description": "… mit Quellen + AI-animated-Hinweis",
-   "hashtags": "#robot #ai #shorts", "lang": "en", "synthetic": true, "pinned_comment": "…"}`
+   "hashtags": "#robot #ai #shorts", "lang": "en", "synthetic": true, "pinned_comment": "…", "tags": "humanoid robot, robot news"}`
    (`video` darf auch ein https-Link sein).
 5. Ergebnis ist ein Vorschlag; Freigeben/Posten nur nach ausdrücklichem OK (Skill `shorts-pruefen`).
 6. **Lernen:** Nach 5 Story-Shorts mit `kanal-analyse` vergleichen (angesehen vs. weggewischt, Wiedergabedauer):

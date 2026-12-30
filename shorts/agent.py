@@ -27,7 +27,8 @@
   python main.py agent add-video --topic T --file VIDEO.json
                                               # fertig geschnittenes Video als Vorschlag ablegen; JSON: video (Pfad
                                               # relativ zu data/ oder https), title, description, hashtags, lang,
-                                              # synthetic (true), pinned_comment
+                                              # synthetic (true), pinned_comment,
+                                              # tags ("wort, zwei wörter" – YouTube-Tags, Hashtags kommen dazu)
   # Story-Shorts (Claude + Higgsfield) – Skill story-short, Abschnitt „Autopilot“:
   python main.py agent stories [--status S]          # Liste + Wochenbudget
   python main.py agent story ID
@@ -286,7 +287,7 @@ def _stories(cfg, db, a, cmd, args):
             vid, raw = ingest.fetch(cfg, r["topic"], spec["video"])
             cid, warn = ingest.add(cfg, db, vid, raw, r["topic"], spec.get("title") or r["title"],
                                    spec.get("description", ""), spec.get("hashtags", ""), spec.get("lang"),
-                                   spec.get("synthetic", True), spec.get("pinned_comment", ""))
+                                   spec.get("synthetic", True), spec.get("pinned_comment", ""), spec.get("tags", ""))
         except (ValueError, OSError, KeyError) as e:
             _out({"ok": False, "error": str(e)})
             return
@@ -614,7 +615,7 @@ def run(cfg, db, a):
             vid, raw = ingest.fetch(cfg, t["name"], spec["video"])
             cid, warn = ingest.add(cfg, db, vid, raw, t["name"], spec.get("title", ""),
                                    spec.get("description", ""), spec.get("hashtags", ""), spec.get("lang"),
-                                   spec.get("synthetic", True), spec.get("pinned_comment", ""))
+                                   spec.get("synthetic", True), spec.get("pinned_comment", ""), spec.get("tags", ""))
         except (ValueError, OSError) as e:
             _out({"ok": False, "error": str(e)})
             return
