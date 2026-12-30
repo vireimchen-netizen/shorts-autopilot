@@ -11,21 +11,35 @@ Gedächtnis ergänzen** – der Nutzer soll nichts zweimal sagen müssen.
 - Eigene Rechnungen als solche nennen; unbelegte Bilddetails (Werkzeug, Tageszeit, Missgeschick) vorher melden.
 - Kein fremdes Videomaterial ohne Erlaubnis. Umgehungstricks nie als Anleitung zeigen.
 
-## 2. Thema: Geschichte statt Statistik
-- Konkreter Fall mit Figur, Konflikt und Überraschung. „Erlaubt, aber keins fährt“ war dem Nutzer zu trocken.
-- Alter Fall + **aktueller Aufhänger** = stark („2022 eingeschlafen“ → „Dezember 2026 zugelassen“). Den Zeitsprung
-  sprechen und einblenden.
-- **Mehrwert:** Der Zuschauer weiß danach etwas Nützliches. Eine klare Antwort („Nein, weiter verboten“) + 1–2 Fakten,
-  die ihn selbst betreffen (Geld, Haftung, Alltag).
-- Fakten vorab auf „catcht das?“ prüfen: greifbar und witzig schlägt technisch („zweimal durch die Führerscheinprüfung“
-  statt „Sonnenbrille täuscht die Kamera“).
+## 2. Thema: eine Geschichte, die man weitererzählt
+Der Nutzer (30.12.2026): fesselnde Geschichten, Mehrwert für den Zuschauer, Funfact-Charakter – etwas, das man gern
+weitererzählt. **Eine Idee kommt nur in den Vorschlag, wenn sie alle vier Fragen besteht:**
+1. **Weitererzähl-Satz:** Passt der Kern in einen Satz, den man abends am Tisch sagt? („Wusstest du, dass die Polizei an
+   Weihnachten ein Haus umstellt hat – und drin war nur ein Saugroboter?“) Diesen Satz im Vorschlag zuerst nennen. Klingt
+   er lahm, Idee verwerfen.
+2. **Geschichte:** konkreter Fall mit Ort, Zeit, Figur, Spannung und Auflösung, die man nicht kommen sieht.
+   Zulassungen, Zahlen und Produktmeldungen allein sind zu trocken („Erlaubt, aber keins fährt“).
+3. **Funfact:** mindestens ein greifbarer, überraschender, belegter Fakt, den man sich nach einmal Hören merkt
+   („zweimal durch die Führerscheinprüfung“ statt „Sonnenbrille täuscht die Kamera“).
+4. **Mehrwert:** Danach weiß der Zuschauer etwas für sein eigenes Leben (Geld, Haftung, Sicherheit, Alltag): eine klare
+   Antwort oder ein kleiner Tipp. Eigene Tipps nicht als Rat der Polizei oder einer Firma ausgeben.
+
+**Aufbau:** Rätsel oder Gefahr im ersten Satz → Spannung steigern, Auflösung zurückhalten → Auflösung (etwa bei 60–75 %)
+→ Funfact „und das war nicht das erste Mal“ → Mehrwert in einem Satz → Weiterschicken, passend zur Person.
+Titel und Vorschaubild verraten die Auflösung nicht, versprechen aber nichts Falsches.
+
+- Alter Fall + **aktueller Aufhänger** = stark („2022 eingeschlafen“ → „Dezember 2026 zugelassen“). Zeitsprung sprechen
+  und einblenden.
+- Gute Fundorte: Polizeimeldungen (presseportal.de/blaulicht), Gerichtsbeschlüsse, Lokalzeitungen. Immer bis zur
+  Originalmeldung zurückgehen; Zweitartikel schmücken aus.
+- Nicht über Verletzte oder Bloßgestellte lachen; keine Privatadressen oder Namen von Privatleuten nennen.
 
 ## 3. Sprechtext: fesselnd, nicht Nachrichten
 - Wie einem Kumpel erzählt: kurze Sätze, Du-Ansprache, Umgangssprache („Und wenn's kracht?“) – aber natürlich, nicht gewollt („Baut das Auto Mist“ klang komisch).
 - Erster Satz steigert sich: „Dieser Mann schläft. Bei Tempo hundert. Auf der Autobahn.“
 - Fragen stellen, die der nächste Satz beantwortet („Also Augen zu und los?“).
 - Pointe ankündigen („Und jetzt das Beste:“). Keine Aufzählung „Fakt eins, Fakt zwei“, keine Amtssprache.
-- **Locker statt überspielt:** keine Ausrufe-Effekte („Vergiss es!“, „Nein!“), kein großes rotes „NEIN“ mit Knall. Antworten beiläufig: „Nein, du musst weiterhin wach und achtsam bleiben.“ Keine gestellten Fragen wie „Und was kostet so was?“, lieber erzählen: „Zum Glück ist nichts passiert. Aber …“. Beim Modell elevenlabs_v4 hilft `stability` 0.7–0.8.
+- **Locker statt überspielt:** keine Ausrufe-Effekte („Vergiss es!“, „Nein!“), kein großes rotes „NEIN“ mit Knall. Antworten beiläufig: „Nein, du musst weiterhin wach und achtsam bleiben.“ Keine gestellten Fragen wie „Und was kostet so was?“, lieber erzählen: „Zum Glück ist nichts passiert. Aber …“.
 - Einfache Wörter statt Organisationsnamen: „beim Test“ statt „beim ADAC“ (Quelle nur im Bild).
 - Bei Strecken „acht Kilometer **weit**“, nicht „lang“.
 - Schluss zum Weiterschicken, passend zum Thema („Schick das dem Tesla-Fahrer, der schon vom Nickerchen träumt“) +
@@ -34,8 +48,8 @@ Gedächtnis ergänzen** – der Nutzer soll nichts zweimal sagen müssen.
 ## 4. Stimme (Deutsch)
 - **Kein englischer Akzent** – häufigster Kritikpunkt. Englische Namen möglichst nur einblenden und im Text umschreiben
   („Teslas neuer Fahrassistent“ statt „Assisted Driving“). Zahlen ausschreiben, kein Firmen-/Monatsname am Satzanfang.
-- Deutsch mit Modell `elevenlabs_v4`, Stimme Julian (`dialogue: [{text, voice_type: preset, voice_id: 95429266-c0ac-4137-a209-63b8812b0f23}]`,
-  ~0,45–0,7 Credits je Satz) – Wahl des Nutzers, `text2speech_v2` klang auf Deutsch immer wieder englisch.
+- **Ruhig und bei allen Videos gleich:** Julian mit `text2speech_v2` (variant `elevenlabs`), Tempo 1.05, keine
+  Ausrufezeichen, Kommas statt Punkte für ruhigen Fluss. `elevenlabs_v4` klang dem Nutzer zu aufgeregt.
 - Standardstimme: siehe Gedächtnis `deutsche-stimme-julian` (dort steht die zuletzt gewählte Stimme).
 - Pausen in den Sprachdateien vor dem Schnitt kürzen (max. ~0,25 s, vor der Pointe ~0,4 s; `scripts/pausen_kuerzen.py`); Lücken mitten im Satz („Fast … fünf Minuten“) ganz raus.
 - Claude hört nicht: heikle Sätze zuerst als Probe schicken, dem Nutzer Sekunden zum Reinhören nennen.
@@ -52,8 +66,18 @@ Gedächtnis ergänzen** – der Nutzer soll nichts zweimal sagen müssen.
 - Startbild vor der teuren Szene ansehen (Lenkrad vor dem richtigen Sitz, Linkslenker, Finger, Logos).
 - Keine Sprünge, auch nicht in der letzten Sekunde.
 
-## 6. Zusammenarbeit
+## 6. Titel, Hashtags, Tags, Vorschaubild (bei jedem Video mitliefern)
+- Hashtags: 10–13, die 3 wichtigsten zuerst, `#shorts` zuletzt. Nur, was im Video vorkommt.
+- Tags: Feld `tags` in der add-video-JSON, 10–15 Suchbegriffe aus mehreren Wörtern in der Sprache des Videos.
+- Vorschaubild: Feld `thumbnail`. Stil, der dem Nutzer gefiel: Motiv + weiße Zeile + gelbe Frage („SCHLAFEN IM TESLA /
+  ERLAUBT?“). Zusammen mit dem Video zeigen. Nachträglich: `agent thumbnail VIDEO_ID --to KANAL --file …`.
+
+## 7. Zusammenarbeit
 - Kosten einmal vorher nennen (Betrag, Obergrenze), nach „los“ ohne Rückfragen bis zum Link durcharbeiten.
 - Videos vor dem Posten als Link zeigen; posten nur nach „posten“. Danach Kommentar zum Anheften als Text liefern.
 - Deutsch und Englisch immer beide; Vorhandenes (Szenen, Musik, Karten) wiederverwenden.
 - Ziel: täglich ein Video – etwa 3 große Storys pro Woche, dazwischen kurze Formate mit wenig Credits.
+- Ideen selbst suchen und mit einer klaren Empfehlung vorschlagen: Weitererzähl-Satz, Funfact, Mehrwert, Quelle, Credits.
+- Nach „ja“ zu einer Code-Änderung: zusammenführen, auf dem Server installieren und prüfen, ohne den Nutzer einen Knopf
+  drücken zu lassen.
+- Kurze, klare Antworten; Bilder und Videos als Link zeigen (Dateiversand in den Chat klappt nicht).

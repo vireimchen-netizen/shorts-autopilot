@@ -15,7 +15,8 @@ Mehrwert). Gilt ab dem ersten Entwurf. Neue Rückmeldungen sofort dort ergänzen
 ## 1. Geschichte finden
 - Web-Suche (letzte 2–4 Wochen) und `agent ideas --topic NAME --limit 15`; `already_done` ≠ null überspringen.
 - Taugt nur mit: **Figur** (Roboter, KI, Team, Firma, Land) · **Ziel + Hindernis** · **Einsatz** (wer verliert was,
-  bis wann?) · **Wendung** (überraschende Zahl/Ausgang) · **Bedeutung für den Zuschauer**.
+  bis wann?) · **Wendung** (überraschende Zahl/Ausgang) · **Bedeutung für den Zuschauer** ·
+  **Weitererzähl-Satz + Funfact** (Pflicht, `nutzer-regeln.md` Abschnitt 2).
 - **Gibt es echtes Bild-/Videomaterial mit freier Lizenz?** (s. 4) – ohne gutes Material eher andere Geschichte.
 - Dem Nutzer 2–3 Kandidaten zeigen (je Hook + Bogen in 3 Zeilen + verfügbares Material), er wählt –
   im Autopilot (Abschnitt 7) stattdessen als Story-Vorschläge in die App legen.
@@ -32,8 +33,8 @@ Mehrwert). Gilt ab dem ersten Entwurf. Neue Rückmeldungen sofort dort ergänzen
 | 0–2 s | **Hook** | ≤ 10 Wörter + stärkstes Bild. Konflikt sofort sichtbar – kein Establishing Shot, kein „Imagine…“, kein „In this video…“. |
 | 2–5 s | **Die Frage** | Klar machen, worum es geht: „Kann X schaffen, bevor Y?“ |
 | 5–30 s | **Steigerung** | 2–3 Schritte, jeder ernster. Szenen mit **„aber“ / „deshalb“** verbinden, nie mit „und dann“. Bei ~50 % eine **zweite Frage öffnen**, bevor die erste beantwortet ist. |
-| 30–42 s | **Wendung** | Auflösung erst im letzten Fünftel. Konkrete Zahl oder Bild. Das Hook-Versprechen wirklich einlösen. |
-| 42–48 s | **Ende** | Ein Satz Bedeutung – dann sofort Schluss. **Entweder** Loop (letzter Satz führt grammatisch in den ersten) **oder** eine Frage an die Zuschauer, nicht beides. |
+| 30–42 s | **Wendung** | Auflösung erst nach etwa 60–75 %, danach Funfact und Mehrwert (`nutzer-regeln.md`, Abschnitt 2). Konkrete Zahl oder Bild. Das Hook-Versprechen wirklich einlösen. |
+| 42–48 s | **Ende** | Ein Satz Bedeutung – dann sofort Schluss. **Entweder** Loop (letzter Satz führt grammatisch in den ersten) **oder** eine Aufforderung an die Zuschauer (weiterschicken, Frage), nicht beides. |
 
 - Kurze, gesprochene Sätze im Präsens. Jede Szene endet mit einem Grund weiterzuschauen („Das Problem:“, Zahl
   erst im nächsten Satz).
@@ -86,6 +87,9 @@ Bewertung und Quellen zeigen und **OK holen**.
 ### Pflicht-Checkliste für den Prüfer (Skript UND fertiges Video, vor dem Zeigen)
 Der Prüfer-Subagent bekommt diese Liste ausdrücklich mit und hakt jeden Punkt ab; Mängel werden vor dem Zeigen
 behoben (gelernt aus dem XPeng-Pilot):
+- **Weitererzählen (zuerst prüfen):** Besteht die Geschichte die vier Fragen aus `nutzer-regeln.md` Abschnitt 2
+  (Weitererzähl-Satz, Geschichte, Funfact, Mehrwert)? Der Prüfer schreibt den Weitererzähl-Satz selbst auf, nur aus dem
+  Skript. Gelingt das nicht oder klingt er langweilig → Skript überarbeiten, bevor Credits fließen.
 - **Zahlen fürs Publikum:** Preise in der Währung der Zuschauer – EN: US-Dollar, DE: Euro (Originalwährung höchstens
   zusätzlich). Gerundet und mit „über/etwa“, wenn der Kurs schwankt. Gleiches für Maße (EN: feet/pounds optional).
 - **Bild = Ton:** Einblendungen (Zahlen, Namen) stimmen wörtlich mit dem Gesprochenen überein.
