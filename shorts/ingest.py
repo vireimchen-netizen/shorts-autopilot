@@ -61,7 +61,8 @@ def fetch(cfg, topic, src):
     return vid, raw
 
 
-def add(cfg, db, vid, raw, topic, title, description="", hashtags="", lang=None, synthetic=True, pinned=""):
+def add(cfg, db, vid, raw, topic, title, description="", hashtags="", lang=None, synthetic=True, pinned="",
+        yt_tags=""):
     """Gespeicherte Videodatei prüfen, ggf. nach MP4 wandeln und als Vorschlag anlegen.
 
     Gibt (clip_id, warnung) zurück; bei unbrauchbarem Video ValueError (Datei wird entfernt)."""
@@ -95,7 +96,8 @@ def add(cfg, db, vid, raw, topic, title, description="", hashtags="", lang=None,
     desc = (description or "").strip()[:4500]
     lang = lang if lang in ("en", "de") else None
     feats = {"format": "upload", "description": desc, "synthetic": bool(synthetic),
-             "pinned_comment": (pinned or "").strip()[:1000], "width": w, "height": h}
+             "pinned_comment": (pinned or "").strip()[:1000],
+             "tags": yt_tags if isinstance(yt_tags, str) else ",".join(yt_tags or []), "width": w, "height": h}
     db.add_source({"id": vid, "title": title, "channel": "Eigenes Video", "webpage_url": "", "view_count": 0},
                   "Eigenes Video (fertig hochgeladen)", None)
     cid = db.add_clip(vid, path, {"start": 0.0, "end": dur, "title": title, "text": desc, "score": 10.0,

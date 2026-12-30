@@ -3,6 +3,7 @@
 ## 2.42.1 – Kein doppelter Upload mehr
 - Posten-Knopf, `agent post` und das verteilte Posten laufen nacheinander (Dateisperre). Vorher konnte ein frisch
   freigegebener Clip zweimal auf dem Kanal landen, wenn beide gleichzeitig starteten.
+- Uploads schicken jetzt auch YouTube-Tags mit: eigene aus `tags` (bei `add-video`), dazu die Hashtags des Clips.
 
 ## 2.42.0 – Eigene Skills kommen mit dem Update
 - 🧩 Die App übernimmt jetzt selbst die eigenen globalen Skills (zuerst `musik-studio`) nach `~/.claude/skills/`:
