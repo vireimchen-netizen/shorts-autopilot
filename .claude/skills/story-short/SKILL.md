@@ -279,6 +279,7 @@ Ziel: vom OK bis zum Link in wenigen Schritten, ohne Rückfragen außer beim ein
    DE: `<work_dir>/de`).
    Bei Unsicherheit über Aussprache oder Stimme **erst eine Probe** (0,15–0,3 Credits) mit 2–3 Varianten zeigen.
    Danach lange Pausen kürzen: `.venv/bin/python .claude/skills/story-short/scripts/pausen_kuerzen.py <ordner>`.
+   **Deutsch: danach immer `scripts/akzent_pruefen.py` laufen lassen** (Regeln: `nutzer-regeln.md`, Abschnitt 4), vor dem Schnitt.
 3. Clips je Satz **länger als der Satz** vorbereiten:
    - Zeitlupe: `setpts=PTS/0.6`.
    - Standbild-Polster: `tpad=stop_mode=clone:stop_duration=0.3`.
