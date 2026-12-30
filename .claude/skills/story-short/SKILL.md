@@ -135,7 +135,8 @@ behoben (gelernt aus dem XPeng-Pilot):
    **Alternative (selbst geschnitten, wie der XPeng-Short):** fertiges MP4 nach `data/agent/` legen, dann
    `agent add-video --topic NAME --file data/agent/video.json` mit
    `{"video": "agent/story.mp4", "title": "…", "description": "… mit Quellen + AI-animated-Hinweis",
-   "hashtags": "#robot #ai #shorts", "lang": "en", "synthetic": true, "pinned_comment": "…", "tags": "humanoid robot, robot news"}`
+   "hashtags": "#robot #ai #shorts", "lang": "en", "synthetic": true, "pinned_comment": "…", "tags": "humanoid robot, robot news",
+   "thumbnail": "agent/stories/ID/cover_en.png"}`
    (`video` darf auch ein https-Link sein).
 5. Ergebnis ist ein Vorschlag; Freigeben/Posten nur nach ausdrücklichem OK (Skill `shorts-pruefen`).
 6. **Lernen:** Nach 5 Story-Shorts mit `kanal-analyse` vergleichen (angesehen vs. weggewischt, Wiedergabedauer):
@@ -298,7 +299,7 @@ Ziel: vom OK bis zum Link in wenigen Schritten, ohne Rückfragen außer beim ein
 8. Hochladen in den eigenen Higgsfield-Speicher (kostenlos, privater Link, Abschnitt 8). Im Chat-Ablauf dann
    `agent add-video` (im App-Autopilot stattdessen `story-ready`): `agent add-video --topic KI --file data/agent/<name>_video.json`
    (`lang`, `synthetic: true`, Beschreibung mit „⚠️ AI-animated reenactment – not real footage“ /
-   „⚠️ KI-animierte Nachstellung – keine echten Aufnahmen“ + Quellen, `pinned_comment` – wird nur gespeichert, NICHT gepostet; Text dem Nutzer zum Einfügen und Anheften geben). Dem Nutzer Link, Clip-Nummer
+   „⚠️ KI-animierte Nachstellung – keine echten Aufnahmen“ + Quellen, `pinned_comment` – wird nur gespeichert, NICHT gepostet; Text dem Nutzer zum Einfügen und Anheften geben). `thumbnail` = Cover der Sprache (Pflicht, sonst wählt YouTube ein Zufallsbild, z. B. „SHARE / SUBSCRIBE“). Dem Nutzer Link, Cover, Clip-Nummer
    und tatsächliche Credits nennen.
 9. „posten“ → `agent approve ID` **und dann** `agent post ID --to airobotics-yt` bzw. `--to ki-robotik`. Ohne
    approve oder mit Präfix „youtube:“ kommt stumm „0 Uploads“. Beide Kanäle laden öffentlich hoch (`privacy: public`).
