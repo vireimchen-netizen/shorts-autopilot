@@ -28,6 +28,11 @@ def target(cfg, topic, ext):
     vid = "upload_" + time.strftime("%Y%m%d-%H%M%S")
     d = C.work_dir(cfg) / "clips" / re.sub(r"[^\w-]+", "_", topic) / "uploads"
     d.mkdir(parents=True, exist_ok=True)
+    base, n = vid, 1
+    while list(d.glob(f"{vid}.*")):  # zwei Videos in derselben Sekunde: nicht überschreiben
+        n += 1
+        vid = f"{base}-{n}"
+    (d / f"{vid}{ext}").touch()  # Namen sofort belegen
     return vid, d / f"{vid}{ext}"
 
 

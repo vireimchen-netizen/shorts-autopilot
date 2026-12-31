@@ -1,5 +1,11 @@
 # Neuerungen
 
+## 2.44.0 – Zuschauerbindung lesen
+- 📈 `agent analytics` zeigt je Short: wie lange zugeschaut wird, wo Zuschauer aussteigen, Shares, neue Abos und Quellen.
+  Dafür einmal in Google Cloud die „YouTube Analytics API“ aktivieren und die Kanäle unter „Konten“ neu verbinden.
+  Bestehende Verbindungen laufen ohne das weiter wie bisher (Posten geht).
+- Zwei in derselben Sekunde abgelegte Videos überschreiben sich nicht mehr.
+
 ## 2.43.0 – Eigenes Vorschaubild für Shorts
 - 🖼 Die App setzt nach dem Upload das eigene Startbild als Vorschaubild (Feld `thumbnail` bei `add-video`), statt dass
   YouTube irgendein Bild aus dem Video nimmt.

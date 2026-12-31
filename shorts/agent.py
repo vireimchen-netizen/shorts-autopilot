@@ -6,6 +6,8 @@
   python main.py agent approve ID [ID …] | reject ID [ID …]
   python main.py agent edit ID [--title "…"] [--hook "…"] [--hashtags "#a #b"]
   python main.py agent stats [--topic T] [--days N]
+  python main.py agent analytics [VIDEO_ID …] [--to KANAL] [--days N] [--limit N]   # Zuschauerbindung, Quellen, Shares,
+                                              # Abos je Video (YouTube Analytics, nur lesen; Daten kommen verzögert)
   python main.py agent comments [--to KANAL] [--limit N]
   python main.py agent goals --topic T [--set "…"] [--min 6.5]
   python main.py agent style --topic T [--set "…"]
@@ -402,6 +404,28 @@ def run(cfg, db, a):
         res.sort(key=lambda x: -(x["perf"] or 0))
         _out({"uploads": res, "note": "perf = Views/Stunde (max. 7 Tage) + Engagement-Bonus; "
                                       "Statistik wird beim Lauf `track` aktualisiert"})
+    elif cmd == "analytics":
+        from . import upload as up
+        end = time.strftime("%Y-%m-%d")
+        start = time.strftime("%Y-%m-%d", time.localtime(time.time() - a.days * 86400))
+        res = []
+        for o in cfg["outputs"]:
+            if o["type"] != "youtube" or (a.to and o["name"] != a.to):
+                continue
+            own = db.q('SELECT u.remote_id, c.title, c."end"-c.start AS sec FROM uploads u JOIN clips c ON c.id=u.clip_id '
+                       "WHERE u.platform=? ORDER BY u.uploaded_at DESC LIMIT ?", (f"youtube:{o['name']}", a.limit))
+            info = {r["remote_id"]: r for r in own if not args or r["remote_id"] in args}
+            if not info:
+                continue
+            try:
+                rows = up.analytics(up.analytics_client(C.work_dir(cfg), o["name"]), list(info), start, end)
+            except Exception as ex:  # noqa: BLE001
+                res.append({"to": o["name"], "error": str(ex)[:600]})
+                continue
+            res.append({"to": o["name"], "ohne_daten": [i for i in info if i not in {r["video"] for r in rows}],
+                        "videos": [{"title": info[r["video"]]["title"], "seconds": round(info[r["video"]]["sec"] or 0), **r}
+                                   for r in rows]})
+        _out(res)
     elif cmd == "comments":
         from . import upload as up
         outs = [o for o in cfg["outputs"] if o["type"] == "youtube" and (not a.to or o["name"] == a.to)]
