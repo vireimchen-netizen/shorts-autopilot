@@ -6,7 +6,8 @@ from pathlib import Path
 import requests
 
 YT_SCOPES = ["https://www.googleapis.com/auth/youtube.upload",
-             "https://www.googleapis.com/auth/youtube.readonly"]
+             "https://www.googleapis.com/auth/youtube.readonly",
+             "https://www.googleapis.com/auth/yt-analytics.readonly"]  # nur lesen: Zuschauerbindung, Quellen, Abos
 GRAPH = "https://graph.facebook.com/v21.0"
 
 
@@ -20,16 +21,15 @@ def client_secret_path(work_dir: Path):
     return p if p.exists() else Path("client_secret.json")
 
 
-def youtube_client(work_dir: Path, name="default", interactive=True):
-    """Ein Token pro Ausgang (Kanal) – beliebig viele Kanäle möglich."""
+def _youtube_creds(work_dir: Path, name, interactive):
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
     from google_auth_oauthlib.flow import InstalledAppFlow
-    from googleapiclient.discovery import build
 
     tok = token_path(work_dir, name)
     tok.parent.mkdir(parents=True, exist_ok=True)
-    creds = Credentials.from_authorized_user_file(tok, YT_SCOPES) if tok.exists() else None
+    # Berechtigungen aus der Token-Datei nehmen, nicht YT_SCOPES: Google lehnt das Erneuern alter Anmeldungen sonst ab
+    creds = Credentials.from_authorized_user_file(tok) if tok.exists() else None
     if creds and creds.expired and creds.refresh_token:
         creds.refresh(Request())
     if not creds or not creds.valid:
@@ -38,7 +38,39 @@ def youtube_client(work_dir: Path, name="default", interactive=True):
         flow = InstalledAppFlow.from_client_secrets_file(client_secret_path(work_dir), YT_SCOPES)
         creds = flow.run_local_server(port=0, open_browser=False)
     tok.write_text(creds.to_json())
-    return build("youtube", "v3", credentials=creds)
+    return creds
+
+
+def youtube_client(work_dir: Path, name="default", interactive=True):
+    """Ein Token pro Ausgang (Kanal) – beliebig viele Kanäle möglich."""
+    from googleapiclient.discovery import build
+    return build("youtube", "v3", credentials=_youtube_creds(work_dir, name, interactive))
+
+
+def analytics_client(work_dir: Path, name):
+    from googleapiclient.discovery import build
+    creds = _youtube_creds(work_dir, name, False)
+    if YT_SCOPES[2] not in (creds.scopes or []):
+        raise RuntimeError(f"„{name}“ hat noch keine Statistik-Berechtigung – in der App unter „Konten“ neu verbinden.")
+    return build("youtubeAnalytics", "v2", credentials=creds)
+
+
+def analytics(ya, ids, start, end):
+    """Kennzahlen je Video + Zuschauer-Quellen + Verlauf der Zuschauerbindung (Anteil, der bei x % noch zusieht)."""
+    def q(**kw):
+        r = ya.reports().query(ids="channel==MINE", startDate=start, endDate=end, **kw).execute()
+        cols = [c["name"] for c in r.get("columnHeaders", [])]
+        return [dict(zip(cols, row)) for row in r.get("rows") or []]
+    rows = q(dimensions="video", filters="video==" + ",".join(ids), sort="-views", maxResults=len(ids),
+             metrics="views,engagedViews,averageViewDuration,averageViewPercentage,estimatedMinutesWatched,"
+                     "likes,shares,comments,subscribersGained")
+    for r in rows:
+        v = "video==" + r["video"]
+        r["quellen"] = {x["insightTrafficSourceType"]: x["views"]
+                        for x in q(dimensions="insightTrafficSourceType", metrics="views", filters=v, sort="-views")}
+        r["bindung"] = [[round(x["elapsedVideoTimeRatio"], 2), round(x["audienceWatchRatio"], 2)]
+                        for x in q(dimensions="elapsedVideoTimeRatio", metrics="audienceWatchRatio", filters=v)]
+    return rows
 
 
 def youtube_channel_title(yt):
