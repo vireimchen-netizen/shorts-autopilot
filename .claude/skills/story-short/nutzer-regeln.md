@@ -44,7 +44,7 @@ Titel und Vorschaubild verraten die Auflösung nicht, versprechen aber nichts Fa
 - Wie einem Kumpel erzählt: kurze Sätze, Du-Ansprache, Umgangssprache („Und wenn's kracht?“) – aber natürlich, nicht gewollt („Baut das Auto Mist“ klang komisch).
 - Erster Satz steigert sich: „Dieser Mann schläft. Bei Tempo hundert. Auf der Autobahn.“
 - Fragen stellen, die der nächste Satz beantwortet („Also Augen zu und los?“).
-- Pointe **nicht** ankündigen („Und jetzt das Beste“ strich der Nutzer), einfach sagen. Keine Aufzählung „Fakt eins, Fakt zwei“, keine Amtssprache.
+- Pointe **nicht** ankündigen („Und jetzt das Beste“ strich der Nutzer am 30.12.2026), einfach sagen. Keine Aufzählung „Fakt eins, Fakt zwei“, keine Amtssprache.
 - **Locker statt überspielt:** keine Ausrufe-Effekte („Vergiss es!“, „Nein!“), kein großes rotes „NEIN“ mit Knall. Antworten beiläufig: „Nein, du musst weiterhin wach und achtsam bleiben.“ Keine gestellten Fragen wie „Und was kostet so was?“, lieber erzählen: „Zum Glück ist nichts passiert. Aber …“.
 - Einfache Wörter statt Organisationsnamen: „beim Test“ statt „beim ADAC“ (Quelle nur im Bild).
 - Bei Strecken „acht Kilometer **weit**“, nicht „lang“.
@@ -63,8 +63,9 @@ Titel und Vorschaubild verraten die Auflösung nicht, versprechen aber nichts Fa
   Meldet es AKZENT (Ø unter 0.85 oder ein Fenster englischer als deutsch) → Satz umschreiben, 2 Aufnahmen, die besser gemessene
   nehmen, erneut prüfen. Erst wenn alles „ok“ ist, schneiden und zeigen; Messwerte kurz nennen.
 - **Auslösewörter für englischen Klang und Ersatz:** Chips allein → „nämlich Computerchips“; Laser → „Laserstrahl“; „laut Tesla“ →
-  „soll … werden“ (Quelle in die Beschreibung); Elon Musk → „der Tesla-Chef“; Hightech/Spitzentechnik → „Hochtechnologie“;
+  „soll … werden“ (Quelle in die Beschreibung); Elon Musk → „der Tesla-Chef“; Hightech → der Nutzer will das Wort behalten (nicht „Hochtechnologie“), Satz mit deutschem Vorlauf bauen („die Deutschen können keine Hightech“);
   im All → „im Weltall“. Lange deutsche Zusammensetzungen halten die Stimme im Deutschen.
+- **Auch das Gehörte mit dem Text vergleichen:** Solltext immer mitgeben (`v03.wav=Text`), jede Abweichung ernst nehmen („plant er“ klang wie „plante er“, der Nutzer merkte es zuerst). Hilfe: lautnah schreiben („plahnt er“), im Untertitel normal.
 - Claude hört nicht: heikle Sätze zuerst als Probe schicken, dem Nutzer Sekunden zum Reinhören nennen.
 
 ## 5. Bild
@@ -94,3 +95,13 @@ Titel und Vorschaubild verraten die Auflösung nicht, versprechen aber nichts Fa
 - Nach „ja“ zu einer Code-Änderung: zusammenführen, auf dem Server installieren und prüfen, ohne den Nutzer einen Knopf
   drücken zu lassen.
 - Kurze, klare Antworten; Bilder und Videos als Link zeigen (Dateiversand in den Chat klappt nicht).
+
+- Firmen, um die es geht, beim Namen nennen („der niederländische Hersteller ASML“), nicht nur „eine Firma“ (30.12.2026).
+- Technik im Bild muss stimmen: Licht/Laser als **ein** durchgehender Strahl, keine Verzweigungen (31.12.2026).
+- Musik: `twist` darf nicht später als ~34 s liegen, sonst bleibt der Anfang ohne Musik; sonst Musik vorne verlängern (siehe `roboter-chips/build.py`). Lange deutsche Wörter im Untertitel mit Bindestrich trennen.
+
+## 8. Lehren aus echten Zuschauerdaten (Analytics, 01.01.2027; kleine Stichproben)
+- **Offene Frage hält:** XPeng EN („Steckt ein Mensch drin?“) im Schnitt 90 % angesehen (28 echte Zuschauer), am Ende noch die Hälfte da.
+- **Erklären nach dem Einstieg vertreibt:** 400 Robots EN nur 39 % (17 Zuschauer); Absturz bei Sek. 4–10, genau bei „Robot maker Figure calls it The Loop. They learn by trial and error“. Der Einstieg hatte das Rätsel schon verraten.
+- Also: in Sekunde 4–10 keine Firmennamen/Begriffe erklären, sondern die Spannung steigern; Auflösung erst spät.
+- Reines Rätsel ohne Bezug zum Zuschauer („Wer steuert diesen Roboter?“) „catchte“ den Nutzer nicht (01.01.2027). Besser: Deutschland-Bezug, Stolz, Witz, Gegensatz-Satz („Tesla hat die Milliarden. Bremen hat die Pokale.“).
