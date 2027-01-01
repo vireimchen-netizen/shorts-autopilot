@@ -1,5 +1,10 @@
 # Neuerungen
 
+## 2.45.0 – Kommentare lesen, Beschreibung und Tags nachträglich ändern
+- 💬 `agent comments` funktioniert jetzt (YouTube verlangt dafür eine eigene Berechtigung).
+- ✏️ `agent describe VIDEO_ID --to KANAL --file TEXTE.json` ersetzt Beschreibung und/oder Tags eines geposteten Videos.
+- Dafür die Kanäle einmal unter „Konten“ neu verbinden. Ohne das läuft Posten wie bisher.
+
 ## 2.44.0 – Zuschauerbindung lesen
 - 📈 `agent analytics` zeigt je Short: wie lange zugeschaut wird, wo Zuschauer aussteigen, Shares, neue Abos und Quellen.
   Dafür einmal in Google Cloud die „YouTube Analytics API“ aktivieren und die Kanäle unter „Konten“ neu verbinden.

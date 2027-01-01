@@ -7,7 +7,8 @@ import requests
 
 YT_SCOPES = ["https://www.googleapis.com/auth/youtube.upload",
              "https://www.googleapis.com/auth/youtube.readonly",
-             "https://www.googleapis.com/auth/yt-analytics.readonly"]  # nur lesen: Zuschauerbindung, Quellen, Abos
+             "https://www.googleapis.com/auth/yt-analytics.readonly",  # nur lesen: Zuschauerbindung, Quellen, Abos
+             "https://www.googleapis.com/auth/youtube.force-ssl"]  # Kommentare lesen, Beschreibung/Tags ändern
 GRAPH = "https://graph.facebook.com/v21.0"
 
 
@@ -45,6 +46,13 @@ def youtube_client(work_dir: Path, name="default", interactive=True):
     """Ein Token pro Ausgang (Kanal) – beliebig viele Kanäle möglich."""
     from googleapiclient.discovery import build
     return build("youtube", "v3", credentials=_youtube_creds(work_dir, name, interactive))
+
+
+def edit_client(work_dir: Path, name):
+    """YouTube-Zugriff zum Kommentare-Lesen und Ändern von Beschreibung/Tags."""
+    if YT_SCOPES[3] not in (_youtube_creds(work_dir, name, False).scopes or []):
+        raise RuntimeError(f"„{name}“ darf noch keine Kommentare lesen und Videos ändern – in der App unter „Konten“ neu verbinden.")
+    return youtube_client(work_dir, name, False)
 
 
 def analytics_client(work_dir: Path, name):
@@ -147,6 +155,24 @@ def upload_youtube(yt, clip, privacy, hashtags):
     while resp is None:
         _, resp = req.next_chunk()
     return resp["id"]
+
+
+def set_texts(yt, video_id, description=None, tags=None):
+    """Beschreibung und/oder Tags (Liste) eines Videos ersetzen, alles andere bleibt. Rückgabe: alte Werte."""
+    items = yt.videos().list(part="snippet", id=video_id).execute().get("items") or []
+    if not items:
+        raise RuntimeError(f"Video {video_id} nicht gefunden")
+    old = items[0]["snippet"]
+    # YouTube löscht beim Update jedes änderbare Feld, das fehlt → alle mitschicken
+    new = {k: old[k] for k in ("title", "description", "tags", "categoryId", "defaultLanguage", "defaultAudioLanguage") if k in old}
+    if "defaultAudioLanguage" not in new and "defaultLanguage" in new:  # sonst setzt YouTube die Tonspur auf en-US
+        new["defaultAudioLanguage"] = new["defaultLanguage"]
+    if description is not None:
+        new["description"] = description
+    if tags is not None:
+        new["tags"] = tags
+    yt.videos().update(part="snippet", body={"id": video_id, "snippet": new}).execute()
+    return {"description": old.get("description", ""), "tags": old.get("tags", [])}
 
 
 def set_thumbnail(yt, video_id, image, wait=300):
