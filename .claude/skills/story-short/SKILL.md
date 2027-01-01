@@ -42,6 +42,14 @@ Mehrwert). Gilt ab dem ersten Entwurf. Neue Rückmeldungen sofort dort ergänzen
 - **Vorlese-Test:** Würde man das einem Freund so erzählen? Sonst umschreiben.
 - Deutsch: natürlich, „du“-Form, keine Wort-für-Wort-Übersetzung; gleiche Szenenzahl, identische `image`/`clip`.
 
+### Viral-Team (Pflicht, bevor der Nutzer ein Skript sieht)
+1. Geprüfte Fakten mit Quellen sammeln (Abschnitt 2).
+2. Agent **`viral-autor`** mit Fakten und Thema: acht Blickwinkel, zwei fertige Skripte.
+3. Agent **`zuschauer-jury`** mit beiden Skripten. Durchgefallen → einmal zurück an den Autor, mit dem Urteil. Höchstens 2 Runden.
+4. Sieger selbst gegen die Quellen prüfen, dann dem Nutzer **eine** Fassung zeigen, mit Jury-Ergebnis in einem Satz.
+5. Nach dem Posten (2–3 Tage) `agent analytics` lesen und mit der Jury vergleichen: Wo stiegen echte Zuschauer aus? Lehre in
+   `nutzer-regeln.md` Abschnitt 8 und, wenn sie allgemein gilt, in `viral-autor` eintragen.
+
 ## 4. Szenenplan: echtes Material + 3D/KI gemischt
 8–12 Szenen (App-Maximum 12), jede `line` = ein Gedanke (8–15 Wörter), das Bild zeigt genau dessen Schlüsselwort.
 Bilder mit Handlung, Gefühl, Größenkontrast.
