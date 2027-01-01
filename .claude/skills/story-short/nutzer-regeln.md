@@ -124,3 +124,17 @@ Titel und Vorschaubild verraten die Auflösung nicht, versprechen aber nichts Fa
 - Lange Screenshots in Stücke schneiden und vergrößern (`ffmpeg crop,scale`), dann sind sie lesbar.
 - Prognosen klar als Prognosen sprechen und sagen, von wem sie kommen; eigene Einschätzung als „wir glauben“.
 - Viral-Team: Überzeugt von zwei Skripten eins mit dem Einstieg und das andere mit dem Inhalt, eine dritte, gemischte Fassung schreiben und mit in die Jury geben.
+
+## 10. Redaktion: Der Nutzer segnet nur noch ab (Nutzer, 02.01.2027)
+- „Ich will das fertige Skript nur absegnen müssen … du müsstest mit deinen Agenten diese Schleifen drehen.“ Also: keine Zwischenstände, keine drei Varianten, keine Rückfragen zu Formulierungen. **Ein** fertiges Skript mit Bildern, Quellen und Kosten zeigen.
+- Lehren aus dem Short „Arbeitswoche“ (rund 15 Korrekturen, alle vermeidbar):
+  - Liste „3 Prognosen“ → langweilig. Eine Geschichte, ein roter Faden.
+  - Trockene Messwerte wirken erst mit Alltagsvergleich (Kaffeepause → halber Arbeitstag → Arbeitswoche → drei Monate → ein Jahr).
+  - Einstieg als Frage nach dem eigenen Nutzen („Wie könntest du bald in einer Woche so viel schaffen wie sonst in einem Jahr?“), die erst am Ende aufgelöst wird.
+  - Institut beim Namen nennen, Zahlen als Diagramm, Auftrag als Eingabefenster zeigen; Beispiel aus der Arbeitswelt des Nutzers (Logistik-Tool).
+  - Einschränkungen („jeder zweite Versuch“) kurz in die Mitte, nie als Pointe.
+  - Schluss spricht den Zweifler an, Abo mit Gag („abonnier, bevor die KI das auch noch für dich macht“).
+- **KI-Agenten zeigen:** nicht nur Roboter am Rechner. Schwarm leuchtender Mauszeiger, Lichtpunkte oder schwebende Helfer-Kugeln, die zusammen etwas bauen (Vorlage: `data/agent/stories/arbeitswoche/grafik.js` auf dem Server).
+- Diagramme im dunklen Stil mit Gelb: Canvas + Playwright (`grafik.js`, `rendern.cjs`), kostenlos. Gemessenes durchgezogen, Hochrechnung gestrichelt und beschriftet.
+- Akzent: „Kaffeepause“ kippt ins Englische, „Kaffe-Pause“ schreiben; „Computer“ → „Rechner“; METR → „Mieter“.
+

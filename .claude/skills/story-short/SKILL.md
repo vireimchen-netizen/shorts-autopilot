@@ -42,13 +42,16 @@ Mehrwert). Gilt ab dem ersten Entwurf. Neue Rückmeldungen sofort dort ergänzen
 - **Vorlese-Test:** Würde man das einem Freund so erzählen? Sonst umschreiben.
 - Deutsch: natürlich, „du“-Form, keine Wort-für-Wort-Übersetzung; gleiche Szenenzahl, identische `image`/`clip`.
 
-### Viral-Team (Pflicht, bevor der Nutzer ein Skript sieht)
-1. Geprüfte Fakten mit Quellen sammeln (Abschnitt 2).
-2. Agent **`viral-autor`** mit Fakten und Thema: acht Blickwinkel, zwei fertige Skripte.
-3. Agent **`zuschauer-jury`** mit beiden Skripten. Durchgefallen → einmal zurück an den Autor, mit dem Urteil. Höchstens 2 Runden.
-4. Sieger selbst gegen die Quellen prüfen, dann dem Nutzer **eine** Fassung zeigen, mit Jury-Ergebnis in einem Satz.
-5. Nach dem Posten (2–3 Tage) `agent analytics` lesen und mit der Jury vergleichen: Wo stiegen echte Zuschauer aus? Lehre in
-   `nutzer-regeln.md` Abschnitt 8 und, wenn sie allgemein gilt, in `viral-autor` eintragen.
+### Redaktion (Pflicht, bevor der Nutzer ein Skript sieht)
+Der Nutzer will nur noch absegnen. Alle Schleifen laufen zwischen den Agenten, ohne Zwischenstände im Chat:
+1. **`ideen-finder`** (entfällt, wenn der Nutzer das Thema vorgibt): drei geprüfte Themen. Schon gemachte und verworfene Themen mitgeben (Gedächtnis `story-ideen`).
+2. Fakten des besten Themas selbst an der Quelle prüfen (Abschnitt 2), in `plan.md` ablegen.
+3. **`viral-autor`**: acht Blickwinkel, zwei Skripte. Bei Bedarf beide mischen.
+4. **`zuschauer-jury`**: wo wischen Leute weg?
+5. **`nutzer-kritiker`**: „ABGELEHNT“ → Gründe einarbeiten und erneut vorlegen. „THEMA WECHSELN“ → nächstes Thema von Schritt 1. Höchstens **drei Runden je Thema und zwei Themen**; danach die beste Fassung zeigen und offen sagen, was der Kritiker noch bemängelt.
+6. Dem Nutzer **ein** fertiges Skript zeigen: Text, Bild je Satz, Schluss, Quellen, Kosten mit „⚠️ VORSICHT“, ein Satz zum Urteil von Jury und Kritiker.
+7. Korrigiert der Nutzer trotzdem etwas: einarbeiten **und** die Lehre sofort in `nutzer-regeln.md` Abschnitt 10 und im Agenten `nutzer-kritiker` ergänzen.
+8. Nach dem Posten (2–3 Tage) `agent analytics` lesen und mit Jury und Kritiker vergleichen (Lehre in `nutzer-regeln.md` Abschnitt 8).
 
 ## 4. Szenenplan: echtes Material + 3D/KI gemischt
 8–12 Szenen (App-Maximum 12), jede `line` = ein Gedanke (8–15 Wörter), das Bild zeigt genau dessen Schlüsselwort.
