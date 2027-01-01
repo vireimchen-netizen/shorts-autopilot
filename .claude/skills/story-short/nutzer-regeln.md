@@ -54,7 +54,7 @@ Titel und Vorschaubild verraten die Auflösung nicht, versprechen aber nichts Fa
 ## 4. Stimme (Deutsch)
 - **Kein englischer Akzent** – häufigster Kritikpunkt. Englische Namen möglichst nur einblenden und im Text umschreiben
   („Teslas neuer Fahrassistent“ statt „Assisted Driving“). Zahlen ausschreiben, kein Firmen-/Monatsname am Satzanfang.
-- **Ruhig und bei allen Videos gleich:** Julian mit `text2speech_v2` (variant `elevenlabs`), Tempo 1.05, keine
+- **Ruhig und bei allen Videos gleich:** Julian mit `text2speech_v2` (variant `elevenlabs`), Tempo 1.15 (Nutzer 01.01.2027, vorher 1.05; nur ernste Themen ruhiger), keine
   Ausrufezeichen, Kommas statt Punkte für ruhigen Fluss. `elevenlabs_v4` klang dem Nutzer zu aufgeregt.
 - Standardstimme: siehe Gedächtnis `deutsche-stimme-julian` (dort steht die zuletzt gewählte Stimme).
 - Pausen in den Sprachdateien vor dem Schnitt kürzen (max. ~0,25 s, vor der Pointe ~0,4 s; `scripts/pausen_kuerzen.py`); Lücken mitten im Satz („Fast … fünf Minuten“) ganz raus.
@@ -73,16 +73,24 @@ Titel und Vorschaubild verraten die Auflösung nicht, versprechen aber nichts Fa
   Mitwirkende“ im Bild). Nie Google Maps abfilmen.
 - Quellen als **bewegte Artikel-Karte** im Webseiten-Stil (selbst gesetzt, Zitat, gelber Marker), kein Abfilmen.
 - Sinnbilder, eine warme Lichtquelle in kalter Umgebung, Puppenfiguren ohne Gesicht, keine Logos.
-- **Keine kleine Info-Schrift im Bild** (Quellen, Datums-Pillen, Zusätze): lenkt vom Gesprochenen ab, das groß zu lesen ist. Quellen nur in die Beschreibung; bleiben dürfen AI-ANIMATED und die Pflichtangabe OpenStreetMap (winzig).
+- **Keine kleine Info-Schrift im Bild** (Quellen, Datums-Pillen, Zusätze): lenkt vom Gesprochenen ab, das groß zu lesen ist. Quellen nur in die Beschreibung; bleiben dürfen AI-ANIMATED, die Pflichtangabe OpenStreetMap (winzig) und ein kurzes „Quelle: NAME“, wenn eine ungeprüfte Firmenaussage gesprochen wird.
+- **Zeitsprünge groß einblenden:** Jahr in Gelb, darunter Name und Generation in Weiß („2027 / OPTIMUS GEN 3“). Generation nur, wenn belegt, sonst „Vorgänger“.
+- Bei KI-Bildern mit vielen Figuren jede Figur ansehen: Kopf sichtbar, Hände, nichts verdeckt (zwei Roboter wirkten hinter Doppelkartons kopflos, der Nutzer merkte es zuerst). Einzelne Fehler per Bild-Edit ausbessern (~1,4 Credits).
+- Das Bild muss genau beim gesprochenen Wort passieren (Ball rollt bei „durch die Beine“, Abo-Knopf bei „abonnier“). Nach jeder Tempo-Änderung Wortzeiten neu prüfen.
+- Lieber ein starkes Bild länger zeigen (langsame Kamerafahrt) als eine schwächere Zusatzszene.
 - Text und Knöpfe nie über das Gesicht; Karten nicht zu dunkel; nichts doppelt einblenden.
-- Vorschaubild: ein starkes Einzelbild **aus dem Video selbst** (großes Motiv, Licht, Tiefe), keine großen Frage-Schriften und
-  nie die Schlusskarte. Der Nutzer fand die Szenenbilder besser als gestaltete Cover (30.12.2026).
+- Vorschaubild: ein starkes Einzelbild **aus dem Video selbst** (großes Motiv, Licht, Tiefe), dazu Produktname + Generation groß im
+  unteren Drittel (Weiß/Gelb, z. B. „TESLA OPTIMUS / GEN 3“, 01.01.2027). Keine Firmenlogos, keine Frage-Schriften, nie die Schlusskarte. Der Nutzer fand die Szenenbilder besser als gestaltete Cover (30.12.2026).
 - Startbild vor der teuren Szene ansehen (Lenkrad vor dem richtigen Sitz, Linkslenker, Finger, Logos).
 - Keine Sprünge, auch nicht in der letzten Sekunde.
 
 ## 6. Titel, Hashtags, Tags, Vorschaubild (bei jedem Video mitliefern)
 - Hashtags: 10–13, die 3 wichtigsten zuerst, `#shorts` zuletzt. Nur, was im Video vorkommt.
 - Tags: Feld `tags` in der add-video-JSON, 10–15 Suchbegriffe aus mehreren Wörtern in der Sprache des Videos.
+  Immer dabei: Firma, Produktname, Generation/Version, Jahr („Tesla Optimus Gen 3“, „Optimus 2027“).
+- Der Name des Produkts gehört auch in den Titel und in den ersten gesprochenen Satz.
+- Beschreibung: 2–3 Sätze, KI-Hinweis, Quellen **mit Links**, Hashtags. Nachträglich änderbar mit `agent describe` (nur nach Ja,
+  alte Texte vorher sichern; YouTube zeigt neue Tags erst nach bis zu einer Minute).
 - Vorschaubild: Feld `thumbnail` = gewähltes Szenenbild als JPG. Dem Nutzer vor dem Posten zeigen. Bilder schon geposteter
   Videos nur nach eindeutigem „ja“ ändern (`agent thumbnail VIDEO_ID --to KANAL --file …`), vorher das alte Bild sichern.
 
@@ -105,3 +113,14 @@ Titel und Vorschaubild verraten die Auflösung nicht, versprechen aber nichts Fa
 - **Erklären nach dem Einstieg vertreibt:** 400 Robots EN nur 39 % (17 Zuschauer); Absturz bei Sek. 4–10, genau bei „Robot maker Figure calls it The Loop. They learn by trial and error“. Der Einstieg hatte das Rätsel schon verraten.
 - Also: in Sekunde 4–10 keine Firmennamen/Begriffe erklären, sondern die Spannung steigern; Auflösung erst spät.
 - Reines Rätsel ohne Bezug zum Zuschauer („Wer steuert diesen Roboter?“) „catchte“ den Nutzer nicht (01.01.2027). Besser: Deutschland-Bezug, Stolz, Witz, Gegensatz-Satz („Tesla hat die Milliarden. Bremen hat die Pokale.“).
+- Schluss: keine Moral, kein Motivationsspruch („lame“). Lieber ein Gag aus der Geschichte mit Alltagsbezug („Dann hat beim Umzug keiner mehr eine Ausrede“ → Kumpel mit „Rücken“).
+- „Sagt die Firma“ nicht sprechen (Nutzer 01.01.2027), stattdessen klein „Quelle: NAME“ einblenden und in der Beschreibung „nicht unabhängig geprüft“ schreiben.
+- Sätze so einfach wie möglich, der Handelnde vorn: „spielt dem anderen den Ball durch die Beine“ statt „ab und zu spielt ihm der andere …“.
+- **Entwicklung schlägt Rätsel:** Beim Optimus-Short überzeugte den Nutzer „Vor einem Jahr fiel er um, heute …“.
+
+## 9. Kommentare und fremde Videos als Anstoß (01.01.2027)
+- Kommentare mit `agent comments` lesen; Antwort kurz, mit Witz und einer leichten Frage am Ende. Zuschauer denken von selbst an Roboterfilme („I, Robot“, „Terminator“): als Anspielung oder eigenes Thema nutzen.
+- Schickt der Nutzer ein Transkript oder fremdes Video: nur die **Themen** übernehmen. Jede Zahl an eigenen Quellen prüfen (automatische Transkripte verhören sich), eigener Text, eigene Bilder. Nicht Belegtes weglassen.
+- Lange Screenshots in Stücke schneiden und vergrößern (`ffmpeg crop,scale`), dann sind sie lesbar.
+- Prognosen klar als Prognosen sprechen und sagen, von wem sie kommen; eigene Einschätzung als „wir glauben“.
+- Viral-Team: Überzeugt von zwei Skripten eins mit dem Einstieg und das andere mit dem Inhalt, eine dritte, gemischte Fassung schreiben und mit in die Jury geben.
