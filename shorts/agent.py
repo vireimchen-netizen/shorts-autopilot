@@ -47,6 +47,8 @@
   python main.py agent library-add --file X.json     # {kind, file|url, desc, tags, prompt, model}
   python main.py agent run [--topic T]       # App schreibt + produziert selbst (lokales Modell)
   python main.py agent post ID --to KANAL     # SOFORT öffentlich hochladen – nur nach ausdrücklichem OK
+  python main.py agent describe VIDEO_ID --to KANAL --file TEXTE.json   # Beschreibung/Tags eines Videos ersetzen, JSON:
+                                              # description und/oder tags – öffentlich sichtbar, nur nach OK
   python main.py agent thumbnail VIDEO_ID --to KANAL --file BILD.jpg   # Vorschaubild eines Videos ändern (Pfad relativ
                                               # zu data/) – öffentlich sichtbar, nur nach OK
 """
@@ -436,7 +438,7 @@ def run(cfg, db, a):
             if not ids:
                 continue
             try:
-                yt = up.youtube_client(C.work_dir(cfg), o["name"], interactive=False)
+                yt = up.edit_client(C.work_dir(cfg), o["name"])
             except Exception as ex:  # noqa: BLE001
                 res.append({"to": o["name"], "error": str(ex)[:200]})
                 continue
@@ -708,6 +710,21 @@ def run(cfg, db, a):
         if not args or not a.to:
             raise SystemExit("post ID --to KANAL")
         pipeline.upload(cfg, db, a.to, clip_ids=[int(args[0])])
+    elif cmd == "describe":
+        from . import upload as up
+        if not args or not a.to or not a.file:
+            raise SystemExit("describe VIDEO_ID --to KANAL --file TEXTE.json")
+        spec = json.loads(Path(a.file).read_text(encoding="utf-8"))
+        tags = spec.get("tags")
+        if isinstance(tags, str):
+            tags = [t.strip() for t in tags.split(",") if t.strip()]
+        if tags is None and spec.get("description") is None:
+            raise SystemExit("TEXTE.json braucht description und/oder tags")
+        try:
+            old = up.set_texts(up.edit_client(C.work_dir(cfg), a.to), args[0], spec.get("description"), tags)
+            _out({"ok": True, "video": args[0], "vorher": old})
+        except Exception as e:  # noqa: BLE001
+            _out({"ok": False, "error": str(e)[:500]})
     elif cmd == "thumbnail":
         from . import ingest, upload as up
         if not args or not a.to or not a.file:
